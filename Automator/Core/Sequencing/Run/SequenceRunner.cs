@@ -4,6 +4,7 @@ using System.Linq;
 using Automator.Core.GameData;
 using Automator.Integrations.Artisan;
 using Automator.Integrations.GatherBuddy;
+using Automator.Core.Selling;
 using Automator.Integrations.Lifestream;
 
 namespace Automator.Core.Sequencing.Run;
@@ -64,9 +65,26 @@ public sealed class SequenceRunner : IAutomation
         public int StepsThisPass { get; set; }
     }
 
-    private Sequence Sequence => plugin.Configuration.Sequence;
+    /// <summary>A single step to run once instead of the sequence (the Sell tab's "Sell now"), set before Start.</summary>
+    private SequenceNode? pendingOnce;
 
-    public string Name => plugin.Configuration.SequenceName is { } n ? $"Sequence \"{n}\"" : "Sequence";
+    /// <summary>The blocks this run walks: the Automate tab's sequence, or the one-off step.</summary>
+    private List<SequenceNode> nodes = new();
+
+    private bool once;
+
+    public string Name => once || pendingOnce != null
+        ? $"{StepName((pendingOnce ?? nodes.FirstOrDefault())!)} (once)"
+        : plugin.Configuration.SequenceName is { } n ? $"Sequence \"{n}\"" : "Sequence";
+
+    /// <summary>Runs one step on its own, once, through the controller (Start / Pause / Stop as usual).</summary>
+    public void RunOnce(AutomationController c, SequenceNode step)
+    {
+        if (c.IsActive) return;
+        pendingOnce = step;
+        c.Start();
+        pendingOnce = null;
+    }
 
     public string Status { get; private set; } = "";
 
@@ -83,6 +101,8 @@ public sealed class SequenceRunner : IAutomation
     public void OnStart(AutomationController c)
     {
         Reset();
+        once = pendingOnce != null;
+        nodes = pendingOnce != null ? [pendingOnce] : plugin.Configuration.Sequence.Nodes;
         var problems = Check(c);
         if (problems.Count > 0)
         {
@@ -90,7 +110,7 @@ public sealed class SequenceRunner : IAutomation
             c.Stop(problems.Count == 1 ? $"Can't start: {problems[0]}" : $"Can't start: {problems.Count} problems (see the Dashboard log)");
             return;
         }
-        frames.Add(new Frame(Sequence.Nodes, null, DateTime.Now));
+        frames.Add(new Frame(nodes, null, DateTime.Now));
         round = 1;
         waitForCharacter = true;
         waitingSince = null;
@@ -159,6 +179,7 @@ public sealed class SequenceRunner : IAutomation
         stepNode = null;
         frames.Clear();
         skipped.Clear();
+        once = false;
         round = 0;
         Status = "";
     }
@@ -187,6 +208,11 @@ public sealed class SequenceRunner : IAutomation
         // End of a list.
         if (top.Loop == null)
         {
+            if (once)
+            {
+                c.Stop("Finished");
+                return;
+            }
             if (top.StepsThisPass == 0)
             {
                 c.Fail("nothing in the sequence ran (every loop's condition was false?)");
@@ -293,8 +319,23 @@ public sealed class SequenceRunner : IAutomation
         "gather" when node.Parameter is { } list
             => new GatherStepRun(plugin.GatherBuddy, plugin.GatherLists, list, c.Activity.Add, plugin.Items.NameOf, Plugin.Condition),
         "craft" when int.TryParse(node.Parameter, out var id) => CraftRun(c, id, node.ParameterLabel ?? $"list {id}"),
+        "sell" => SellRun(c),
         _ => null,
     };
+
+    /// <summary>The Sell step: the Sell tab's list as it is now, sold at the bell of the Retainer Location.</summary>
+    private IStepRun SellRun(AutomationController c)
+    {
+        var cfg = plugin.Configuration;
+        var list = cfg.SellList.Select(e => new SellEntry
+        {
+            Id = e.Id, ItemId = e.ItemId, ItemName = e.ItemName, Target = e.Target, Amount = e.Amount, Price = e.Price,
+        }).ToList();
+        var travel = new TravelStepRun(plugin.Lifestream, plugin.Vnavmesh, plugin.Windows, readiness,
+            Plugin.ClientState, Plugin.Condition, cfg.RetainerLocation, c.Activity.Add);
+        return new SellStepRun(list, travel, plugin.RetainerScreens, plugin.RetainerExit, plugin.GameUi, plugin.Vnavmesh,
+            Plugin.ObjectTable, plugin.Items.NameOf, c.Activity.Add);
+    }
 
     /// <summary>The Craft step, with the trip from Settings' "Teleport Prior To Crafting" first when it's on.</summary>
     private IStepRun CraftRun(AutomationController c, int listId, string listName)
@@ -332,7 +373,7 @@ public sealed class SequenceRunner : IAutomation
     private List<string> Check(AutomationController c)
     {
         var problems = new List<string>();
-        if (Sequence.Nodes.Count == 0)
+        if (nodes.Count == 0)
         {
             problems.Add("The sequence is empty. Build one on the Automate tab.");
             return problems;
@@ -340,7 +381,7 @@ public sealed class SequenceRunner : IAutomation
 
         var runnable = 0;
         var unsupported = new SortedSet<string>();
-        foreach (var node in All(Sequence.Nodes))
+        foreach (var node in All(nodes))
         {
             if (node.Kind == NodeKind.Loop)
             {
@@ -365,6 +406,10 @@ public sealed class SequenceRunner : IAutomation
                     if (plugin.Configuration.TeleportBeforeCrafting && !plugin.Dependencies.IsLoaded(LifestreamIpc.InternalName))
                         problems.Add("Teleport Prior To Crafting needs Lifestream, which isn't installed or enabled (Plugins tab).");
                     break;
+                case "sell":
+                    runnable++;
+                    CheckSell(problems);
+                    break;
                 default:
                     unsupported.Add(StepName(node));
                     break;
@@ -372,10 +417,21 @@ public sealed class SequenceRunner : IAutomation
         }
 
         if (runnable == 0)
-            problems.Add("Nothing in the sequence can run yet: only Gather and Craft work so far.");
+            problems.Add("Nothing in the sequence can run yet: only Gather, Craft and Sell work so far.");
         else if (unsupported.Count > 0)
             c.Activity.Add(LogLevel.Warning, $"Not working yet, will be skipped: {string.Join(", ", unsupported)}");
         return problems.Distinct().ToList();
+    }
+
+    private void CheckSell(List<string> problems)
+    {
+        var cfg = plugin.Configuration;
+        if (!cfg.SellList.Any(e => e.ItemId != 0))
+            problems.Add("Sell: the Sell tab's list is empty.");
+        if (!plugin.Dependencies.IsLoaded(LifestreamIpc.InternalName))
+            problems.Add($"Sell needs Lifestream to get to the Retainer Location ({DestinationText.Name(cfg.RetainerLocation)}), and it isn't installed or enabled (Plugins tab).");
+        if (!plugin.Dependencies.IsLoaded("vnavmesh"))
+            problems.Add("Sell needs vnavmesh to walk to the summoning bell, and it isn't installed or enabled (Plugins tab).");
     }
 
     private static IEnumerable<SequenceNode> All(IEnumerable<SequenceNode> nodes)

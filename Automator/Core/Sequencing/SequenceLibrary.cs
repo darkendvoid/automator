@@ -59,7 +59,10 @@ public sealed class SequenceLibrary
             // 0.6.x had a "Forever" loop, replaced by While; read old files as While loops.
             var text = File.ReadAllText(PathFor(name)).Replace("\"Loop\": \"Forever\"", "\"Loop\": \"While\"");
             var file = JsonSerializer.Deserialize<SequenceFile>(text, Json);
-            return file == null ? null : new Sequence { Nodes = file.Nodes ?? [] };
+            if (file == null) return null;
+            var sequence = new Sequence { Nodes = file.Nodes ?? [] };
+            sequence.MigrateStepTypes();
+            return sequence;
         }
         catch (Exception ex)
         {

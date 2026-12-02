@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Automator.Core;
 using Automator.Core.Dependencies;
 using Automator.Core.GameData;
+using Automator.Core.Selling;
 using Automator.Core.Sequencing;
 using Automator.Core.Sequencing.Run;
 using Automator.Integrations.Artisan;
@@ -46,6 +47,9 @@ public sealed class Plugin : IDalamudPlugin
     public VnavmeshIpc Vnavmesh { get; }
     public GameWindows Windows { get; }
     public Logout Logout { get; }
+    public GameUi GameUi { get; }
+    public RetainerScreens RetainerScreens { get; }
+    public RetainerExit RetainerExit { get; }
     public SequenceRunner Runner { get; }
     public ItemCatalog Items { get; }
     public string Version { get; }
@@ -73,6 +77,15 @@ public sealed class Plugin : IDalamudPlugin
         Lifestream = new LifestreamIpc(PluginInterface, Log);
         Vnavmesh = new VnavmeshIpc(PluginInterface, Log);
         Windows = new GameWindows(GameGui, Condition, Log);
+        GameUi = new GameUi(GameGui);
+        RetainerScreens = new RetainerScreens(GameUi, Condition, new RetainerTexts(DataManager));
+        RetainerExit = new RetainerExit(Framework, RetainerScreens);
+        if (Configuration.Sequence.MigrateStepTypes())
+        {
+            Configuration.SequenceSnapshot = Configuration.SequenceSnapshot?
+                .Replace("\"sell-market\"", "\"sell\"").Replace("\"sell-npc\"", "\"sell\"");
+            SaveConfig();
+        }
         Logout = new Logout(Framework, ClientState, Condition, Windows, Lifestream, Vnavmesh, Controller.Activity);
         Controller.Failed += OnFailed;
         Runner = new SequenceRunner(this);
@@ -204,6 +217,7 @@ public sealed class Plugin : IDalamudPlugin
         Controller.StateChanged -= OnStateChanged;
         Controller.Failed -= OnFailed;
         Logout.Dispose();
+        RetainerExit.Dispose();
         windowSystem.RemoveAllWindows();
         AutoRetainer.Dispose();
         Controller.Dispose();

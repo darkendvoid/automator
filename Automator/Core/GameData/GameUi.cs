@@ -1,0 +1,115 @@
+using System;
+using System.Collections.Generic;
+using Dalamud.Plugin.Services;
+using FFXIVClientStructs.FFXIV.Client.UI;
+using FFXIVClientStructs.FFXIV.Component.GUI;
+using Lumina.Text.ReadOnly;
+
+namespace Automator.Core.GameData;
+
+/// <summary>
+/// Low-level helpers for driving the game's own windows (addons): finding a visible one, firing its
+/// callback, clicking a button, advancing a dialogue box, and reading and picking menu entries.
+/// Game thread only.
+/// </summary>
+public sealed unsafe class GameUi
+{
+    private readonly IGameGui gui;
+
+    public GameUi(IGameGui gui) => this.gui = gui;
+
+    /// <summary>The addon if it's loaded and shown, else null.</summary>
+    public AtkUnitBase* Visible(string name)
+    {
+        var ptr = gui.GetAddonByName(name);
+        if (ptr.IsNull || !ptr.IsVisible) return null;
+        return (AtkUnitBase*)ptr.Address;
+    }
+
+    /// <summary>Shown and fully set up (safe to read and click).</summary>
+    public AtkUnitBase* Ready(string name)
+    {
+        var addon = Visible(name);
+        return addon != null && addon->IsReady ? addon : null;
+    }
+
+    public bool IsVisible(string name) => Visible(name) != null;
+
+    /// <summary>Fires the addon's callback with integer values, like clicking one of its options.</summary>
+    public static void Fire(AtkUnitBase* addon, params int[] values)
+    {
+        var atk = stackalloc AtkValue[values.Length];
+        for (var i = 0; i < values.Length; i++)
+            atk[i] = new AtkValue { Type = AtkValueType.Int, Int = values[i] };
+        addon->FireCallback((uint)values.Length, atk, true);
+    }
+
+    /// <summary>Fires a callback made of exact values (some windows want unsigned or empty ones).</summary>
+    public static void Fire(AtkUnitBase* addon, ReadOnlySpan<AtkValue> values)
+    {
+        fixed (AtkValue* atk = values)
+            addon->FireCallback((uint)values.Length, atk, true);
+    }
+
+    /// <summary>Clicks a button component of the addon by its node id, if it's enabled.</summary>
+    public static bool ClickButton(AtkUnitBase* addon, uint nodeId)
+    {
+        var button = addon->GetComponentButtonById(nodeId);
+        if (button == null || !button->IsEnabled) return false;
+        var node = button->AtkComponentBase.OwnerNode;
+        if (node == null) return false;
+        var evt = node->AtkResNode.AtkEventManager.Event;
+        if (evt == null) return false;
+        addon->ReceiveEvent(evt->State.EventType, (int)evt->Param, evt);
+        return true;
+    }
+
+    /// <summary>Advances a dialogue box ("Talk"), as clicking it does.</summary>
+    public static void ClickThrough(AtkUnitBase* addon)
+    {
+        var evt = new AtkEvent
+        {
+            Listener = (AtkEventListener*)addon,
+            Target = &AtkStage.Instance()->AtkEventTarget,
+            State = new AtkEventState { StateFlags = (AtkEventStateFlags)132 },
+        };
+        var data = new AtkEventData();
+        addon->ReceiveEvent(AtkEventType.MouseDown, 0, &evt, &data);
+        addon->ReceiveEvent(AtkEventType.MouseClick, 0, &evt, &data);
+        addon->ReceiveEvent(AtkEventType.MouseUp, 0, &evt, &data);
+    }
+
+    /// <summary>The entries of a "SelectString" menu, as text.</summary>
+    public static List<string> SelectStringEntries(AtkUnitBase* addon)
+    {
+        var menu = &((AddonSelectString*)addon)->PopupMenu.PopupMenu;
+        var list = new List<string>(menu->EntryCount);
+        for (var i = 0; i < menu->EntryCount; i++)
+            list.Add(Text(menu->EntryNames[i].Value));
+        return list;
+    }
+
+    /// <summary>The entries of a right-click "ContextMenu", as text.</summary>
+    public static List<string> ContextMenuEntries(AtkUnitBase* addon)
+    {
+        var list = new List<string>();
+        if (addon->AtkValuesCount == 0) return list;
+        var count = (int)addon->AtkValues[0].UInt;
+        for (var i = 0; i < count && 8 + i < addon->AtkValuesCount; i++)
+        {
+            var v = addon->AtkValues[8 + i];
+            list.Add(v.Type is AtkValueType.String or AtkValueType.ManagedString or AtkValueType.ConstString ? Text(v.String.Value) : "");
+        }
+        return list;
+    }
+
+    /// <summary>Index of the entry equal to <paramref name="text"/> (case and surrounding spaces ignored), or -1.</summary>
+    public static int Find(List<string> entries, string text)
+        => entries.FindIndex(e => string.Equals(e.Trim(), text.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    public static string Text(byte* s)
+    {
+        if (s == null) return "";
+        return new ReadOnlySeStringSpan(s).ExtractText();
+    }
+}

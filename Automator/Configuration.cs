@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using Automator.Core.Selling;
 using Automator.Core.Sequencing;
 using Automator.Core.Sequencing.Run;
 using Dalamud.Configuration;
@@ -37,7 +39,13 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Before each Craft step, travel with Lifestream to <see cref="TeleportBeforeCraftingTo"/>.</summary>
     public bool TeleportBeforeCrafting { get; set; }
 
-    public CraftTeleport TeleportBeforeCraftingTo { get; set; } = CraftTeleport.FcWorkshop;
+    public Destination TeleportBeforeCraftingTo { get; set; } = Destination.FcWorkshop;
+
+    /// <summary>Where the Sell step goes to find a summoning bell.</summary>
+    public Destination RetainerLocation { get; set; } = Destination.FcWorkshop;
+
+    /// <summary>The Sell tab's list.</summary>
+    public List<SellEntry> SellList { get; set; } = new();
 
     /// <summary>When a run stops because of an error, log the character out.</summary>
     public bool LogoutOnError { get; set; }

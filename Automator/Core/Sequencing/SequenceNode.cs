@@ -144,6 +144,25 @@ public sealed class Sequence
         return node;
     }
 
+    /// <summary>Renames old step ids (see <see cref="StepCatalog.Migrate"/>). True when anything changed.</summary>
+    public bool MigrateStepTypes() => MigrateIn(Nodes);
+
+    private static bool MigrateIn(List<SequenceNode> nodes)
+    {
+        var changed = false;
+        foreach (var n in nodes)
+        {
+            var id = StepCatalog.Migrate(n.StepType);
+            if (id != n.StepType)
+            {
+                n.StepType = id;
+                changed = true;
+            }
+            changed |= MigrateIn(n.Children);
+        }
+        return changed;
+    }
+
     private static int CountIn(List<SequenceNode> nodes) => nodes.Sum(n => 1 + CountIn(n.Children));
 
     private static (List<SequenceNode>, int)? Locate(List<SequenceNode> list, Guid id)

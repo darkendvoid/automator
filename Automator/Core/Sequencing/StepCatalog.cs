@@ -36,7 +36,6 @@ public static class StepCatalog
     private static readonly Vector4 Violet = new(0.72f, 0.56f, 1.00f, 1f);
     private static readonly Vector4 Blue = new(0.45f, 0.66f, 1.00f, 1f);
     private static readonly Vector4 Gold = new(0.95f, 0.82f, 0.36f, 1f);
-    private static readonly Vector4 Teal = new(0.36f, 0.84f, 0.78f, 1f);
     private static readonly Vector4 Lime = new(0.66f, 0.86f, 0.36f, 1f);
 
     public static readonly IReadOnlyList<StepDefinition> All =
@@ -53,13 +52,14 @@ public static class StepCatalog
         new("gc-turnin", "Grand Company Turn-in", "Turn-ins", FontAwesomeIcon.Flag, Blue,
             "Hand in items to your Grand Company for seals."),
 
-        new("sell-market", "Sell on Market", "Buying & selling", FontAwesomeIcon.Coins, Gold,
-            "List items on the market board."),
-        new("sell-npc", "Sell to NPC", "Buying & selling", FontAwesomeIcon.Store, Teal,
-            "Sell items to a vendor for gil."),
+        new("sell", "Sell", "Buying & selling", FontAwesomeIcon.Coins, Gold,
+            "Sell the Sell tab's list through your retainers: NPC items to a vendor first, then Market items listed."),
         new("buy-npc", "Buy from NPC", "Buying & selling", FontAwesomeIcon.ShoppingCart, Lime,
             "Buy items from a vendor."),
     ];
 
-    public static StepDefinition? Get(string id) => All.FirstOrDefault(s => s.Id == id);
+    public static StepDefinition? Get(string id) => All.FirstOrDefault(s => s.Id == Migrate(id));
+
+    /// <summary>Step ids that were renamed: 0.10 had separate Sell on Market and Sell to NPC steps, now one Sell.</summary>
+    public static string Migrate(string id) => id is "sell-market" or "sell-npc" ? "sell" : id;
 }

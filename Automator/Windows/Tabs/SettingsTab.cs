@@ -108,12 +108,12 @@ public sealed class SettingsTab : ITab
         using (ImRaii.Disabled(!cfg.TeleportBeforeCrafting))
         {
             ImGui.SetNextItemWidth(Math.Min(220f * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X));
-            using var combo = ImRaii.Combo("##teleportTo", CraftTeleportText.Name(cfg.TeleportBeforeCraftingTo));
+            using var combo = ImRaii.Combo("##teleportTo", DestinationText.Name(cfg.TeleportBeforeCraftingTo));
             if (combo)
             {
-                foreach (var t in Enum.GetValues<CraftTeleport>())
+                foreach (var t in Enum.GetValues<Destination>())
                 {
-                    if (!ImGui.Selectable(CraftTeleportText.Name(t), cfg.TeleportBeforeCraftingTo == t)) continue;
+                    if (!ImGui.Selectable(DestinationText.Name(t), cfg.TeleportBeforeCraftingTo == t)) continue;
                     cfg.TeleportBeforeCraftingTo = t;
                     plugin.SaveConfig();
                 }
@@ -121,5 +121,26 @@ public sealed class SettingsTab : ITab
         }
         if (cfg.TeleportBeforeCrafting && !plugin.Dependencies.IsLoaded(LifestreamIpc.InternalName))
             ImGui.TextColored(Theme.Orange, "Needs Lifestream (Plugins tab)");
+
+        ImGui.Spacing();
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted("Retainer Location");
+        Widgets.HelpMarker(
+            "Where the Sell step sells from: it travels there with Lifestream, walks to the nearest summoning " +
+            "bell with vnavmesh and sells through your retainers.\n" +
+            "FC Workshop: Lifestream's \"/li ws\".");
+        ImGui.SetNextItemWidth(Math.Min(220f * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X));
+        using (var combo = ImRaii.Combo("##retainerLocation", DestinationText.Name(cfg.RetainerLocation)))
+        {
+            if (combo)
+            {
+                foreach (var d in Enum.GetValues<Destination>())
+                {
+                    if (!ImGui.Selectable(DestinationText.Name(d), cfg.RetainerLocation == d)) continue;
+                    cfg.RetainerLocation = d;
+                    plugin.SaveConfig();
+                }
+            }
+        }
     }
 }

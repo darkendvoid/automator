@@ -30,6 +30,7 @@ public sealed class MainWindow : Window
         {
             new DashboardTab(plugin),
             new AutomateTab(plugin),
+            new SellTab(plugin),
             Settings,
             new PluginsTab(plugin.Dependencies),
             new AboutTab(plugin),

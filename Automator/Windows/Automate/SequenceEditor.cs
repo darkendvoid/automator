@@ -225,44 +225,13 @@ public sealed class SequenceEditor
             ImGui.NewLine();
     }
 
-    private string itemFilter = "";
-
     /// <summary>Searchable list of every item in the game, for Item Count.</summary>
     private void ItemPicker(SequenceNode node, float width)
     {
-        var items = plugin.Items;
-        ImGui.SetNextItemWidth(width);
-        using var combo = ImRaii.Combo("##item", node.ItemName ?? "Choose an item...", ImGuiComboFlags.HeightLarge);
-        if (!combo) return;
-
-        if (ImGui.IsWindowAppearing())
-        {
-            itemFilter = "";
-            ImGui.SetKeyboardFocusHere();
-        }
-        ImGui.SetNextItemWidth(-1);
-        ImGui.InputTextWithHint("##itemFilter", "Search items...", ref itemFilter, 64);
-
-        if (!items.IsReady)
-        {
-            ImGui.TextDisabled("Loading the item list...");
-            return;
-        }
-        if (itemFilter.Trim().Length < 2)
-        {
-            ImGui.TextDisabled("Type at least two letters.");
-            return;
-        }
-        var matches = items.Search(itemFilter);
-        if (matches.Count == 0) ImGui.TextDisabled("No items match.");
-        foreach (var item in matches)
-        {
-            if (!ImGui.Selectable($"{item.Name}##{item.Id}", node.ItemId == item.Id)) continue;
-            node.ItemId = item.Id;
-            node.ItemName = item.Name;
-            plugin.SaveConfig();
-        }
-        if (matches.Count == 100) ImGui.TextDisabled("Showing the first 100; type more to narrow it down.");
+        if (!UI.ItemPicker.Draw("##item", plugin.Items, node.ItemId, node.ItemName, width, out var item)) return;
+        node.ItemId = item.Id;
+        node.ItemName = item.Name;
+        plugin.SaveConfig();
     }
 
     // ---------------------------------------------------------------- steps

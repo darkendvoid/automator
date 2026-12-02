@@ -8,17 +8,17 @@ using Dalamud.Plugin.Services;
 
 namespace Automator.Core.Sequencing.Run;
 
-/// <summary>Where Automator can send the character before crafting.</summary>
-public enum CraftTeleport
+/// <summary>Where Automator can send the character with Lifestream (before crafting, to a retainer bell).</summary>
+public enum Destination
 {
     FcWorkshop,
 }
 
-public static class CraftTeleportText
+public static class DestinationText
 {
-    public static string Name(CraftTeleport t) => t switch
+    public static string Name(Destination t) => t switch
     {
-        CraftTeleport.FcWorkshop => "FC Workshop",
+        Destination.FcWorkshop => "FC Workshop",
         _ => t.ToString(),
     };
 }
@@ -53,7 +53,7 @@ public sealed class TravelStepRun : IStepRun
     private readonly PlayerReadiness readiness;
     private readonly IClientState clientState;
     private readonly ICondition condition;
-    private readonly CraftTeleport destination;
+    private readonly Destination destination;
     private readonly Action<LogLevel, string> log;
 
     private Phase phase;
@@ -65,7 +65,7 @@ public sealed class TravelStepRun : IStepRun
     private uint lastTerritory;
 
     public TravelStepRun(LifestreamIpc lifestream, VnavmeshIpc vnavmesh, GameWindows windows, PlayerReadiness readiness,
-        IClientState clientState, ICondition condition, CraftTeleport destination, Action<LogLevel, string> log)
+        IClientState clientState, ICondition condition, Destination destination, Action<LogLevel, string> log)
     {
         this.lifestream = lifestream;
         this.vnavmesh = vnavmesh;
@@ -77,7 +77,7 @@ public sealed class TravelStepRun : IStepRun
         this.log = log;
     }
 
-    private string Where => CraftTeleportText.Name(destination);
+    private string Where => DestinationText.Name(destination);
 
     public string Status { get; private set; } = "";
     public string? Message { get; private set; }

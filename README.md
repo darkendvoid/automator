@@ -5,7 +5,7 @@ Start / Pause / Stop panel. No automations are in it yet; this is the base they 
 
 ## Windows
 
-**Main window** (`/automator`): tabs for Dashboard, Automate, Settings, Plugins and About, with an **Enabled** switch in
+**Main window** (`/automator`): tabs for Dashboard, Automate, Sell, Settings, Plugins and About, with an **Enabled** switch in
 the top right. Each tab lays out its content in panes
 that sit side by side when the window is wide enough and wrap onto more rows when it isn't. A pane, or the whole
 tab, gets a scroll bar only when its content doesn't fit. The title bar button shows or hides the floating window.
@@ -16,9 +16,11 @@ tab, gets a scroll bar only when its content doesn't fit. The title bar button s
   `/automator off` do the same.
 - **Dashboard**: current state, elapsed time, Start / Pause / Stop, and an activity log.
 - **Automate**: build a sequence of loops and automations by drag and drop (see below). **Start** runs it.
-  Gather and Craft run so far; the other automations are skipped.
+  Gather, Craft and Sell run so far; the other automations are skipped.
+- **Sell**: the list the Sell automation works through (see below), and **Sell now** to run it once.
 - **Settings**: *Show floating window*, *Lock position*, chat messages on start / pause / stop,
-  *Log out on error*, *Teleport Prior To Crafting* (a checkbox and where to: FC Workshop), and
+  *Log out on error*, *Teleport Prior To Crafting* (a checkbox and where to: FC Workshop), *Retainer Location*
+  (where Sell goes to find a summoning bell: FC Workshop), and
   *Enable AutoRetainer integration* (see below) with its live status.
 - **Plugins**: AutoRetainer, GatherBuddy Reborn, Artisan, vnavmesh and Lifestream as cards. The name button is **green** when the
   plugin is installed and loaded (click it to open that plugin's window) and **orange** when it isn't, with a
@@ -67,7 +69,11 @@ main window's title bar button.
 | `Integrations/GatherBuddy/GatherBuddyIpc.cs` | auto-gather on / off / status over IPC; switching its lists on and off |
 | `Core/GameData/GameWindows.cs` | closes the crafting log and gathering window (and the "quit gathering?" prompt) |
 | `Core/GameData/Logout.cs` | logs out: stop moving, close windows, `/logout`, confirm |
-| `Integrations/Vnavmesh/VnavmeshIpc.cs` | stops vnavmesh movement |
+| `Integrations/Vnavmesh/VnavmeshIpc.cs` | vnavmesh: walk close to a point, is it moving, stop |
+| `Core/GameData/GameUi.cs` | driving game windows: find, fire callbacks, click buttons, advance dialogue, read menus |
+| `Core/Selling/*` | the Sell list model; retainer texts from game data, bag and retainer reading, leaving the bell |
+| `Core/Sequencing/Run/SellStepRun.cs` | the Sell automation |
+| `Windows/Tabs/SellTab.cs`, `UI/ItemPicker.cs` | the Sell tab; the searchable item picker it shares with the While loop |
 | `Integrations/Lifestream/LifestreamIpc.cs` | Lifestream's travel commands, busy state and abort |
 | `Core/Sequencing/Run/TravelStepRun.cs`, `ChainRun.cs` | travel before crafting; running parts of a step one after another |
 | `Integrations/Artisan/ArtisanIpc.cs` | Artisan's crafting lists over IPC: list them, start, pause, watch, cancel |
@@ -83,7 +89,7 @@ Three columns:
 
 | Left (narrow) | Middle | Right |
 | --- | --- | --- |
-| Loop types: **Repeat** and **While** | The sequence (gold): blocks run top to bottom, then start again, until stopped | Automations: Gather, Craft; Collectable Turn-in, Grand Company Turn-in; Sell on Market, Sell to NPC, Buy from NPC |
+| Loop types: **Repeat** and **While** | The sequence (gold): blocks run top to bottom, then start again, until stopped | Automations: Gather, Craft; Collectable Turn-in, Grand Company Turn-in; Sell, Buy from NPC |
 
 - Drag a loop or an automation into the sequence, into the gaps between blocks or into a loop. Clicking a loop
   type, or double-clicking an automation, adds it at the end.
@@ -114,7 +120,7 @@ Before starting it checks that every Gather and Craft step has a list chosen and
 Artisan (and Lifestream, when *Teleport Prior To Crafting* is on) are loaded. A Free Company with no house stops
 the run. Between steps, and before an AutoRetainer handover, a crafting log or gathering window left open is
 closed. The game's crafting / gathering state decides whether one is really open, and closing gives up after
-15 seconds; the wait between steps gives up after 60 seconds and logs what it was waiting on. Automations that don't work yet (turn-ins, buying and selling) are skipped, with a warning.
+15 seconds; the wait between steps gives up after 60 seconds and logs what it was waiting on. Automations that don't work yet (turn-ins, buying) are skipped, with a warning.
 Between steps it waits until the character is free (out of the gathering or crafting window, not casting or
 moving).
 
@@ -139,6 +145,31 @@ sets its list state the way its own Cancel button does; GatherBuddy Reborn has n
 switched with its own `ToggleList` (which also checks bait and perception and saves). Both go through reflection
 and fall back safely: if they can't be reached, Gather runs whichever lists are switched on, and a list Automator
 couldn't cancel is left paused in Artisan.
+
+## Sell tab
+
+A list of items, one row each: **Item** (searchable, like the While loop's item picker), **Item ID** (filled in),
+**Sell to** (NPC or Market), and for Market items an **Amount** and a **Price** (gil each). *In bags* shows how
+many you have. **Sell now** runs the Sell automation once; the **Sell** step in a sequence runs the same thing.
+
+What Sell does:
+
+1. Travels to the *Retainer Location* (Settings; FC Workshop for now, through Lifestream, with the same retries
+   as Teleport Prior To Crafting), finds the nearest summoning bell and walks to it with vnavmesh.
+2. **NPC items first**: opens the first retainer's "Sell items in your inventory on the market." and, for every
+   stack of each NPC item in the bags, picks *Have Retainer Sell Items* from the item's menu (answering a
+   confirmation if one comes up).
+3. **Then Market items**: each is put up for sale once, Amount at Price each, on the first retainer with a free
+   market slot (of 20). When a retainer is full it dismisses it and moves on to the next. A Market item is only
+   listed when a single stack in the bags holds at least Amount; otherwise it's skipped with a note in the log.
+4. Dismisses the retainer and leaves the bell. The log has a line for every sale and listing.
+
+It drives the game's own windows: the retainer list, the retainer's menu (matched by the game's own text, so any
+client language works), the item's context menu (*Put Up for Sale*, *Have Retainer Sell Items*) and the listing
+window (price, quantity, Confirm). An item whose menu lacks the entry (untradeable, can't be sold to a vendor) is
+skipped. Pause or Stop leaves the bell in the background; Resume plans again from the bags and starts over.
+
+Old sequences with *Sell on Market* or *Sell to NPC* steps load with the single **Sell** step.
 
 ## AutoRetainer integration
 
