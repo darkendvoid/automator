@@ -5,7 +5,7 @@ Start / Pause / Stop panel. No automations are in it yet; this is the base they 
 
 ## Windows
 
-**Main window** (`/automator`): tabs for Dashboard, Settings, Plugins and About, with an **Enabled** switch in
+**Main window** (`/automator`): tabs for Dashboard, Automate, Settings, Plugins and About, with an **Enabled** switch in
 the top right. Each tab lays out its content in panes
 that sit side by side when the window is wide enough and wrap onto more rows when it isn't. A pane, or the whole
 tab, gets a scroll bar only when its content doesn't fit. The title bar button shows or hides the floating window.
@@ -15,6 +15,8 @@ tab, gets a scroll bar only when its content doesn't fit. The title bar button s
   greys out the tabs. On hooks everything up again. It is remembered between sessions; `/automator on` and
   `/automator off` do the same.
 - **Dashboard**: current state, elapsed time, Start / Pause / Stop, and an activity log.
+- **Automate**: build a sequence of loops and automations by drag and drop (see below). The steps don't run yet;
+  this is the editor.
 - **Settings**: *Show floating window*, *Lock position*, chat messages on start / pause / stop, and
   *Enable AutoRetainer integration* (see below) with its live status.
 - **Plugins**: AutoRetainer, GatherBuddy Reborn, Artisan, vnavmesh and Lifestream as cards. The name button is **green** when the
@@ -51,11 +53,39 @@ main window's title bar button.
 | `Core/Dependencies/DalamudInstaller.cs` | installs through Dalamud's own plugin manager (see below) |
 | `Integrations/AutoRetainer/AutoRetainerIpc.cs` | AutoRetainer's IPC calls through Dalamud call gates |
 | `Integrations/AutoRetainer/AutoRetainerIntegration.cs` | the pause, hand over, wait, resume flow |
+| `Core/Sequencing/SequenceNode.cs` | the sequence model: loops (with children) and steps |
+| `Core/Sequencing/StepCatalog.cs` | the automations offered in the palette |
+| `Core/Sequencing/SequenceLibrary.cs` | saving and loading sequences as JSON files |
+| `Windows/Tabs/AutomateTab.cs`, `Windows/Automate/*` | the Automate tab: palettes, block editor, drag and drop |
+| `Integrations/GatherBuddy/GatherListSource.cs` | reads GatherBuddy Reborn's gather list names |
+| `Integrations/Artisan/ArtisanIpc.cs` | Artisan's crafting lists over IPC |
 | `UI/Theme.cs` | colours and style (dark slate with a teal accent), pushed around Automator's windows only |
 | `UI/Layout.cs` | `Layout.Panes` (responsive panes) and `Layout.ScrollRegion` |
 | `UI/Widgets.cs` | section headers, accent / danger / icon buttons, status dot, key-value rows |
 | `Windows/MainWindow.cs`, `Windows/Tabs/*` | the main window; add a tab by implementing `ITab` and adding it to the list |
 | `Windows/FloatingWindow.cs` | the floating panel |
+
+## Automate tab
+
+Three columns:
+
+| Left (narrow) | Middle | Right |
+| --- | --- | --- |
+| Loop types: **Loop × times** and **Loop forever** | The sequence (gold): blocks run top to bottom, once | Automations: Gather, Craft, Sell on Market, Grand Company Turn-in |
+
+- Drag a loop or an automation into the sequence, into the gaps between blocks or into a loop. Clicking a loop
+  type, or double-clicking an automation, adds it at the end.
+- Loops (green) nest. Their bottom line is the "do while": *Repeat N times* or *Forever* (until stopped).
+- Steps (blue) carry their choice: **Gather** picks a GatherBuddy Reborn auto-gather list (read from its
+  `auto_gather_lists.json`, since it has no IPC for them), **Craft** picks an Artisan crafting list
+  (`Artisan.GetLists` IPC).
+- Drag a block by its header to move it; drop it on the automations column to remove it. Each block has duplicate
+  and remove buttons. Ctrl+click *Clear* empties the sequence.
+
+The toolbar saves and loads sequences: a dropdown of saved ones, **New**, **Save**, **Save As**, and **Delete**
+(Ctrl+click). Each is a JSON file in `pluginConfigs/Automator/sequences/`. Changes not yet saved are flagged, and
+loading another sequence or starting a new one asks first. The sequence on screen is kept between sessions
+whether it was saved or not.
 
 ## AutoRetainer integration
 

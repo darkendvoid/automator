@@ -1,4 +1,5 @@
 using System;
+using Automator.Core.Sequencing;
 using Dalamud.Configuration;
 
 namespace Automator;
@@ -22,6 +23,15 @@ public sealed class Configuration : IPluginConfiguration
     /// AutoRetainer handle them in single-character multi mode, then resume.
     /// </summary>
     public bool AutoRetainerIntegration { get; set; }
+
+    /// <summary>The sequence being edited on the Automate tab (kept between sessions, saved or not).</summary>
+    public Sequence Sequence { get; set; } = new();
+
+    /// <summary>The saved sequence it was loaded from or last saved as; null for a new, unsaved one.</summary>
+    public string? SequenceName { get; set; }
+
+    /// <summary>The sequence as it was when last loaded or saved, to tell whether it has unsaved changes.</summary>
+    public string? SequenceSnapshot { get; set; }
 
     /// <summary>Print start, pause and stop messages to chat.</summary>
     public bool ChatNotifications { get; set; } = true;

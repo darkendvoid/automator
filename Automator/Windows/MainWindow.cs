@@ -20,7 +20,7 @@ public sealed class MainWindow : Window
     public MainWindow(Plugin plugin) : base("Automator###AutomatorMain")
     {
         this.plugin = plugin;
-        Size = new Vector2(640, 420);
+        Size = new Vector2(980, 600);
         SizeCondition = ImGuiCond.FirstUseEver;
         SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(340, 240), MaximumSize = new Vector2(4000, 4000) };
         Flags = ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse;
@@ -29,6 +29,7 @@ public sealed class MainWindow : Window
         tabs = new List<ITab>
         {
             new DashboardTab(plugin),
+            new AutomateTab(plugin),
             Settings,
             new PluginsTab(plugin.Dependencies),
             new AboutTab(plugin),

@@ -1,0 +1,412 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using Automator.Core.Sequencing;
+using Automator.UI;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
+using Dalamud.Interface.Components;
+using Dalamud.Interface.Utility;
+using Dalamud.Interface.Utility.Raii;
+
+namespace Automator.Windows.Automate;
+
+/// <summary>
+/// The middle column of the Automate tab: the sequence as nested blocks. Loops (green) hold blocks and end
+/// with their repeat setting; steps (blue) are one automation each. Blocks are dragged in from the side
+/// columns, moved by dragging their header, and dropped into the gaps between blocks.
+/// </summary>
+public sealed class SequenceEditor
+{
+    public static readonly Vector4 RootColor = new(0.98f, 0.78f, 0.26f, 1f);
+    public static readonly Vector4 LoopColor = new(0.36f, 0.84f, 0.48f, 1f);
+    public static readonly Vector4 StepColor = new(0.42f, 0.62f, 1.00f, 1f);
+
+    private static readonly Guid RootId = Guid.Empty;
+
+    private readonly Plugin plugin;
+    private readonly Dictionary<Guid, float> heights = new();
+    private Action? pending;
+
+    public SequenceEditor(Plugin plugin) => this.plugin = plugin;
+
+    private Sequence Sequence => plugin.Configuration.Sequence;
+
+    /// <summary>Adds a block at the end of the sequence (palette click).</summary>
+    public void Append(DragItem item) => Queue(() => Insert(item, Sequence.Nodes, Sequence.Nodes.Count));
+
+    /// <summary>Removes a block (dropped back on the palette).</summary>
+    public void Remove(Guid id) => Queue(() => Sequence.Remove(id));
+
+    /// <summary>Draws the sequence into a region <paramref name="width"/> wide, then applies any change.</summary>
+    public void Draw(float width)
+    {
+        using (ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, new Vector2(ImGui.GetStyle().ItemSpacing.X, 4f * ImGuiHelpers.GlobalScale)))
+        {
+            Frame(RootId, width, RootColor, inner =>
+            {
+                DrawRootHeader(inner);
+                DrawChildren(Sequence.Nodes, null, inner);
+            });
+
+            // The rest of the column also takes drops, appending to the end.
+            var rest = ImGui.GetContentRegionAvail();
+            if (rest.Y > 4f)
+            {
+                ImGui.InvisibleButton("##appendArea", new Vector2(width, rest.Y));
+                if (BlockDrag.Target(_ => true, out _) is { } item)
+                    Queue(() => Insert(item, Sequence.Nodes, Sequence.Nodes.Count));
+            }
+        }
+
+        if (pending == null) return;
+        pending();
+        pending = null;
+        plugin.SaveConfig();
+    }
+
+    private void DrawRootHeader(float width)
+    {
+        var rowStartX = ImGui.GetCursorPosX();
+        ImGui.AlignTextToFramePadding();
+        using (ImRaii.PushFont(UiBuilder.IconFont))
+            ImGui.TextColored(RootColor, FontAwesomeIcon.ListOl.ToIconString());
+        ImGui.SameLine();
+        ImGui.TextUnformatted("Sequence");
+        ImGui.SameLine();
+        var count = Sequence.Count;
+        ImGui.TextDisabled(count == 0 ? "· empty" : $"· {count} block{(count == 1 ? "" : "s")} · runs top to bottom");
+
+        if (count == 0) return;
+        var w = 60f * ImGuiHelpers.GlobalScale;
+        ImGui.SameLine(Math.Max(ImGui.GetCursorPosX(), rowStartX + width - w));
+        using (ImRaii.Disabled(!ImGui.GetIO().KeyCtrl))
+        {
+            if (ImGui.Button("Clear", new Vector2(w, 0)))
+                Queue(() => Sequence.Nodes.Clear());
+        }
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip("Hold Ctrl and click to remove every block.");
+    }
+
+    private void DrawChildren(List<SequenceNode> list, SequenceNode? owner, float width)
+    {
+        if (list.Count == 0)
+        {
+            EmptyArea(list, owner, width);
+            return;
+        }
+
+        for (var i = 0; i < list.Count; i++)
+        {
+            Gap(list, i, owner, width);
+            var node = list[i];
+            using var id = ImRaii.PushId(node.Id.ToString());
+            if (node.Kind == NodeKind.Loop) DrawLoop(list, i, node, width);
+            else DrawStep(list, i, node, width);
+        }
+        Gap(list, list.Count, owner, width);
+    }
+
+    // ---------------------------------------------------------------- loops
+
+    private void DrawLoop(List<SequenceNode> list, int index, SequenceNode node, float width)
+    {
+        var icon = node.Loop == LoopKind.Forever ? FontAwesomeIcon.Infinity : FontAwesomeIcon.Redo;
+        Frame(node.Id, width, LoopColor, inner =>
+        {
+            Header(list, index, node, inner, icon, LoopColor, "Loop",
+                node.Loop == LoopKind.Forever ? "forever" : $"{node.Count}×");
+            DrawChildren(node.Children, node, inner);
+            DrawLoopFooter(node, inner);
+        });
+    }
+
+    /// <summary>The "do while" line at the bottom of a loop: how often it repeats.</summary>
+    private void DrawLoopFooter(SequenceNode node, float width)
+    {
+        var scale = ImGuiHelpers.GlobalScale;
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextColored(Theme.WithAlpha(LoopColor, 0.85f), "do while");
+        ImGui.SameLine();
+
+        var kindW = 96f * scale;
+        ImGui.SetNextItemWidth(kindW);
+        using (var combo = ImRaii.Combo("##loopKind", node.Loop == LoopKind.Forever ? "Forever" : "Repeat"))
+        {
+            if (combo)
+            {
+                if (ImGui.Selectable("Repeat", node.Loop == LoopKind.Times)) SetLoop(node, LoopKind.Times);
+                if (ImGui.Selectable("Forever", node.Loop == LoopKind.Forever)) SetLoop(node, LoopKind.Forever);
+            }
+        }
+
+        if (node.Loop == LoopKind.Forever)
+        {
+            ImGui.SameLine();
+            ImGui.TextDisabled("until stopped");
+            return;
+        }
+
+        ImGui.SameLine();
+        var countW = Math.Clamp(width - kindW - ImGui.CalcTextSize("do while times").X - 4 * ImGui.GetStyle().ItemSpacing.X, 60f * scale, 110f * scale);
+        ImGui.SetNextItemWidth(countW);
+        var count = node.Count;
+        if (ImGui.InputInt("##loopCount", ref count, 1, 10))
+        {
+            node.Count = Math.Clamp(count, 1, 9999);
+            plugin.SaveConfig();
+        }
+        ImGui.SameLine();
+        ImGui.TextDisabled("times");
+    }
+
+    private void SetLoop(SequenceNode node, LoopKind kind)
+    {
+        node.Loop = kind;
+        plugin.SaveConfig();
+    }
+
+    // ---------------------------------------------------------------- steps
+
+    private void DrawStep(List<SequenceNode> list, int index, SequenceNode node, float width)
+    {
+        var def = StepCatalog.Get(node.StepType);
+        Frame(node.Id, width, StepColor, inner =>
+        {
+            if (def == null)
+            {
+                Header(list, index, node, inner, FontAwesomeIcon.QuestionCircle, Theme.Danger, $"Unknown step \"{node.StepType}\"", null);
+                return;
+            }
+
+            Header(list, index, node, inner, def.Icon, def.Color, def.Name, null);
+            switch (def.Parameter)
+            {
+                case StepParameter.GatherList:
+                    GatherListPicker(node, inner);
+                    break;
+                case StepParameter.CraftList:
+                    CraftListPicker(node, inner);
+                    break;
+                default:
+                    ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + inner);
+                    ImGui.TextDisabled(def.Description);
+                    ImGui.PopTextWrapPos();
+                    break;
+            }
+
+            if (def.RequiresPlugin is { } needed && !plugin.Dependencies.IsLoaded(needed))
+                ImGui.TextColored(Theme.Orange, $"Needs {PluginName(needed)} (Plugins tab)");
+        }, accentBar: def?.Color);
+    }
+
+    private void GatherListPicker(SequenceNode node, float width)
+    {
+        var source = plugin.GatherLists;
+        var lists = source.Lists;
+        ImGui.SetNextItemWidth(width);
+        using (var combo = ImRaii.Combo("##gatherList", node.Parameter ?? "Choose a gather list..."))
+        {
+            if (combo)
+            {
+                if (lists.Count == 0)
+                    ImGui.TextDisabled(source.Problem ?? "GatherBuddy Reborn has no gather lists.");
+                foreach (var l in lists)
+                {
+                    var label = l.Folder.Length > 0 ? $"{l.Folder}/{l.Name}" : l.Name;
+                    if (ImGui.Selectable($"{label}##{l.Order}", node.Parameter == l.Name))
+                    {
+                        node.Parameter = l.Name;
+                        node.ParameterLabel = l.Name;
+                        plugin.SaveConfig();
+                    }
+                    if (l.Description.Length > 0 && ImGui.IsItemHovered())
+                        ImGui.SetTooltip(l.Description);
+                }
+            }
+        }
+        if (node.Parameter != null && lists.Count > 0 && lists.All(l => l.Name != node.Parameter))
+            ImGui.TextColored(Theme.Orange, "That list isn't in GatherBuddy Reborn any more.");
+    }
+
+    private void CraftListPicker(SequenceNode node, float width)
+    {
+        var artisan = plugin.Artisan;
+        var lists = artisan.Lists;
+        var current = int.TryParse(node.Parameter, out var id) ? lists.FirstOrDefault(l => l.Id == id) : null;
+        var preview = current?.Name ?? node.ParameterLabel ?? "Choose a crafting list...";
+        ImGui.SetNextItemWidth(width);
+        using (var combo = ImRaii.Combo("##craftList", preview))
+        {
+            if (combo)
+            {
+                if (lists.Count == 0)
+                    ImGui.TextDisabled(artisan.Problem ?? "Artisan has no crafting lists.");
+                foreach (var l in lists)
+                {
+                    if (ImGui.Selectable($"{l.Name}##{l.Id}", current?.Id == l.Id))
+                    {
+                        node.Parameter = l.Id.ToString();
+                        node.ParameterLabel = l.Name;
+                        plugin.SaveConfig();
+                    }
+                }
+            }
+        }
+        if (node.Parameter != null && current == null && lists.Count > 0)
+            ImGui.TextColored(Theme.Orange, "That list isn't in Artisan any more.");
+    }
+
+    // ---------------------------------------------------------------- shared pieces
+
+    /// <summary>
+    /// A block's top row: a drag handle (icon and title) filling the row, then duplicate and delete buttons.
+    /// </summary>
+    private void Header(List<SequenceNode> list, int index, SequenceNode node, float width,
+        FontAwesomeIcon icon, Vector4 iconColor, string title, string? badge)
+    {
+        var style = ImGui.GetStyle();
+        var rowH = ImGui.GetFrameHeight();
+        var buttonsW = 2 * rowH + style.ItemSpacing.X;
+        var handleW = Math.Max(rowH, width - buttonsW - style.ItemSpacing.X);
+        var pos = ImGui.GetCursorScreenPos();
+
+        ImGui.InvisibleButton("##handle", new Vector2(handleW, rowH));
+        var hovered = ImGui.IsItemHovered();
+        if (hovered) ImGui.SetMouseCursor(ImGuiMouseCursor.ResizeAll);
+        if (hovered && !ImGui.IsMouseDown(ImGuiMouseButton.Left))
+            ImGui.SetTooltip("Drag to move");
+        BlockDrag.Source(new DragItem(title, icon, Existing: node.Id));
+
+        var dl = ImGui.GetWindowDrawList();
+        if (hovered)
+            dl.AddRectFilled(pos, pos + new Vector2(handleW, rowH), ImGui.GetColorU32(new Vector4(1, 1, 1, 0.04f)), 4f);
+        var textY = pos.Y + (rowH - ImGui.GetTextLineHeight()) / 2f;
+        var x = pos.X + 4f * ImGuiHelpers.GlobalScale;
+        using (ImRaii.PushFont(UiBuilder.IconFont))
+        {
+            dl.AddText(new Vector2(x, textY), ImGui.GetColorU32(Theme.TextDim), FontAwesomeIcon.GripVertical.ToIconString());
+            x += ImGui.CalcTextSize(FontAwesomeIcon.GripVertical.ToIconString()).X + 8f * ImGuiHelpers.GlobalScale;
+            dl.AddText(new Vector2(x, textY), ImGui.GetColorU32(iconColor), icon.ToIconString());
+            x += ImGui.CalcTextSize(icon.ToIconString()).X + 7f * ImGuiHelpers.GlobalScale;
+        }
+        dl.AddText(new Vector2(x, textY), ImGui.GetColorU32(Theme.Text), title);
+        if (badge != null)
+        {
+            x += ImGui.CalcTextSize(title).X + 7f * ImGuiHelpers.GlobalScale;
+            dl.AddText(new Vector2(x, textY), ImGui.GetColorU32(Theme.TextDim), badge);
+        }
+
+        ImGui.SameLine();
+        if (ImGuiComponents.IconButton(FontAwesomeIcon.Clone))
+            Queue(() =>
+            {
+                if (Sequence.Locate(node.Id) is var (l, i)) l.Insert(i + 1, node.Clone());
+            });
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Duplicate");
+        ImGui.SameLine();
+        if (ImGuiComponents.IconButton(FontAwesomeIcon.Times))
+            Queue(() => Sequence.Remove(node.Id));
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(node.Kind == NodeKind.Loop && node.Children.Count > 0
+            ? "Remove this loop and everything in it" : "Remove");
+    }
+
+    /// <summary>
+    /// A rounded, bordered block. The background is drawn first using the height measured last frame, so
+    /// blocks nest without draw-list channel tricks.
+    /// </summary>
+    private void Frame(Guid id, float width, Vector4 border, Action<float> body, Vector4? accentBar = null)
+    {
+        var scale = ImGuiHelpers.GlobalScale;
+        var pad = 7f * scale;
+        var rounding = 6f * scale;
+        var dl = ImGui.GetWindowDrawList();
+        var start = ImGui.GetCursorScreenPos();
+        var height = heights.TryGetValue(id, out var h) ? h : ImGui.GetFrameHeight() + 2 * pad;
+        var max = start + new Vector2(width, height);
+
+        dl.AddRectFilled(start, max, ImGui.GetColorU32(Theme.WithAlpha(border, 0.06f)), rounding);
+        if (accentBar is { } bar)
+            dl.AddRectFilled(start, new Vector2(start.X + 3f * scale, max.Y), ImGui.GetColorU32(bar), rounding, ImDrawFlags.RoundCornersLeft);
+        dl.AddRect(start, max, ImGui.GetColorU32(Theme.WithAlpha(border, 0.85f)), rounding, ImDrawFlags.None, 1.5f * scale);
+
+        ImGui.SetCursorScreenPos(start + new Vector2(pad, pad));
+        ImGui.BeginGroup();
+        body(width - 2 * pad);
+        ImGui.EndGroup();
+
+        var end = ImGui.GetItemRectMax().Y + pad;
+        heights[id] = end - start.Y;
+        ImGui.SetCursorScreenPos(new Vector2(start.X, end));
+        ImGui.Dummy(new Vector2(width, 0));
+    }
+
+    /// <summary>A drop slot between blocks. Thin normally, taller while something is being dragged.</summary>
+    private void Gap(List<SequenceNode> list, int index, SequenceNode? owner, float width)
+    {
+        var scale = ImGuiHelpers.GlobalScale;
+        var height = (BlockDrag.Active ? 14f : 3f) * scale;
+        var pos = ImGui.GetCursorScreenPos();
+        ImGui.InvisibleButton($"##gap{index}", new Vector2(width, height));
+        if (BlockDrag.Target(item => CanDrop(item, owner), out var hovering) is { } item)
+            Queue(() => Insert(item, list, index));
+        if (hovering)
+        {
+            var y = pos.Y + height / 2f;
+            ImGui.GetWindowDrawList().AddLine(new Vector2(pos.X, y), new Vector2(pos.X + width, y), ImGui.GetColorU32(Theme.Accent), 3f * scale);
+        }
+    }
+
+    /// <summary>The drop area shown in an empty loop or an empty sequence.</summary>
+    private void EmptyArea(List<SequenceNode> list, SequenceNode? owner, float width)
+    {
+        var scale = ImGuiHelpers.GlobalScale;
+        var text = owner == null
+            ? "Drag a loop from the left or an automation from the right"
+            : "Drop steps or loops here";
+        var height = (owner == null ? 70f : 34f) * scale;
+        var pos = ImGui.GetCursorScreenPos();
+        ImGui.InvisibleButton("##empty", new Vector2(width, height));
+        var dropped = BlockDrag.Target(item => CanDrop(item, owner), out var hovering);
+        if (dropped != null)
+            Queue(() => Insert(dropped, list, 0));
+
+        var dl = ImGui.GetWindowDrawList();
+        var color = hovering ? Theme.Accent : Theme.WithAlpha(Theme.TextDim, 0.5f);
+        dl.AddRect(pos, pos + new Vector2(width, height), ImGui.GetColorU32(color), 5f * scale, ImDrawFlags.None, (hovering ? 2f : 1f) * scale);
+        var size = ImGui.CalcTextSize(text);
+        if (size.X > width - 8 * scale) text = Widgets.Ellipsize(text, width - 8 * scale);
+        size = ImGui.CalcTextSize(text);
+        dl.AddText(pos + new Vector2((width - size.X) / 2f, (height - size.Y) / 2f), ImGui.GetColorU32(hovering ? Theme.Accent : Theme.TextDim), text);
+    }
+
+    /// <summary>A block can't be dropped into itself or anything inside it.</summary>
+    private bool CanDrop(DragItem item, SequenceNode? owner)
+    {
+        if (item.Existing is not { } moving || owner == null) return true;
+        if (Sequence.Locate(moving) is not var (list, index)) return false;
+        return !list[index].Contains(owner.Id);
+    }
+
+    private void Insert(DragItem item, List<SequenceNode> list, int index)
+    {
+        SequenceNode? node = null;
+        if (item.NewLoop is { } kind) node = SequenceNode.NewLoop(kind);
+        else if (item.NewStep is { } step) node = SequenceNode.NewStep(step);
+        else if (item.Existing is { } id && Sequence.Locate(id) is var (from, fromIndex))
+        {
+            node = from[fromIndex];
+            from.RemoveAt(fromIndex);
+            if (ReferenceEquals(from, list) && fromIndex < index) index--;
+        }
+        if (node == null) return;
+        list.Insert(Math.Clamp(index, 0, list.Count), node);
+    }
+
+    private void Queue(Action change) => pending ??= change;
+
+    private static string PluginName(string internalName)
+        => Core.Dependencies.PluginDependency.All.FirstOrDefault(d => d.InternalName == internalName)?.DisplayName ?? internalName;
+}

@@ -1,0 +1,97 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Dalamud.Plugin.Services;
+
+namespace Automator.Core.Sequencing;
+
+/// <summary>
+/// Saved sequences: one JSON file each in Automator's config folder (<c>pluginConfigs/Automator/sequences</c>),
+/// named after the sequence.
+/// </summary>
+public sealed class SequenceLibrary
+{
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        WriteIndented = true,
+        Converters = { new JsonStringEnumConverter() },
+    };
+
+    private readonly DirectoryInfo folder;
+    private readonly IPluginLog log;
+    private DateTime listedAt = DateTime.MinValue;
+    private IReadOnlyList<string> names = [];
+
+    public SequenceLibrary(DirectoryInfo configDirectory, IPluginLog log)
+    {
+        folder = new DirectoryInfo(Path.Combine(configDirectory.FullName, "sequences"));
+        this.log = log;
+    }
+
+    public string FolderPath => folder.FullName;
+
+    /// <summary>Saved sequence names, sorted. Re-reads the folder at most once a second.</summary>
+    public IReadOnlyList<string> Names
+    {
+        get
+        {
+            if (DateTime.UtcNow - listedAt < TimeSpan.FromSeconds(1)) return names;
+            listedAt = DateTime.UtcNow;
+            folder.Refresh();
+            names = folder.Exists
+                ? folder.GetFiles("*.json").Select(f => Path.GetFileNameWithoutExtension(f.Name))
+                    .OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase).ToList()
+                : [];
+            return names;
+        }
+    }
+
+    public bool Exists(string name) => File.Exists(PathFor(name));
+
+    /// <summary>Loads a saved sequence, or returns null and logs why it couldn't.</summary>
+    public Sequence? Load(string name)
+    {
+        try
+        {
+            var file = JsonSerializer.Deserialize<SequenceFile>(File.ReadAllText(PathFor(name)), Json);
+            return file == null ? null : new Sequence { Nodes = file.Nodes ?? [] };
+        }
+        catch (Exception ex)
+        {
+            log.Error(ex, "Loading sequence {Name} failed", name);
+            return null;
+        }
+    }
+
+    public void Save(string name, Sequence sequence)
+    {
+        folder.Create();
+        File.WriteAllText(PathFor(name), JsonSerializer.Serialize(new SequenceFile(1, name, sequence.Nodes), Json));
+        listedAt = DateTime.MinValue;
+    }
+
+    public void Delete(string name)
+    {
+        var path = PathFor(name);
+        if (File.Exists(path)) File.Delete(path);
+        listedAt = DateTime.MinValue;
+    }
+
+    /// <summary>The sequence as text, for telling whether it differs from what was saved.</summary>
+    public static string Snapshot(Sequence sequence) => JsonSerializer.Serialize(sequence.Nodes, Json);
+
+    /// <summary>A name made safe to use as a file name, or empty when nothing usable is left.</summary>
+    public static string CleanName(string name)
+    {
+        var bad = Path.GetInvalidFileNameChars().Concat(['/', '\\', ':', '*', '?', '"', '<', '>', '|']).ToHashSet();
+        var clean = new string(name.Where(c => !bad.Contains(c) && !char.IsControl(c)).ToArray()).Trim().TrimEnd('.');
+        return clean.Length > 60 ? clean[..60].Trim() : clean;
+    }
+
+    private string PathFor(string name) => Path.Combine(folder.FullName, CleanName(name) + ".json");
+
+    private sealed record SequenceFile(int Version, string Name, List<SequenceNode>? Nodes);
+}

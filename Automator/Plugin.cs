@@ -1,7 +1,10 @@
 using System.Collections.Generic;
 using Automator.Core;
 using Automator.Core.Dependencies;
+using Automator.Core.Sequencing;
+using Automator.Integrations.Artisan;
 using Automator.Integrations.AutoRetainer;
+using Automator.Integrations.GatherBuddy;
 using Automator.Windows;
 using Dalamud.Game.Command;
 using Dalamud.Interface.Windowing;
@@ -28,6 +31,9 @@ public sealed class Plugin : IDalamudPlugin
     public AutomationController Controller { get; }
     public DependencyService Dependencies { get; }
     public AutoRetainerIntegration AutoRetainer { get; }
+    public SequenceLibrary Sequences { get; }
+    public GatherListSource GatherLists { get; }
+    public ArtisanIpc Artisan { get; }
     public string Version { get; }
 
     private readonly WindowSystem windowSystem = new("Automator");
@@ -45,6 +51,9 @@ public sealed class Plugin : IDalamudPlugin
         Controller = new AutomationController(Framework, Log);
         Controller.StateChanged += OnStateChanged;
         Dependencies = new DependencyService(PluginInterface, Log);
+        Sequences = new SequenceLibrary(PluginInterface.ConfigDirectory, Log);
+        GatherLists = new GatherListSource(PluginInterface.ConfigDirectory.Parent!, Log);
+        Artisan = new ArtisanIpc(PluginInterface, Log);
         AutoRetainer = new AutoRetainerIntegration(PluginInterface, Configuration, Controller, Dependencies,
             Framework, Condition, ObjectTable, PlayerState, Log);
         switchables.Add(Controller);
