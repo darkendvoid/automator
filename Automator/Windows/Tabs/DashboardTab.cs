@@ -143,18 +143,23 @@ public sealed class DashboardTab : ITab
 
         // Fill the pane when panes sit side by side; a fixed height when they are stacked.
         var height = Layout.PaneFillsHeight ? -1f : 220f * ImGuiHelpers.GlobalScale;
-        using var region = ImRaii.Child("##log", new Vector2(0, height), false, ImGuiWindowFlags.HorizontalScrollbar);
+        // Up and down only: long lines wrap to the pane's width.
+        using var region = ImRaii.Child("##log", new Vector2(0, height), false);
         if (!region) return;
 
         if (log.Entries.Count == 0)
             ImGui.TextDisabled("Nothing yet. Press Start to begin.");
 
+        // A wrapped message is drawn as one block from where it starts, so its later lines line up under its first
+        // line rather than under the time.
+        ImGui.PushTextWrapPos(0);
         foreach (var e in log.Entries)
         {
             ImGui.TextDisabled(e.Time.ToString("HH:mm:ss"));
             ImGui.SameLine();
             ImGui.TextColored(Widgets.LevelColor(e.Level), e.Message);
         }
+        ImGui.PopTextWrapPos();
 
         if (followLog && seenRevision != log.Revision)
             ImGui.SetScrollHereY(1f);
