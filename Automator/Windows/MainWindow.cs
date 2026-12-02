@@ -124,11 +124,23 @@ public sealed class MainWindow : Window
             using var item = ImRaii.TabItem(tab.Title, flags);
             if (!item) continue;
 
+            // Until the game data is read (a few seconds after loading), the tabs wait: drawing them reads the same
+            // game data sheets the background reading is building, and that would hold the game's frame up.
+            ImGui.Spacing();
+            if (!plugin.GameDataReady)
+            {
+                ImGui.TextDisabled("Reading game data (vendors, items, collectables)...");
+                ImGui.TextDisabled("This takes a few seconds after Automator loads.");
+                continue;
+            }
+
             // The tab body fills what's left of the window and gets a scroll bar only if it needs one.
             // While Automator is disabled it is still shown, but nothing in it can be used.
-            ImGui.Spacing();
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
             using (ImRaii.Disabled(!plugin.IsEnabled))
                 Layout.ScrollRegion($"##body{tab.Title}", tab.Draw);
+            var ms = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            if (ms > 250) Plugin.Log.Warning("The {Tab} tab took {Ms:0} ms to draw", tab.Title, ms);
         }
         requestedTab = null;
     }

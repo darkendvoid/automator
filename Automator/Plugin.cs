@@ -111,7 +111,9 @@ public sealed class Plugin : IDalamudPlugin
         Collectables = new CollectableScreens(GameUi);
         Market = new MarketScreens(GameUi, MarketBoard, Log);
         ShopExit = new ShopExit(Framework, Shops);
-        _ = Vendors.IsReady; // start reading the vendor data in the background
+        // Start reading the game data in the background now, so it's ready by the time anything wants it.
+        _ = Vendors.IsReady;
+        _ = Items.IsReady;
         if (Configuration.Sequence.MigrateStepTypes())
         {
             Configuration.SequenceSnapshot = Configuration.SequenceSnapshot?
@@ -146,6 +148,9 @@ public sealed class Plugin : IDalamudPlugin
     }
 
     public void SaveConfig() => PluginInterface.SavePluginConfig(Configuration);
+
+    /// <summary>The vendor catalog and the item list have been read (in the background, after loading).</summary>
+    public bool GameDataReady => Vendors.IsReady && Items.IsReady;
 
     /// <summary>True when the sequence on the Automate tab differs from what was last saved or loaded.</summary>
     public bool SequenceDirty
