@@ -17,6 +17,12 @@ public sealed class MainWindow : Window
     private readonly string tabBarId;
     private ITab? requestedTab;
 
+    // Remembering open / collapsed: Update runs every frame the window is open, Draw only when it's expanded, so a
+    // frame with an Update and no Draw is a collapsed one.
+    private bool drew;
+    private bool seenFrame;
+    private bool restoringCollapsed;
+
     public MainWindow(Plugin plugin) : base("Automator###AutomatorMain")
     {
         this.plugin = plugin;
@@ -36,6 +42,15 @@ public sealed class MainWindow : Window
             new PluginsTab(plugin.Dependencies),
             new AboutTab(plugin),
         };
+
+        // Back the way it was left: closed, open, or open and collapsed.
+        IsOpen = plugin.Configuration.MainWindowOpen;
+        if (IsOpen && plugin.Configuration.MainWindowCollapsed)
+        {
+            Collapsed = true;
+            CollapsedCondition = ImGuiCond.Always;
+            restoringCollapsed = true;
+        }
 
         tabBarId = "##automatorTabs" + string.Join("|", tabs.ConvertAll(t => t.Title));
 
@@ -58,12 +73,44 @@ public sealed class MainWindow : Window
         BringToFront();
     }
 
+    public override void Update()
+    {
+        if (seenFrame)
+        {
+            if (restoringCollapsed)
+            {
+                // Collapsed for the first frame; after that the title bar's arrow is the user's again.
+                Collapsed = null;
+                restoringCollapsed = false;
+            }
+            Remember(true, !drew);
+        }
+        seenFrame = true;
+        drew = false;
+    }
+
+    public override void OnClose()
+    {
+        seenFrame = false;
+        Remember(false, plugin.Configuration.MainWindowCollapsed);
+    }
+
+    private void Remember(bool open, bool collapsed)
+    {
+        var cfg = plugin.Configuration;
+        if (cfg.MainWindowOpen == open && cfg.MainWindowCollapsed == collapsed) return;
+        cfg.MainWindowOpen = open;
+        cfg.MainWindowCollapsed = collapsed;
+        plugin.SaveConfig();
+    }
+
     public override void PreDraw() => Theme.Push();
 
     public override void PostDraw() => Theme.Pop();
 
     public override void Draw()
     {
+        drew = true;
         DrawHeader();
 
         // ImGui remembers a tab bar's order for the whole game session (across plugin reloads), so the

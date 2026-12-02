@@ -21,6 +21,12 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Show the floating Start / Pause / Stop window.</summary>
     public bool ShowFloatingWindow { get; set; } = true;
 
+    /// <summary>Whether the main window was open when last seen, so it comes back that way when the plugin loads.</summary>
+    public bool MainWindowOpen { get; set; }
+
+    /// <summary>Whether the main window was collapsed (minimised to its title bar) when last seen.</summary>
+    public bool MainWindowCollapsed { get; set; }
+
     /// <summary>Keep the floating window where it is: no dragging or resizing.</summary>
     public bool LockFloatingWindow { get; set; }
 
