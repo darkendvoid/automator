@@ -12,11 +12,23 @@ namespace Automator.Core.Sequencing.Run;
 /// Gather: switches on only the chosen GatherBuddy Reborn list, turns auto-gather on and waits until the
 /// inventory holds every quantity on the list. Auto-gather then stays on until the character is out of the
 /// gathering window (so the node in hand is finished), and only then goes off and the lists are put back.
+/// When GatherBuddy Reborn has nothing to gather because what's left is on timed nodes or fish that are down,
+/// the step asks it when the next of them comes up and waits for that (up to the Settings tab's limit),
+/// rather than giving up.
 /// </summary>
 public sealed class GatherStepRun : IStepRun
 {
-    /// <summary>Auto-gather with nothing to gather this long (timed nodes all down, say) ends the step.</summary>
+    /// <summary>
+    /// Auto-gather with nothing to gather this long ends the step, when no timed node or fish on the list is due
+    /// (or GatherBuddy Reborn can't say when one is).
+    /// </summary>
     private static readonly TimeSpan WaitingLimit = TimeSpan.FromMinutes(15);
+
+    /// <summary>Once a timed item is up, how long GatherBuddy Reborn gets to start on it (travel included).</summary>
+    private static readonly TimeSpan UptimeGrace = TimeSpan.FromMinutes(10);
+
+    /// <summary>How often the uptimes are asked again while waiting.</summary>
+    private static readonly TimeSpan UptimeRefresh = TimeSpan.FromSeconds(30);
 
     /// <summary>After switching auto-gather on, how long before "it's off" means someone turned it off.</summary>
     private static readonly TimeSpan StartGrace = TimeSpan.FromSeconds(5);
@@ -33,6 +45,7 @@ public sealed class GatherStepRun : IStepRun
     private readonly Action<LogLevel, string> log;
     private readonly Func<uint, string> itemName;
     private readonly ICondition condition;
+    private readonly Func<TimeSpan> maxTimedWait;
     private DateTime? completeAt;
     private DateTime? outOfWindowSince;
 
@@ -44,12 +57,16 @@ public sealed class GatherStepRun : IStepRun
     private bool listsChanged;
     private DateTime onSince;
     private DateTime? waitingSince;
+    private DateTime nextUptimeCheck;
+    private Due? due;
+    private DateTime reportedDue;
     private DateTime nextCheck;
     private (int Done, int Total) progress;
 
     public GatherStepRun(GatherBuddyIpc gbr, GatherListSource lists, string listName,
-        Action<LogLevel, string> log, Func<uint, string> itemName, ICondition condition)
+        Action<LogLevel, string> log, Func<uint, string> itemName, ICondition condition, Func<TimeSpan> maxTimedWait)
     {
+        this.maxTimedWait = maxTimedWait;
         this.condition = condition;
         this.gbr = gbr;
         this.lists = lists;
@@ -123,15 +140,28 @@ public sealed class GatherStepRun : IStepRun
         if (gbr.Waiting == true)
         {
             waitingSince ??= now;
-            if (now - waitingSince > WaitingLimit)
+            if (now >= nextUptimeCheck)
             {
-                Message = $"GatherBuddy Reborn has had nothing to gather for {WaitingLimit.TotalMinutes:0} minutes; moving on.";
+                nextUptimeCheck = now + UptimeRefresh;
+                due = NextDue();
+            }
+            if (WaitTooLong(now) is { } why)
+            {
+                Message = why;
                 return Finish(StepOutcome.DoneWithWarning);
+            }
+            if (due is { Pending: true } d)
+            {
+                var left = d.Start - DateTime.UtcNow;
+                Status = $"{listName}: waiting for {d.Name}, up in {Span(left)} (at {d.Start.ToLocalTime():HH:mm})";
+                return StepOutcome.Running;
             }
         }
         else
         {
             waitingSince = null;
+            due = null;
+            nextUptimeCheck = default;
         }
 
         var what = gbr.Status is { Length: > 0 } s ? s : "Gathering...";
@@ -140,6 +170,71 @@ public sealed class GatherStepRun : IStepRun
             : $"{listName}: {what}";
         return StepOutcome.Running;
     }
+
+    /// <summary>A timed item still to gather and its next window; Pending while that window hasn't opened.</summary>
+    private sealed record Due(string Name, DateTime Start, DateTime End, bool UpNow)
+    {
+        public bool Pending => !UpNow;
+    }
+
+    /// <summary>
+    /// What the list is waiting for: the timed item still short whose window opens first, or one that's up now.
+    /// Null when nothing still short is timed, or GatherBuddy Reborn can't say.
+    /// </summary>
+    private Due? NextDue()
+    {
+        var list = lists.Find(listName);
+        if (list == null) return null;
+        var utc = DateTime.UtcNow;
+        Due? fresh = null, pending = null, stale = null;
+        foreach (var t in list.Targets)
+        {
+            if (GameState.ItemCount(t.ItemId) >= t.Quantity) continue;
+            var up = gbr.NextUptime(t.ItemId);
+            if (up.Kind != GatherBuddyIpc.UptimeKind.Window || up.End <= utc) continue;
+            var d = new Due(itemName(t.ItemId), up.Start, up.End, up.Start <= utc);
+            if (!d.UpNow) pending = pending == null || d.Start < pending.Start ? d : pending;
+            else if (utc - d.Start < UptimeGrace) fresh ??= d;
+            else stale ??= d;
+        }
+        // One that just came up (GatherBuddy Reborn is on its way), else the next to come up; one that's been up a
+        // while without being gathered only when nothing else is due.
+        return fresh ?? pending ?? stale;
+    }
+
+    /// <summary>Why waiting has gone on long enough to move on, or null to keep waiting.</summary>
+    private string? WaitTooLong(DateTime now)
+    {
+        var utc = DateTime.UtcNow;
+        if (due is { Pending: true } d)
+        {
+            var left = d.Start - utc;
+            var limit = maxTimedWait();
+            if (left > limit)
+                return $"Nothing on {listName} is up; the next is {d.Name} in {Span(left)} (at {d.Start.ToLocalTime():HH:mm}), " +
+                       $"past the {Span(limit)} wait limit (Settings tab). Moving on.";
+            if (reportedDue != d.Start)
+            {
+                reportedDue = d.Start;
+                log(LogLevel.Info, $"Nothing on {listName} is up; waiting for {d.Name} in {Span(left)} (at {d.Start.ToLocalTime():HH:mm}).");
+            }
+            return null;
+        }
+        if (due is { UpNow: true } up)
+        {
+            // Up, yet GatherBuddy Reborn isn't on it: give it time to get there, then the usual limit.
+            if (utc - up.Start < UptimeGrace || now - waitingSince < WaitingLimit) return null;
+            return $"{up.Name} has been up since {up.Start.ToLocalTime():HH:mm} but GatherBuddy Reborn hasn't gathered it " +
+                   $"(waiting for {Span(now - waitingSince!.Value)}); moving on.";
+        }
+        if (now - waitingSince > WaitingLimit)
+            return $"GatherBuddy Reborn has had nothing to gather for {WaitingLimit.TotalMinutes:0} minutes, and nothing still " +
+                   $"needed on {listName} is a timed node or fish coming up; moving on.";
+        return null;
+    }
+
+    private static string Span(TimeSpan t)
+        => t.TotalMinutes < 1 ? "under a minute" : t.TotalHours >= 1 ? $"{(int)t.TotalHours}h {t.Minutes:00}m" : $"{(int)Math.Ceiling(t.TotalMinutes)} min";
 
     public void Pause() => gbr.SetAutoGather(false);
 
@@ -151,6 +246,8 @@ public sealed class GatherStepRun : IStepRun
     {
         onSince = now;
         waitingSince = null;
+        due = null;
+        nextUptimeCheck = default;
         gbr.SetAutoGather(true);
     }
 

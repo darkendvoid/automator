@@ -54,6 +54,12 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>When a run stops because of an error, log the character out.</summary>
     public bool LogoutOnError { get; set; }
 
+    /// <summary>
+    /// Gather: how long to wait for a timed node or fish on the list to come up when nothing else on it can be
+    /// gathered. Further off than this, the step moves on.
+    /// </summary>
+    public int MaxTimedWaitMinutes { get; set; } = 90;
+
     /// <summary>Print start, pause and stop messages to chat.</summary>
     public bool ChatNotifications { get; set; } = true;
 }

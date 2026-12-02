@@ -320,7 +320,8 @@ public sealed class SequenceRunner : IAutomation
     private IStepRun? CreateRun(AutomationController c, SequenceNode node) => node.StepType switch
     {
         "gather" when node.Parameter is { } list
-            => new GatherStepRun(plugin.GatherBuddy, plugin.GatherLists, list, c.Activity.Add, plugin.Items.NameOf, Plugin.Condition),
+            => new GatherStepRun(plugin.GatherBuddy, plugin.GatherLists, list, c.Activity.Add, plugin.Items.NameOf, Plugin.Condition,
+                () => TimeSpan.FromMinutes(plugin.Configuration.MaxTimedWaitMinutes)),
         "craft" when int.TryParse(node.Parameter, out var id) => CraftRun(c, id, node.ParameterLabel ?? $"list {id}"),
         "sell" => SellRun(c),
         "buy" => BuyRun(c),

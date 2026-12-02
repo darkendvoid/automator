@@ -92,6 +92,25 @@ public sealed class SettingsTab : ITab
             "and not when it refuses to start.");
 
         ImGui.Spacing();
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted("Wait for timed nodes up to");
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(90f * ImGuiHelpers.GlobalScale);
+        var wait = cfg.MaxTimedWaitMinutes;
+        if (ImGui.InputInt("min##timedWait", ref wait, 15, 60))
+        {
+            cfg.MaxTimedWaitMinutes = Math.Clamp(wait, 0, 24 * 60);
+            plugin.SaveConfig();
+        }
+        Widgets.HelpMarker(
+            "Gather: when everything still needed on the list is on timed nodes or fish that are down, GatherBuddy " +
+            "Reborn waits. Automator asks it when the next of them comes up and waits for that, as long as it's no " +
+            "further off than this; otherwise the step ends with a warning and the sequence goes on. An Eorzean day " +
+            "is 70 minutes, so 90 covers any timed mining or botany node; rare fish can be hours away.\n" +
+            "If nothing still needed is timed (GatherBuddy Reborn is waiting for some other reason), the step " +
+            "moves on after 15 minutes. Retainers still get sent out while it waits, with the AutoRetainer option on.");
+
+        ImGui.Spacing();
         var teleport = cfg.TeleportBeforeCrafting;
         if (ImGui.Checkbox("Teleport Prior To Crafting", ref teleport))
         {

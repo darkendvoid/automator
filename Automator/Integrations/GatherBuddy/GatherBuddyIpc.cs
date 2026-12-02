@@ -54,6 +54,99 @@ public sealed class GatherBuddyIpc
         }
     }
 
+    // ---------------------------------------------------------------- uptimes
+
+    /// <summary>When an item can be gathered, as GatherBuddy Reborn reckons it.</summary>
+    public enum UptimeKind
+    {
+        /// <summary>GatherBuddy Reborn couldn't be asked (not loaded, or an update changed it).</summary>
+        Unknown,
+
+        /// <summary>Not a timed item: it can be gathered whenever.</summary>
+        Always,
+
+        /// <summary>Its node or fish never comes up as GatherBuddy Reborn knows it.</summary>
+        Never,
+
+        /// <summary>A timed node or fish, up from <see cref="Uptime.Start"/> to <see cref="Uptime.End"/>.</summary>
+        Window,
+    }
+
+    public readonly record struct Uptime(UptimeKind Kind, DateTime Start = default, DateTime End = default)
+    {
+        public bool UpAt(DateTime utc) => Kind == UptimeKind.Always || (Kind == UptimeKind.Window && Start <= utc && utc < End);
+    }
+
+    private (MethodInfo Best, object Manager, object Gatherables, object Fishes, MethodInfo TryGather, MethodInfo TryFish)? uptimeApi;
+    private object? uptimePlugin;
+
+    /// <summary>
+    /// The item's current or next window: GatherBuddy Reborn's <c>UptimeManager.BestLocation</c> (the same
+    /// answer its own windows show), which covers timed nodes and fish (time of day and weather). It has no IPC
+    /// for this, so it's read through reflection; <see cref="UptimeKind.Unknown"/> when that fails. Game thread only.
+    /// </summary>
+    public Uptime NextUptime(uint itemId)
+    {
+        try
+        {
+            if (UptimeApi() is not var (best, manager, gatherables, fishes, tryGather, tryFish)) return new Uptime(UptimeKind.Unknown);
+            var args = new object?[] { itemId, null };
+            object? item = null;
+            if (tryGather.Invoke(gatherables, args) is true) item = args[1];
+            else if (tryFish.Invoke(fishes, args = [itemId, null]) is true) item = args[1];
+            if (item == null) return new Uptime(UptimeKind.Unknown);
+
+            var result = best.Invoke(manager, [item]);
+            var interval = result?.GetType().GetField("Item2")?.GetValue(result);
+            if (interval == null) return new Uptime(UptimeKind.Unknown);
+            var start = Millis(interval, "Start");
+            var end = Millis(interval, "End");
+            if (start == long.MinValue && end == long.MaxValue) return new Uptime(UptimeKind.Always);
+            if (start >= end) return new Uptime(UptimeKind.Never);
+            return new Uptime(UptimeKind.Window, DateTimeOffset.FromUnixTimeMilliseconds(start).UtcDateTime,
+                DateTimeOffset.FromUnixTimeMilliseconds(end).UtcDateTime);
+        }
+        catch (Exception ex)
+        {
+            log.Verbose("Reading GatherBuddy Reborn's uptime for {Item} failed: {Message}", itemId, ex.Message);
+            return new Uptime(UptimeKind.Unknown);
+        }
+    }
+
+    private static long Millis(object interval, string which)
+    {
+        var stamp = interval.GetType().GetProperty(which)?.GetValue(interval) ?? throw new MissingMemberException(which);
+        return stamp.GetType().GetProperty("Time")?.GetValue(stamp) is long ms ? ms : throw new MissingMemberException("Time");
+    }
+
+    /// <summary>
+    /// GatherBuddy Reborn's static <c>GatherBuddy.UptimeManager</c> and <c>GatherBuddy.GameData</c>'s Gatherables
+    /// and Fishes (by item id), looked up again when the plugin was reloaded.
+    /// </summary>
+    private (MethodInfo, object, object, object, MethodInfo, MethodInfo)? UptimeApi()
+    {
+        var plugin = PluginInstances.Find(InternalName);
+        if (plugin == null) return null;
+        if (uptimeApi != null && ReferenceEquals(plugin, uptimePlugin)) return uptimeApi;
+        uptimeApi = null;
+        uptimePlugin = plugin;
+
+        const BindingFlags statics = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+        const BindingFlags all = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        var type = plugin.GetType();
+        var manager = type.GetProperty("UptimeManager", statics)?.GetValue(null);
+        var gameData = type.GetProperty("GameData", statics)?.GetValue(null);
+        if (manager == null || gameData == null) return null;
+        var best = manager.GetType().GetMethods(all).FirstOrDefault(m => m.Name == "BestLocation" && m.GetParameters().Length == 1);
+        var gatherables = gameData.GetType().GetProperty("Gatherables", all)?.GetValue(gameData);
+        var fishes = gameData.GetType().GetProperty("Fishes", all)?.GetValue(gameData);
+        var tryGather = gatherables?.GetType().GetMethod("TryGetValue");
+        var tryFish = fishes?.GetType().GetMethod("TryGetValue");
+        if (best == null || gatherables == null || fishes == null || tryGather == null || tryFish == null) return null;
+        uptimeApi = (best, manager, gatherables, fishes, tryGather, tryFish);
+        return uptimeApi;
+    }
+
     // ---------------------------------------------------------------- lists
 
     public enum SelectResult
