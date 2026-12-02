@@ -133,6 +133,9 @@ public sealed class Configuration : IPluginConfiguration
     /// </summary>
     public bool CollectablesSkipAtCap { get; set; } = true;
 
+    /// <summary>Where the collectable turn-ins go: an appraiser's <c>VendorSpot.Key</c>, or "" for the nearest.</summary>
+    public string CollectableAppraiser { get; set; } = "";
+
     /// <summary>Withdraw Gil leaves this much on each retainer and takes the rest.</summary>
     public int RetainerGilToLeave { get; set; }
 }

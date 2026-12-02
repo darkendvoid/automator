@@ -37,6 +37,9 @@ public sealed unsafe class CollectableTurnInStepRun : IStepRun
     private readonly Func<VendorSpot, Func<bool>, IStepRun> visitNpc;
     private readonly Func<IReadOnlyList<BuyEntry>, IStepRun> buy;
     private readonly Func<bool> skipAtCap;
+
+    /// <summary>The appraiser picked in Settings (its <see cref="VendorSpot.Key"/>), or "" for the nearest.</summary>
+    private readonly Func<string> preferred;
     private readonly Action<LogLevel, string> log;
 
     private Phase phase;
@@ -69,7 +72,7 @@ public sealed unsafe class CollectableTurnInStepRun : IStepRun
 
     public CollectableTurnInStepRun(CollectableKind kind, VendorCatalog catalog, Deals deals, IReadOnlyList<BuyEntry> buyList,
         CollectableScreens screens, ShopScreens shops, ShopExit exit, Func<VendorSpot, Func<bool>, IStepRun> visitNpc,
-        Func<IReadOnlyList<BuyEntry>, IStepRun> buy, Func<bool> skipAtCap, Action<LogLevel, string> log)
+        Func<IReadOnlyList<BuyEntry>, IStepRun> buy, Func<bool> skipAtCap, Func<string> preferred, Action<LogLevel, string> log)
     {
         this.kind = kind;
         this.catalog = catalog;
@@ -81,6 +84,7 @@ public sealed unsafe class CollectableTurnInStepRun : IStepRun
         this.visitNpc = visitNpc;
         this.buy = buy;
         this.skipAtCap = skipAtCap;
+        this.preferred = preferred;
         this.log = log;
     }
 
@@ -405,9 +409,22 @@ public sealed unsafe class CollectableTurnInStepRun : IStepRun
         }
     }
 
-    /// <summary>The nearest appraiser this character has unlocked and can reach.</summary>
+    /// <summary>The appraiser picked in Settings, or else the nearest this character has unlocked and can reach.</summary>
     private Appraiser? ChooseAppraiser()
     {
+        var key = preferred();
+        if (key.Length > 0)
+        {
+            var picked = catalog.Appraisers.FirstOrDefault(a => a.Spot.Key == key);
+            var why = picked == null ? "it isn't in the game data any more"
+                : !QuestDone(picked.Quest) ? "this character hasn't unlocked it"
+                : VendorRoutes.Best(picked.Spot, out _) == null && Plugin.ClientState.TerritoryType != picked.Spot.Territory
+                    ? "no aetheryte near it is attuned"
+                    : null;
+            if (why == null) return picked;
+            log(LogLevel.Warning, $"Not using the collectable appraiser picked in Settings ({picked?.Spot.Label ?? key}): {why}; going to the nearest");
+        }
+
         Appraiser? best = null;
         var bestD = float.MaxValue;
         foreach (var a in catalog.Appraisers)

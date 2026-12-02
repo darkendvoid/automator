@@ -1,3 +1,5 @@
+using Automator.Core.Buying;
+using System.Linq;
 using Automator.Core.GameData;
 using System;
 using Automator.Core.Market;
@@ -177,6 +179,36 @@ public sealed class SettingsTab : ITab
         ImGui.TextDisabled("gil");
     }
 
+    private void DrawAppraiserCombo(Configuration cfg)
+    {
+        var appraisers = plugin.Vendors.Appraisers;
+        var current = cfg.CollectableAppraiser.Length == 0 ? null : appraisers.FirstOrDefault(a => a.Spot.Key == cfg.CollectableAppraiser);
+        var label = cfg.CollectableAppraiser.Length == 0 ? "Nearest" : current?.Spot.Zone ?? "(not found: Nearest is used)";
+        ImGui.SetNextItemWidth(Math.Min(240f * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X));
+        using var combo = ImRaii.Combo("##collectableAppraiser", label);
+        if (!combo) return;
+        if (ImGui.Selectable("Nearest", cfg.CollectableAppraiser.Length == 0))
+        {
+            cfg.CollectableAppraiser = "";
+            plugin.SaveConfig();
+        }
+        if (appraisers.Count == 0) ImGui.TextDisabled("Reading game data...");
+        else ImGui.Separator();
+        foreach (var a in appraisers.OrderBy(a => a.Spot.Zone, StringComparer.CurrentCulture))
+        {
+            var unlocked = Appraisers.Unlocked(a);
+            var reachable = Appraisers.Reachable(a);
+            var name = a.Spot.Zone + (unlocked ? reachable ? "" : " (no attuned aetheryte)" : " (not unlocked)");
+            if (ImGui.Selectable($"{name}##{a.Spot.Key}", cfg.CollectableAppraiser == a.Spot.Key))
+            {
+                cfg.CollectableAppraiser = a.Spot.Key;
+                plugin.SaveConfig();
+            }
+            if (!unlocked && ImGui.IsItemHovered() && Appraisers.QuestName(a) is { Length: > 0 } quest)
+                ImGui.SetTooltip($"Unlocked by the quest \"{quest}\".");
+        }
+    }
+
     private void DrawFloating()
     {
         var cfg = plugin.Configuration;
@@ -229,6 +261,16 @@ public sealed class SettingsTab : ITab
             "priced in that scrip (up to their amounts). If that doesn't make room, or there are no such rows:\n" +
             "On: those collectables stay in the bags, the rest are still turned in, and the step ends with a warning so " +
             "the sequence goes on.\nOff: the run stops with an error. Either way, no scrips are lost.");
+
+        ImGui.Spacing();
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted("Collectable turn-in location");
+        Widgets.HelpMarker(
+            "Which collectable appraiser the Turn In Collectables steps go to.\n" +
+            "Nearest: the one this character has unlocked that's closest to an attuned aetheryte, or the one in the zone " +
+            "you're in.\nA named one: always that one. If the character hasn't unlocked it (its quest isn't done) or " +
+            "can't reach it, the step says so and goes to the nearest instead.");
+        DrawAppraiserCombo(cfg);
 
         var debug = cfg.DebugLogging;
         if (ImGui.Checkbox("Debug Logging", ref debug))

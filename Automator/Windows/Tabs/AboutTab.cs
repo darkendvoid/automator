@@ -75,7 +75,8 @@ public sealed class AboutTab : ITab
                            "at 100% spiritbond before switching auto-gather off.");
             Term("Craft", "Runs an Artisan crafting list until it's done (only your own lists are offered, not Artisan's " +
                           "premade ones).");
-            Term("Turn In Gathered / Crafted Collectables", "Takes collectables to the nearest collectable appraiser and " +
+            Term("Turn In Gathered / Crafted Collectables", "Takes collectables to the collectable appraiser picked in " +
+                 "Settings (the nearest one, unless you pick one) and " +
                  "trades them for scrips. Before a scrip would go over its cap, it spends some on the chosen Buy " +
                  "list's rows that are priced in that scrip; if that can't make room, it keeps those collectables and " +
                  "carries on (or stops, per Settings).");
@@ -125,7 +126,8 @@ public sealed class AboutTab : ITab
 
         Section("Settings", false, () =>
         {
-            Term("General", "Chat messages, Log out on error, keeping collectables at the scrip cap, Debug Logging " +
+            Term("General", "Chat messages, Log out on error, keeping collectables at the scrip cap, the collectable " +
+                            "turn-in location (Nearest or a named appraiser), Debug Logging " +
                             "(the Activity log also goes to the Dalamud log), how long Gather waits for timed " +
                             "nodes, Teleport Prior To Crafting, and the floating window (show it, lock its position).");
             Term("Retainers", "The AutoRetainer integration (a run pauses when retainers are ready, lets AutoRetainer " +
