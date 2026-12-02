@@ -1,6 +1,8 @@
 using System;
 using System.Linq;
+using Automator.Core.GameData;
 using Automator.Integrations.Lifestream;
+using Automator.Integrations.Vnavmesh;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Plugin.Services;
 
@@ -23,30 +25,47 @@ public static class CraftTeleportText
 
 /// <summary>
 /// Sends the character somewhere with Lifestream (for now the FC workshop, <c>/li ws</c>) and waits until it
-/// has arrived and Lifestream is done. Nothing happens when the character is already there.
+/// has arrived and Lifestream is done. Before each try it closes crafting and gathering windows and stops
+/// any movement; after <see cref="MaxTries"/> failed tries the step fails. Nothing happens when the
+/// character is already there.
 /// </summary>
 public sealed class TravelStepRun : IStepRun
 {
-    private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(3);
+    public const int MaxTries = 3;
+
+    private static readonly TimeSpan TryTimeout = TimeSpan.FromMinutes(3);
     private static readonly TimeSpan StartGrace = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan PrepareLimit = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan Settle = TimeSpan.FromSeconds(2);
 
+    private enum Phase { Preparing, Travelling, Arriving }
+
     private readonly LifestreamIpc lifestream;
+    private readonly VnavmeshIpc vnavmesh;
+    private readonly GameWindows windows;
+    private readonly PlayerReadiness readiness;
     private readonly IClientState clientState;
     private readonly ICondition condition;
     private readonly CraftTeleport destination;
+    private readonly Action<LogLevel, string> log;
 
-    private DateTime startedAt;
+    private Phase phase;
+    private DateTime phaseSince;
+    private int tries;
     private bool seenBusy;
     private DateTime? arrivedAt;
-    private bool travelling;
 
-    public TravelStepRun(LifestreamIpc lifestream, IClientState clientState, ICondition condition, CraftTeleport destination)
+    public TravelStepRun(LifestreamIpc lifestream, VnavmeshIpc vnavmesh, GameWindows windows, PlayerReadiness readiness,
+        IClientState clientState, ICondition condition, CraftTeleport destination, Action<LogLevel, string> log)
     {
         this.lifestream = lifestream;
+        this.vnavmesh = vnavmesh;
+        this.windows = windows;
+        this.readiness = readiness;
         this.clientState = clientState;
         this.condition = condition;
         this.destination = destination;
+        this.log = log;
     }
 
     private string Where => CraftTeleportText.Name(destination);
@@ -57,18 +76,23 @@ public sealed class TravelStepRun : IStepRun
     public void Start(DateTime now)
     {
         Status = $"Going to the {Where}";
-        if (IsThere()) return;
+        if (IsThere())
+        {
+            Enter(Phase.Arriving, now);
+            return;
+        }
         if (lifestream.HasFreeCompanyHouse == false)
         {
             Message = "Teleport Prior To Crafting: this character's Free Company has no house, so there's no workshop to go to.";
             return;
         }
-        Go(now);
+        BeginTry(now);
     }
 
     public StepOutcome Tick(DateTime now)
     {
         if (Message != null) return StepOutcome.Failed;
+        readiness.Track(now);
 
         var busy = lifestream.Busy;
         if (busy == null)
@@ -76,59 +100,102 @@ public sealed class TravelStepRun : IStepRun
             Message = "Lifestream stopped answering (unloaded?).";
             return StepOutcome.Failed;
         }
-        if (busy == true) seenBusy = true;
 
-        if (IsThere() && busy == false && !BetweenAreas())
+        switch (phase)
         {
-            arrivedAt ??= now;
-            if (now - arrivedAt < Settle) return StepOutcome.Running;
-            travelling = false;
-            Message = $"In the {Where}.";
-            return StepOutcome.Done;
-        }
-        arrivedAt = null;
+            case Phase.Preparing:
+            {
+                // Clear the way: windows closed, nothing moving, then go (or go anyway after a while).
+                var waitingOn = windows.CloseCraftingAndGathering(now) ?? readiness.Blocker(now);
+                if (waitingOn != null && now - phaseSince < PrepareLimit)
+                {
+                    Status = $"Before teleporting to the {Where}: {waitingOn}";
+                    return StepOutcome.Running;
+                }
+                Status = $"Going to the {Where} (try {tries} of {MaxTries})";
+                if (!lifestream.Execute(Command))
+                {
+                    Message = "Lifestream didn't take the travel command (is it enabled?).";
+                    return StepOutcome.Failed;
+                }
+                seenBusy = false;
+                Enter(Phase.Travelling, now);
+                return StepOutcome.Running;
+            }
 
-        // Lifestream gave up (it prints why), or never started.
-        if (busy == false && !BetweenAreas() && (seenBusy || now - startedAt > StartGrace))
-        {
-            travelling = false;
-            Message = $"Lifestream couldn't get to the {Where}; crafting where the character is.";
-            return StepOutcome.DoneWithWarning;
+            case Phase.Travelling:
+            {
+                if (busy == true) seenBusy = true;
+                if (IsThere() && busy == false && !BetweenAreas())
+                {
+                    Enter(Phase.Arriving, now);
+                    return StepOutcome.Running;
+                }
+                var gaveUp = busy == false && !BetweenAreas() && (seenBusy || now - phaseSince > StartGrace);
+                var tooLong = now - phaseSince > TryTimeout;
+                if (!gaveUp && !tooLong) return StepOutcome.Running;
+                return Retry(now, tooLong ? $"took over {TryTimeout.TotalMinutes:0} minutes" : "Lifestream gave up");
+            }
+
+            default: // Arriving
+            {
+                if (!IsThere() || busy == true || BetweenAreas())
+                {
+                    arrivedAt = null;
+                    return StepOutcome.Running;
+                }
+                arrivedAt ??= now;
+                if (now - arrivedAt < Settle) return StepOutcome.Running;
+                Message = tries == 0 ? $"Already in the {Where}." : $"In the {Where}.";
+                return StepOutcome.Done;
+            }
         }
-        if (now - startedAt > Timeout)
-        {
-            Stop();
-            Message = $"Getting to the {Where} took over {Timeout.TotalMinutes:0} minutes; crafting where the character is.";
-            return StepOutcome.DoneWithWarning;
-        }
-        return StepOutcome.Running;
     }
 
     public void Pause()
     {
-        if (travelling) lifestream.Abort();
+        if (phase == Phase.Travelling) lifestream.Abort();
     }
 
     public void Resume(DateTime now)
     {
-        if (travelling && !IsThere()) Go(now);
+        // Start the interrupted try over, without counting it as a failure.
+        if (phase != Phase.Travelling) return;
+        tries--;
+        BeginTry(now);
     }
 
     public void Stop()
     {
-        if (!travelling) return;
-        travelling = false;
-        lifestream.Abort();
+        if (phase == Phase.Travelling) lifestream.Abort();
     }
 
-    private void Go(DateTime now)
+    private StepOutcome Retry(DateTime now, string why)
     {
-        startedAt = now;
-        seenBusy = false;
+        if (tries >= MaxTries)
+        {
+            lifestream.Abort();
+            Message = $"Couldn't get to the {Where} after {MaxTries} tries ({why}).";
+            return StepOutcome.Failed;
+        }
+        log(LogLevel.Warning, $"Teleport to the {Where} failed ({why}), try {tries} of {MaxTries}; closing windows, stopping movement and trying again");
+        BeginTry(now);
+        return StepOutcome.Running;
+    }
+
+    private void BeginTry(DateTime now)
+    {
+        tries++;
+        lifestream.Abort();
+        vnavmesh.StopMoving();
         arrivedAt = null;
-        travelling = true;
-        if (!lifestream.Execute(Command))
-            Message = "Lifestream didn't take the travel command (is it enabled?).";
+        Enter(Phase.Preparing, now);
+    }
+
+    private void Enter(Phase next, DateTime now)
+    {
+        phase = next;
+        phaseSince = now;
     }
 
     private string Command => destination switch

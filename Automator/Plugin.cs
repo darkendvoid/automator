@@ -8,6 +8,7 @@ using Automator.Integrations.Artisan;
 using Automator.Integrations.AutoRetainer;
 using Automator.Integrations.GatherBuddy;
 using Automator.Integrations.Lifestream;
+using Automator.Integrations.Vnavmesh;
 using Automator.Windows;
 using Dalamud.Game.Command;
 using Dalamud.Interface.Windowing;
@@ -30,6 +31,7 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static IPlayerState PlayerState { get; private set; } = null!;
     [PluginService] internal static IDataManager DataManager { get; private set; } = null!;
     [PluginService] internal static IClientState ClientState { get; private set; } = null!;
+    [PluginService] internal static IGameGui GameGui { get; private set; } = null!;
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
 
     public Configuration Configuration { get; }
@@ -41,6 +43,9 @@ public sealed class Plugin : IDalamudPlugin
     public ArtisanIpc Artisan { get; }
     public GatherBuddyIpc GatherBuddy { get; }
     public LifestreamIpc Lifestream { get; }
+    public VnavmeshIpc Vnavmesh { get; }
+    public GameWindows Windows { get; }
+    public Logout Logout { get; }
     public SequenceRunner Runner { get; }
     public ItemCatalog Items { get; }
     public string Version { get; }
@@ -66,10 +71,14 @@ public sealed class Plugin : IDalamudPlugin
         Items = new ItemCatalog(DataManager, Log);
         GatherBuddy = new GatherBuddyIpc(PluginInterface, Log);
         Lifestream = new LifestreamIpc(PluginInterface, Log);
+        Vnavmesh = new VnavmeshIpc(PluginInterface, Log);
+        Windows = new GameWindows(GameGui, Condition);
+        Logout = new Logout(Framework, ClientState, Condition, Windows, Lifestream, Vnavmesh, Controller.Activity);
+        Controller.Failed += OnFailed;
         Runner = new SequenceRunner(this);
         Controller.Select(Runner);
         AutoRetainer = new AutoRetainerIntegration(PluginInterface, Configuration, Controller, Dependencies,
-            Framework, Condition, ObjectTable, PlayerState, Log);
+            Framework, Condition, ObjectTable, PlayerState, Windows, Log);
         switchables.Add(Controller);
         switchables.Add(Dependencies);
         switchables.Add(AutoRetainer);
@@ -122,6 +131,7 @@ public sealed class Plugin : IDalamudPlugin
             // Disable in reverse order, then mark as off so the stop message above still reaches chat.
             for (var i = switchables.Count - 1; i >= 0; i--)
                 switchables[i].Disable();
+            Logout.Cancel();
             Configuration.Enabled = false;
         }
         SaveConfig();
@@ -133,6 +143,14 @@ public sealed class Plugin : IDalamudPlugin
         if (Configuration.ShowFloatingWindow == visible) return;
         Configuration.ShowFloatingWindow = visible;
         SaveConfig();
+    }
+
+    /// <summary>A run stopped with an error: log out if Settings says so.</summary>
+    private void OnFailed(string error)
+    {
+        if (!Configuration.LogoutOnError || !IsEnabled) return;
+        ChatGui.PrintError("Logging out because the run stopped with an error (Log out on error is on).", "Automator");
+        Logout.Begin();
     }
 
     private void OnStateChanged(RunState state, string reason)
@@ -184,6 +202,8 @@ public sealed class Plugin : IDalamudPlugin
         PluginInterface.UiBuilder.OpenConfigUi -= OpenSettings;
         CommandManager.RemoveHandler(CommandName);
         Controller.StateChanged -= OnStateChanged;
+        Controller.Failed -= OnFailed;
+        Logout.Dispose();
         windowSystem.RemoveAllWindows();
         AutoRetainer.Dispose();
         Controller.Dispose();

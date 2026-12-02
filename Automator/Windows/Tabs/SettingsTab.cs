@@ -79,6 +79,18 @@ public sealed class SettingsTab : ITab
             plugin.SaveConfig();
         }
 
+        var logout = cfg.LogoutOnError;
+        if (ImGui.Checkbox("Log out on error", ref logout))
+        {
+            cfg.LogoutOnError = logout;
+            plugin.SaveConfig();
+        }
+        Widgets.HelpMarker(
+            "When a run stops because of an error (a step that can't go on, a teleport that failed " +
+            $"{TravelStepRun.MaxTries} times, a loop spinning without doing anything), stop moving, close " +
+            "crafting and gathering windows and log out to the title screen. Not when you stop it yourself, " +
+            "and not when it refuses to start.");
+
         ImGui.Spacing();
         var teleport = cfg.TeleportBeforeCrafting;
         if (ImGui.Checkbox("Teleport Prior To Crafting", ref teleport))
@@ -89,6 +101,8 @@ public sealed class SettingsTab : ITab
         Widgets.HelpMarker(
             "Before each Craft step, travel there with Lifestream and wait until the character has arrived, " +
             "then start the Artisan list. Nothing happens if the character is already there.\n" +
+            "Before each try, crafting and gathering windows are closed and movement is stopped. If it fails " +
+            $"{TravelStepRun.MaxTries} times the run stops with an error.\n" +
             "FC Workshop: Lifestream's \"/li ws\" (the Free Company house, then into the workshop).");
 
         using (ImRaii.Disabled(!cfg.TeleportBeforeCrafting))

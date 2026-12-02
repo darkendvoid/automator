@@ -39,6 +39,9 @@ public sealed class Configuration : IPluginConfiguration
 
     public CraftTeleport TeleportBeforeCraftingTo { get; set; } = CraftTeleport.FcWorkshop;
 
+    /// <summary>When a run stops because of an error, log the character out.</summary>
+    public bool LogoutOnError { get; set; }
+
     /// <summary>Print start, pause and stop messages to chat.</summary>
     public bool ChatNotifications { get; set; } = true;
 }

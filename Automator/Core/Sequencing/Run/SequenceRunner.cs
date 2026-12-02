@@ -17,6 +17,14 @@ public sealed class SequenceRunner : IAutomation
     /// <summary>Structural moves (entering, leaving, repeating loops) allowed in one frame.</summary>
     private const int MovesPerFrame = 200;
 
+    /// <summary>
+    /// A loop pass (or round of the sequence) shorter than this counts as fast; <see cref="FastPassLimit"/>
+    /// fast passes in a row mean the loop is spinning without doing anything, and the run fails.
+    /// </summary>
+    private static readonly TimeSpan FastPass = TimeSpan.FromSeconds(30);
+
+    private const int FastPassLimit = 3;
+
     private readonly Plugin plugin;
     private readonly PlayerReadiness readiness;
 
@@ -37,12 +45,16 @@ public sealed class SequenceRunner : IAutomation
         readiness = new PlayerReadiness(Plugin.Condition, Plugin.ObjectTable);
     }
 
-    private sealed class Frame(List<SequenceNode> list, SequenceNode? loop)
+    private sealed class Frame(List<SequenceNode> list, SequenceNode? loop, DateTime now)
     {
         public List<SequenceNode> List { get; } = list;
         public SequenceNode? Loop { get; } = loop;
         public int Index { get; set; }
         public int Pass { get; set; } = 1;
+        public DateTime PassStartedAt { get; set; } = now;
+
+        /// <summary>Passes in a row that took less than <see cref="FastPass"/>.</summary>
+        public int FastPasses { get; set; }
 
         /// <summary>Steps run during this pass, nested ones included; a pass with none would spin forever.</summary>
         public int StepsThisPass { get; set; }
@@ -74,7 +86,7 @@ public sealed class SequenceRunner : IAutomation
             c.Stop(problems.Count == 1 ? $"Can't start: {problems[0]}" : $"Can't start: {problems.Count} problems (see the Dashboard log)");
             return;
         }
-        frames.Add(new Frame(Sequence.Nodes, null));
+        frames.Add(new Frame(Sequence.Nodes, null, DateTime.Now));
         round = 1;
         waitForCharacter = true;
         Status = "Starting";
@@ -96,6 +108,12 @@ public sealed class SequenceRunner : IAutomation
 
         if (waitForCharacter)
         {
+            // Artisan leaves the crafting log open after a list; a node can leave the gathering window up.
+            if (plugin.Windows.CloseCraftingAndGathering(now) is { } closing)
+            {
+                Status = $"Between steps: {closing}";
+                return;
+            }
             if (readiness.Blocker(now) is { } why)
             {
                 Status = $"Waiting: {why}";
@@ -149,7 +167,7 @@ public sealed class SequenceRunner : IAutomation
             var node = top.List[top.Index];
             if (node.Kind == NodeKind.Loop)
             {
-                if (ShouldRun(c, node, 1)) frames.Add(new Frame(node.Children, node));
+                if (ShouldRun(c, node, 1)) frames.Add(new Frame(node.Children, node, now));
                 else top.Index++;
                 return;
             }
@@ -163,12 +181,17 @@ public sealed class SequenceRunner : IAutomation
         {
             if (top.StepsThisPass == 0)
             {
-                c.Stop("Stopped: nothing in the sequence ran (every loop's condition was false?)");
+                c.Fail("nothing in the sequence ran (every loop's condition was false?)");
+                return;
+            }
+            if (Spinning(top, now))
+            {
+                c.Fail($"the sequence went round {FastPassLimit} times in a row in under {FastPass.TotalSeconds:0} seconds each; " +
+                       "its steps are finishing without doing anything (lists already complete, or nothing to craft?)");
                 return;
             }
             round++;
-            top.Index = 0;
-            top.StepsThisPass = 0;
+            NextPass(top, now);
             c.Activity.Add(LogLevel.Info, $"Sequence done; starting round {round}");
             return;
         }
@@ -176,15 +199,34 @@ public sealed class SequenceRunner : IAutomation
         var loop = top.Loop;
         if (top.StepsThisPass > 0 && ShouldRun(c, loop, top.Pass + 1))
         {
+            if (Spinning(top, now))
+            {
+                c.Fail($"{Describe(loop)} ran {FastPassLimit} passes in a row in under {FastPass.TotalSeconds:0} seconds each; " +
+                       "its steps are finishing without doing anything (lists already complete, or nothing to craft?)");
+                return;
+            }
             top.Pass++;
-            top.Index = 0;
-            top.StepsThisPass = 0;
+            NextPass(top, now);
             return;
         }
         if (top.StepsThisPass == 0)
             c.Activity.Add(LogLevel.Warning, $"{Describe(loop)}: nothing inside it ran, leaving the loop");
         frames.RemoveAt(frames.Count - 1);
         frames[^1].Index++;
+    }
+
+    /// <summary>Counts a finished pass as fast or not; true once there have been too many fast ones in a row.</summary>
+    private static bool Spinning(Frame frame, DateTime now)
+    {
+        frame.FastPasses = now - frame.PassStartedAt < FastPass ? frame.FastPasses + 1 : 0;
+        return frame.FastPasses >= FastPassLimit;
+    }
+
+    private static void NextPass(Frame frame, DateTime now)
+    {
+        frame.Index = 0;
+        frame.StepsThisPass = 0;
+        frame.PassStartedAt = now;
     }
 
     /// <summary>Whether a loop should do pass number <paramref name="pass"/>.</summary>
@@ -241,7 +283,7 @@ public sealed class SequenceRunner : IAutomation
     private IStepRun? CreateRun(AutomationController c, SequenceNode node) => node.StepType switch
     {
         "gather" when node.Parameter is { } list
-            => new GatherStepRun(plugin.GatherBuddy, plugin.GatherLists, list, m => c.Activity.Add(LogLevel.Warning, m)),
+            => new GatherStepRun(plugin.GatherBuddy, plugin.GatherLists, list, c.Activity.Add, plugin.Items.NameOf, Plugin.Condition),
         "craft" when int.TryParse(node.Parameter, out var id) => CraftRun(c, id, node.ParameterLabel ?? $"list {id}"),
         _ => null,
     };
@@ -252,7 +294,8 @@ public sealed class SequenceRunner : IAutomation
         var craft = new CraftStepRun(plugin.Artisan, listId, listName);
         var cfg = plugin.Configuration;
         if (!cfg.TeleportBeforeCrafting) return craft;
-        var travel = new TravelStepRun(plugin.Lifestream, Plugin.ClientState, Plugin.Condition, cfg.TeleportBeforeCraftingTo);
+        var travel = new TravelStepRun(plugin.Lifestream, plugin.Vnavmesh, plugin.Windows, readiness,
+            Plugin.ClientState, Plugin.Condition, cfg.TeleportBeforeCraftingTo, c.Activity.Add);
         return new ChainRun([travel, craft], (outcome, message)
             => c.Activity.Add(outcome == StepOutcome.Done ? LogLevel.Success : LogLevel.Warning, message));
     }
@@ -266,8 +309,7 @@ public sealed class SequenceRunner : IAutomation
 
         if (outcome == StepOutcome.Failed)
         {
-            c.Activity.Add(LogLevel.Error, message ?? "A step failed.");
-            c.Stop($"Stopped: {message ?? "a step failed"}");
+            c.Fail(message ?? "a step failed");
             return;
         }
         c.Activity.Add(outcome == StepOutcome.Done ? LogLevel.Success : LogLevel.Warning, message ?? "Step done");

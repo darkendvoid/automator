@@ -55,6 +55,21 @@ public sealed class ItemCatalog
             .ToList();
     }
 
+    /// <summary>An item's name, read straight from the sheet (no need to wait for the list).</summary>
+    public string NameOf(uint itemId)
+    {
+        try
+        {
+            return data.GetExcelSheet<Item>().GetRowOrDefault(itemId) is { } row && row.Name.ExtractText() is { Length: > 0 } name
+                ? name
+                : $"item {itemId}";
+        }
+        catch
+        {
+            return $"item {itemId}";
+        }
+    }
+
     private IReadOnlyList<ItemEntry> Build()
     {
         try

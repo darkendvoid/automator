@@ -63,6 +63,9 @@ public sealed class AutomationController : ISwitchable, IDisposable
     /// <summary>Raised on the game thread after every state change, with a short reason.</summary>
     public event Action<RunState, string>? StateChanged;
 
+    /// <summary>Raised after a run stopped because of an error (<see cref="Fail"/> or an exception), with the error.</summary>
+    public event Action<string>? Failed;
+
     /// <summary>
     /// Why another part of Automator (e.g. the AutoRetainer integration) has paused the run, or null.
     /// While held, Pause / Resume are locked; the holder resumes with <see cref="ReleaseHold"/>.
@@ -158,13 +161,23 @@ public sealed class AutomationController : ISwitchable, IDisposable
         StateChanged?.Invoke(State, reason);
     }
 
-    public void Stop(string reason = "Stopped")
+    public void Stop(string reason = "Stopped") => StopInternal(reason, LogLevel.Info);
+
+    /// <summary>Stops the run because something went wrong: logged as an error, and <see cref="Failed"/> is raised.</summary>
+    public void Fail(string error)
+    {
+        if (!IsActive) return;
+        StopInternal($"Stopped with an error: {error}", LogLevel.Error);
+        Failed?.Invoke(error);
+    }
+
+    private void StopInternal(string reason, LogLevel level)
     {
         if (!IsActive) return;
         HoldReason = null;
         State = RunState.Stopped;
         elapsed.Stop();
-        Activity.Add(LogLevel.Info, reason);
+        Activity.Add(level, reason);
         Safely(() => Selected?.OnStop(this));
         StateChanged?.Invoke(State, reason);
     }
@@ -191,7 +204,17 @@ public sealed class AutomationController : ISwitchable, IDisposable
                 HoldReason = null;
                 State = RunState.Stopped;
                 elapsed.Stop();
+                // Let the automation tidy up (switch other plugins off), but never loop back in here.
+                try
+                {
+                    Selected?.OnStop(this);
+                }
+                catch (Exception stopEx)
+                {
+                    log.Error(stopEx, "Stopping {Name} after an error failed too", Selected?.Name ?? "(none)");
+                }
                 StateChanged?.Invoke(State, $"Stopped after an error: {ex.Message}");
+                Failed?.Invoke(ex.Message);
             }
         }
     }

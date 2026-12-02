@@ -65,11 +65,13 @@ public sealed class AutoRetainerIntegration : ISwitchable, IDisposable
     private volatile bool finishedSignal;
     private string what = "";
     private readonly PlayerReadiness readiness;
+    private readonly GameWindows windows;
 
     public AutoRetainerIntegration(IDalamudPluginInterface pi, Configuration config, AutomationController controller,
         DependencyService deps, IFramework framework, ICondition condition, IObjectTable objects, IPlayerState player,
-        IPluginLog log)
+        GameWindows windows, IPluginLog log)
     {
+        this.windows = windows;
         this.config = config;
         this.controller = controller;
         this.deps = deps;
@@ -200,7 +202,8 @@ public sealed class AutoRetainerIntegration : ISwitchable, IDisposable
         var busy = ipc.IsBusy() == true;
         if (!busy)
         {
-            var blocker = readiness.Blocker(now);
+            // The paused automation can leave a gathering window or the crafting log open: close it.
+            var blocker = windows.CloseCraftingAndGathering(now) ?? readiness.Blocker(now);
             if (blocker != null)
             {
                 if (now - phaseSince > StartTimeout)

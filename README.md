@@ -18,7 +18,7 @@ tab, gets a scroll bar only when its content doesn't fit. The title bar button s
 - **Automate**: build a sequence of loops and automations by drag and drop (see below). **Start** runs it.
   Gather and Craft run so far; the other automations are skipped.
 - **Settings**: *Show floating window*, *Lock position*, chat messages on start / pause / stop,
-  *Teleport Prior To Crafting* (a checkbox and where to: FC Workshop), and
+  *Log out on error*, *Teleport Prior To Crafting* (a checkbox and where to: FC Workshop), and
   *Enable AutoRetainer integration* (see below) with its live status.
 - **Plugins**: AutoRetainer, GatherBuddy Reborn, Artisan, vnavmesh and Lifestream as cards. The name button is **green** when the
   plugin is installed and loaded (click it to open that plugin's window) and **orange** when it isn't, with a
@@ -65,6 +65,9 @@ main window's title bar button.
 | `Windows/Tabs/AutomateTab.cs`, `Windows/Automate/*` | the Automate tab: palettes, block editor, drag and drop |
 | `Integrations/GatherBuddy/GatherListSource.cs` | reads GatherBuddy Reborn's gather lists (names, items, quantities) |
 | `Integrations/GatherBuddy/GatherBuddyIpc.cs` | auto-gather on / off / status over IPC; switching its lists on and off |
+| `Core/GameData/GameWindows.cs` | closes the crafting log and gathering window (and the "quit gathering?" prompt) |
+| `Core/GameData/Logout.cs` | logs out: stop moving, close windows, `/logout`, confirm |
+| `Integrations/Vnavmesh/VnavmeshIpc.cs` | stops vnavmesh movement |
 | `Integrations/Lifestream/LifestreamIpc.cs` | Lifestream's travel commands, busy state and abort |
 | `Core/Sequencing/Run/TravelStepRun.cs`, `ChainRun.cs` | travel before crafting; running parts of a step one after another |
 | `Integrations/Artisan/ArtisanIpc.cs` | Artisan's crafting lists over IPC: list them, start, pause, watch, cancel |
@@ -108,19 +111,26 @@ is locked; the running step has a teal outline and each loop shows which pass it
 happened at each step and each loop check.
 
 Before starting it checks that every Gather and Craft step has a list chosen and that GatherBuddy Reborn and
-Artisan (and Lifestream, when *Teleport Prior To Crafting* is on) are loaded. If Lifestream can't get there, the
-Craft step logs a warning and crafts where the character is; a Free Company with no house stops the run. Automations that don't work yet (turn-ins, buying and selling) are skipped, with a warning.
+Artisan (and Lifestream, when *Teleport Prior To Crafting* is on) are loaded. A Free Company with no house stops
+the run. Between steps, and before an AutoRetainer handover, a crafting log or gathering window left open is
+closed. Automations that don't work yet (turn-ins, buying and selling) are skipped, with a warning.
 Between steps it waits until the character is free (out of the gathering or crafting window, not casting or
 moving).
 
 | Step | What it does | Done when |
 | --- | --- | --- |
-| **Gather** | Switches on only the chosen list in GatherBuddy Reborn (the others go off for the duration and are put back afterwards) and turns auto-gather on | the inventory holds every quantity on the list (NQ + HQ, as GatherBuddy Reborn counts). It also moves on, with a warning, if auto-gather is turned off or has had nothing to gather for 15 minutes |
-| **Craft** | With *Teleport Prior To Crafting* on (Settings → General), first travels with Lifestream and waits until the character has arrived (FC Workshop: `/li ws` through `Lifestream.ExecuteCommand`; skipped when already in a workshop). Then starts the chosen Artisan list (`Artisan.StartListById`) | Artisan has finished the list. If Artisan pauses the list on its own for 30 seconds (usually out of materials), the list is cancelled and the sequence moves on |
+| **Gather** | Switches on only the chosen list in GatherBuddy Reborn (the others go off for the duration and are put back afterwards) and turns auto-gather on | the inventory holds every quantity on the list (NQ + HQ, as GatherBuddy Reborn counts); each item is logged as it reaches its quantity. Auto-gather then stays on until the character leaves the gathering window (up to 60 seconds), so the node in hand is finished. It also moves on, with a warning, if auto-gather is turned off or has had nothing to gather for 15 minutes |
+| **Craft** | With *Teleport Prior To Crafting* on (Settings → General), first travels with Lifestream and waits until the character has arrived (FC Workshop: `/li ws` through `Lifestream.ExecuteCommand`; skipped when already in a workshop). Before each try it closes crafting and gathering windows and stops movement (Lifestream abort, vnavmesh stop); after 3 failed tries the run stops with an error. Then starts the chosen Artisan list (`Artisan.StartListById`) | Artisan has finished the list. If Artisan pauses the list on its own for 30 seconds (usually out of materials), the list is cancelled and the sequence moves on |
 
 A While loop checks its condition before each pass (gil, the seals of your current Grand Company, or the item's
 NQ + HQ count). A loop pass in which no step ran ends the loop, and a round of the sequence in which no step ran
-stops the run, so it never spins.
+stops the run, so it never spins. A loop that keeps going round too fast is an error too: 3 passes in a row
+(or 3 rounds of the sequence) under 30 seconds each means its steps are finishing without doing anything.
+
+**Errors** (a step that can't go on, the teleport failing 3 times, a spinning loop, an exception) stop the run
+with an error in the log. With *Log out on error* on, Automator then stops movement, closes crafting and
+gathering windows, sends `/logout` and confirms it. Stopping it yourself, or a run refusing to start, doesn't
+log out.
 
 Pause turns auto-gather off, or asks Artisan to stop (`Artisan.SetStopRequest`, which leaves the craft and pauses
 the list); Resume turns them back on. Stop also cancels the Artisan list. Artisan has no IPC for cancelling, so this
