@@ -110,8 +110,8 @@ public sealed class AboutTab : ITab
 
         Section("Market board", false, () =>
         {
-            Para("Market rows are bought at the market board of the city chosen in Settings (Limsa Lominsa, Gridania " +
-                 "or Ul'dah).");
+            Para("Market rows are bought at the market board of the city chosen in Settings: Limsa Lominsa, Gridania, " +
+                 "Ul'dah, Ishgard, Kugane, the Crystarium, Old Sharlayan or Tuliyollal.");
             Bullet("Home world only: goes to that city's board and buys.");
             Bullet("Cheapest world in my data center: looks every market row up on Universalis first, plans which " +
                    "world to buy each item on, visits those worlds with Lifestream, and finishes at home buying " +
@@ -128,7 +128,8 @@ public sealed class AboutTab : ITab
                             "nodes, Teleport Prior To Crafting, and the floating window (show it, lock its position).");
             Term("Retainers", "The AutoRetainer integration (a run pauses when retainers are ready, lets AutoRetainer " +
                               "handle them, then carries on); the Retainer Location For Buy/Sell For Buy/Sell, where Sell and " +
-                              "Withdraw Gil find a summoning bell (FC Workshop, FC House or Limsa Lominsa); and the " +
+                              "Withdraw Gil find a summoning bell (FC Workshop, FC House, or a bell in one of the major " +
+                              "cities); and the " +
                               "gil to leave on each retainer.");
             Term("Market board", "The city, home world or cross-world, the minimum saving worth a trip, and the " +
                                  "average multiple for rows with no max price.");

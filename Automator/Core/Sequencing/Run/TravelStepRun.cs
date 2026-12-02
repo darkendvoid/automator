@@ -15,8 +15,11 @@ public enum Destination
     FcWorkshop,
     FcHouse,
 
-    /// <summary>A summoning bell in Limsa Lominsa Lower Decks (a Retainer Location only, not for crafting).</summary>
-    Limsa,
+    /// <summary>
+    /// A summoning bell in a major city, the one in <see cref="Configuration.RetainerCity"/> (a Retainer Location
+    /// only, not for crafting). Saved as 2, which was Limsa Lominsa before the other cities.
+    /// </summary>
+    City,
 }
 
 public static class DestinationText
@@ -25,12 +28,12 @@ public static class DestinationText
     {
         Destination.FcWorkshop => "FC Workshop",
         Destination.FcHouse => "FC House",
-        Destination.Limsa => "Limsa Lominsa",
+        Destination.City => "a city",
         _ => t.ToString(),
     };
 
-    /// <summary>Limsa Lominsa Lower Decks, where its summoning bells are (by the market boards in Hawkers' Alley).</summary>
-    public const uint LimsaBellZone = 129;
+    /// <summary>The name with the city filled in: "FC Workshop", "Kugane".</summary>
+    public static string Name(Destination t, City city) => t == Destination.City ? Cities.Name(city) : Name(t);
 
     /// <summary>The destinations Teleport Prior To Crafting offers: the Free Company's.</summary>
     public static readonly Destination[] ForCrafting = [Destination.FcWorkshop, Destination.FcHouse];

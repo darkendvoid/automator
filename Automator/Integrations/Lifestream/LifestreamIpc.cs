@@ -84,13 +84,14 @@ public sealed class LifestreamIpc
 
     /// <summary>
     /// Changes to another world of the same data center, at the given city's main aetheryte (Lifestream's gateway:
-    /// 8 Limsa, 2 Gridania, 9 Ul'dah), teleporting there first. The character ends at that aetheryte.
+    /// 8 Limsa, 2 Gridania, 9 Ul'dah), teleporting there first. The character ends at that aetheryte. With no
+    /// gateway, Lifestream uses its own (its settings, or where the character is).
     /// </summary>
-    public bool ChangeWorld(string world, uint gateway)
+    public bool ChangeWorld(string world, uint? gateway)
     {
         try
         {
-            tpAndChangeWorld.InvokeAction(world, false, null, true, (int)gateway, false, false);
+            tpAndChangeWorld.InvokeAction(world, false, null, true, (int?)gateway, false, false);
             return true;
         }
         catch (Exception ex)

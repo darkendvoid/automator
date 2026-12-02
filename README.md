@@ -28,11 +28,12 @@ tab, gets a scroll bar only when its content doesn't fit. The title bar button s
     *Wait for timed nodes up to* (minutes, for Gather), *Teleport Prior To Crafting* (a checkbox and where to: FC
     Workshop or FC House), and under a *Floating window* heading, *Show floating window* and *Lock position*.
   - *Retainers*: *Enable AutoRetainer integration* (see below) with its live status; *Retainer Location For
-    Buy/Sell* (where Sell and Withdraw Gil find a summoning bell: FC Workshop, FC House or Limsa Lominsa; FC House
-    is `/li ws`, then out through the workshop exit into the house; Limsa Lominsa is the bells by the market
-    boards in Lower Decks, reached through the nearest attuned aetheryte or aethernet shard, and the trip ends
-    with the retainer list open) and *Gil to leave on each retainer* (for Withdraw Gil).
-  - *Market board*: the city (Limsa Lominsa, Gridania or Ul'dah), *Home world only* or *Cheapest world in my data
+    Buy/Sell* (where Sell and Withdraw Gil find a summoning bell: FC Workshop, FC House, or a major city:
+    Limsa Lominsa, Gridania, Ul'dah, Ishgard, Kugane, the Crystarium, Old Sharlayan, Radz-at-Han, Tuliyollal or Solution Nine; FC House is `/li ws`, then out through the workshop exit into the house; a city
+    is the summoning bell there (by the market boards, in most) with the best route from an attuned aetheryte or
+    aethernet shard, and the trip ends with the retainer list open) and *Gil to leave on each retainer* (for Withdraw Gil).
+  - *Market board*: the city (Limsa Lominsa, Gridania, Ul'dah, Ishgard, Kugane, the Crystarium, Old Sharlayan or
+    Tuliyollal: the major cities with a market board), *Home world only* or *Cheapest world in my data
     center*, *Only travel to save at least* (gil) and, for rows with no max price, the multiple of the Universalis
     average to pay up to.
 - **Plugins**: AutoRetainer, GatherBuddy Reborn, Artisan, vnavmesh and Lifestream as cards. The name button is **green** when the
@@ -103,7 +104,7 @@ main window's title bar button.
 | `Core/Buying/ShopScreens.cs` | the Buy row model; NPC menus, the Shop window, the Grand Company and scrip exchanges, bags and gil; leaving a vendor |
 | `Core/Sequencing/Run/BuyStepRun.cs`, `Windows/Tabs/BuyTab.cs` | the Buy automation; the Buy tab |
 | `Core/Sequencing/Run/MarketStepRun.cs` | Buy's market board rows: prices, the world plan, world changes, buying listings |
-| `Core/Market/MarketScreens.cs`, `Core/Market/Universalis.cs`, `Core/Market/MarketCity.cs` | the market board's windows; Universalis prices; the market cities |
+| `Core/Market/MarketScreens.cs`, `Core/Market/Universalis.cs`, `Core/GameData/Cities.cs` | the market board's windows; Universalis prices; the major cities (their board and bell zone, world-change gateway) |
 | `Core/Market/MarketMath.cs` | which listings to buy: the least gil in total for the amount, or bulk up to Max stack |
 | `Core/Sequencing/Run/LeaveWorkshopRun.cs` | from the FC workshop into the house, through the workshop exit |
 | `Integrations/Lifestream/LifestreamIpc.cs` | Lifestream's travel commands, busy state and abort |
@@ -211,7 +212,7 @@ many you have. **Sell now** runs the Sell automation once; the **Sell** step in 
 What Sell does:
 
 1. Travels to the *Retainer Location For Buy/Sell* (Settings → Retainers: FC Workshop or FC House through
-   Lifestream, with the same retries as Teleport Prior To Crafting; or a Limsa Lominsa bell), finds the nearest summoning bell and walks to it with vnavmesh.
+   Lifestream, with the same retries as Teleport Prior To Crafting; or a bell in a major city), finds the nearest summoning bell and walks to it with vnavmesh.
 2. **NPC items first**: opens the first retainer's "Sell items in your inventory on the market." and, for every
    stack of each NPC item in the bags, picks *Have Retainer Sell Items* from the item's menu (answering a
    confirmation if one comes up).
@@ -297,14 +298,16 @@ skipped. Left at 0, the cap is the Settings multiple (1.5× by default) of the i
 Universalis; a row with neither isn't bought.
 
 Market rows are bought after the NPC vendors, at the market board of the city picked in Settings (Limsa Lominsa,
-Gridania or Ul'dah: where Lifestream changes worlds). Settings choose between:
+Gridania, Ul'dah, Ishgard, Kugane, the Crystarium, Old Sharlayan or Tuliyollal). Settings choose between:
 
-- **Home world only**: teleports to the city, takes the aethernet or walks to the nearest market board, and buys.
+- **Home world only**: teleports to the attuned aetheryte or aethernet shard nearest one of the city's market
+  boards, walks to it, and buys.
 - **Cheapest world in my data center**: first looks every market row up on Universalis
   (universalis.app, the database the Market Board plugin reads; only item ids and the data center name are sent)
   and plans, per item, the world that has enough under its cap for least; a world that saves less than the Settings
   minimum (2,000 gil) over the home world is dropped. Then it visits each planned world (Lifestream changes world at
-  the city's aetheryte), buys everything planned for it, and finishes on the home world, which buys whatever is still
+  the city's aetheryte for Limsa Lominsa, Gridania and Ul'dah; for the other cities at its usual gateway, and Buy
+  then travels to the city), buys everything planned for it, and finishes on the home world, which buys whatever is still
   short. The log shows the plan.
 
 At the board, for each item it types the name into the search and opens the item's listings. Listings can only be

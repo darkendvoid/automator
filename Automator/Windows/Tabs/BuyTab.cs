@@ -1,3 +1,4 @@
+using Automator.Core.GameData;
 using System;
 using System.Linq;
 using System.Numerics;
@@ -301,7 +302,7 @@ public sealed class BuyTab : ITab
             "else for seals at your Grand Company; else for scrips at the nearest scrip exchange; else on the market board.");
         if (item.Marketable)
             Option(BuyEntry.MarketVendor, "Market board",
-                $"The market board in {MarketCities.Name(Config.MarketCity)}, " +
+                $"The market board in {Cities.Name(Config.MarketCity)}, " +
                 (Config.MarketCrossWorld ? "on whichever world of your data center is cheapest (Settings)." : "on your home world (Settings)."));
         if (item.AtHouse)
             Option(BuyEntry.HouseVendor, "FC House", "House staff (a junkmonger, say) sell it: Buy goes into the FC house.");

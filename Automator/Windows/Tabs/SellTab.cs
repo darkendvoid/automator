@@ -68,7 +68,7 @@ public sealed class SellTab : ITab
 
         ImGui.SameLine();
         ImGui.AlignTextToFramePadding();
-        ImGui.TextDisabled($"Sells at a bell at the Retainer Location For Buy/Sell: {DestinationText.Name(Config.RetainerLocation)} (Settings → Retainers)");
+        ImGui.TextDisabled($"Sells at a bell at the Retainer Location For Buy/Sell: {DestinationText.Name(Config.RetainerLocation, Config.RetainerCity)} (Settings → Retainers)");
         Widgets.HelpMarker(
             "NPC items are sold to a vendor through your first retainer (\"Have Retainer Sell Items\"), every " +
             "one in your bags. Then each Market item is put up for sale once, Amount at Price each, on the first " +

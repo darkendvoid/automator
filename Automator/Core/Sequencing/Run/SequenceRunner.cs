@@ -404,7 +404,11 @@ public sealed class SequenceRunner : IAutomation
     /// </summary>
     private IStepRun GoTo(AutomationController c, Destination destination)
     {
-        if (destination == Destination.Limsa) return new LazyRun(() => ToCityBell(c, DestinationText.LimsaBellZone));
+        if (destination == Destination.City)
+        {
+            var city = plugin.Configuration.RetainerCity;
+            return new LazyRun(() => ToCityBell(c, city));
+        }
         var travel = Travel(c, Trip.To(destination, plugin.Lifestream, Plugin.ClientState));
         if (destination != Destination.FcHouse) return travel;
         var leave = new LeaveWorkshopRun(Plugin.ObjectTable, plugin.Vnavmesh, plugin.GameUi, Plugin.Condition, Plugin.ClientState, Plugin.DataManager);
@@ -415,16 +419,16 @@ public sealed class SequenceRunner : IAutomation
     /// To the summoning bell in a city zone with the best route (the attuned aetheryte or aethernet shard nearest
     /// it), walked to and opened: done once the retainer list is up.
     /// </summary>
-    private IStepRun ToCityBell(AutomationController c, uint zone)
+    private IStepRun ToCityBell(AutomationController c, City city)
     {
-        var bell = plugin.Vendors.SummoningBellsIn(zone)
+        var bell = plugin.Vendors.SummoningBellsIn(Cities.Zone(city))
             .Select(b => (Bell: b, Point: VendorRoutes.Best(b, out var d), Distance: d))
             .Where(b => b.Point != null)
             .OrderBy(b => b.Distance)
             .Select(b => b.Bell)
             .FirstOrDefault();
         if (bell == null)
-            return new FailedRun($"No summoning bell found in {DestinationText.Name(Destination.Limsa)} (or no attuned aetheryte there).");
+            return new FailedRun($"No summoning bell found in {Cities.Name(city)} (or no attuned aetheryte there).");
         return new VisitNpcRun(bell, () => plugin.GameUi.IsReady("RetainerList"), plugin.Vendors, plugin.Shops, plugin.Lifestream,
             plugin.Vnavmesh, Plugin.ObjectTable, Plugin.ClientState, trip => Travel(c, trip), m => c.Activity.Add(LogLevel.Info, m));
     }
@@ -534,7 +538,7 @@ public sealed class SequenceRunner : IAutomation
         else if (!list.Items.Any(e => e.ItemId != 0))
             problems.Add($"Sell: the Sell list \"{list.Name}\" is empty.");
         if (!plugin.Dependencies.IsLoaded(LifestreamIpc.InternalName))
-            problems.Add($"Sell needs Lifestream to get to the Retainer Location For Buy/Sell ({DestinationText.Name(cfg.RetainerLocation)}), and it isn't installed or enabled (Plugins tab).");
+            problems.Add($"Sell needs Lifestream to get to the Retainer Location For Buy/Sell ({DestinationText.Name(cfg.RetainerLocation, cfg.RetainerCity)}), and it isn't installed or enabled (Plugins tab).");
         if (!plugin.Dependencies.IsLoaded("vnavmesh"))
             problems.Add("Sell needs vnavmesh to walk to the summoning bell, and it isn't installed or enabled (Plugins tab).");
         CheckRetainerLocation(problems);
@@ -543,8 +547,9 @@ public sealed class SequenceRunner : IAutomation
     /// <summary>Going to a city's bell needs the game data (where the bells are) to be read.</summary>
     private void CheckRetainerLocation(List<string> problems)
     {
-        if (plugin.Configuration.RetainerLocation == Destination.Limsa && !plugin.Vendors.IsReady)
-            problems.Add("The Retainer Location For Buy/Sell (Limsa Lominsa) needs the game data, which is still loading; try again in a few seconds.");
+        var cfg = plugin.Configuration;
+        if (cfg.RetainerLocation == Destination.City && !plugin.Vendors.IsReady)
+            problems.Add($"The Retainer Location For Buy/Sell ({Cities.Name(cfg.RetainerCity)}) needs the game data, which is still loading; try again in a few seconds.");
     }
 
     private void CheckWithdrawGil(List<string> problems)
@@ -552,7 +557,7 @@ public sealed class SequenceRunner : IAutomation
         var cfg = plugin.Configuration;
         CheckRetainerLocation(problems);
         if (!plugin.Dependencies.IsLoaded(LifestreamIpc.InternalName))
-            problems.Add($"Withdraw Gil needs Lifestream to get to the Retainer Location For Buy/Sell ({DestinationText.Name(cfg.RetainerLocation)}), and it isn't installed or enabled (Plugins tab).");
+            problems.Add($"Withdraw Gil needs Lifestream to get to the Retainer Location For Buy/Sell ({DestinationText.Name(cfg.RetainerLocation, cfg.RetainerCity)}), and it isn't installed or enabled (Plugins tab).");
         if (!plugin.Dependencies.IsLoaded("vnavmesh"))
             problems.Add("Withdraw Gil needs vnavmesh to walk to the summoning bell, and it isn't installed or enabled (Plugins tab).");
     }

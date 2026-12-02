@@ -53,6 +53,9 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Where the Sell step goes to find a summoning bell.</summary>
     public Destination RetainerLocation { get; set; } = Destination.FcWorkshop;
 
+    /// <summary>With <see cref="RetainerLocation"/> a city: which one.</summary>
+    public Automator.Core.GameData.City RetainerCity { get; set; } = Automator.Core.GameData.City.Limsa;
+
     /// <summary>The Buy tab's lists, and the one in use (shown on the Buy tab, used by runs).</summary>
     public List<BuyListData> BuyLists { get; set; } = new();
 
@@ -110,7 +113,7 @@ public sealed class Configuration : IPluginConfiguration
     public bool MarketCrossWorld { get; set; }
 
     /// <summary>The city whose market board Buy uses (and whose aetheryte it changes worlds at).</summary>
-    public MarketCity MarketCity { get; set; } = MarketCity.Limsa;
+    public Automator.Core.GameData.City MarketCity { get; set; } = Automator.Core.GameData.City.Limsa;
 
     /// <summary>Market rows with no max price: pay at most this many times the item's recent average sale price.</summary>
     public float MarketAverageMultiple { get; set; } = 1.5f;

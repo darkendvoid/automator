@@ -1,3 +1,4 @@
+using Automator.Core.GameData;
 using System;
 using Automator.Core.Market;
 using Automator.Core.Sequencing.Run;
@@ -37,16 +38,18 @@ public sealed class SettingsTab : ITab
         ImGui.AlignTextToFramePadding();
         ImGui.TextUnformatted("Market board in");
         Widgets.HelpMarker(
-            "The city whose market board Buy uses. It teleports to the city's aetheryte (changing worlds there when going " +
-            "cross-world), then takes the aethernet or walks to the nearest market board.");
+            "The city whose market board Buy uses. It teleports to the attuned aetheryte or aethernet shard nearest a " +
+            "market board there and walks to it.\n" +
+            "Cross-world, Limsa Lominsa, Gridania and Ul'dah change worlds at their own aetheryte, right by the boards; " +
+            "from the other cities Lifestream changes worlds at its usual gateway, then Buy travels to the city.");
         ImGui.SetNextItemWidth(Math.Min(240f * scale, ImGui.GetContentRegionAvail().X));
-        using (var combo = ImRaii.Combo("##marketCity", MarketCities.Name(cfg.MarketCity)))
+        using (var combo = ImRaii.Combo("##marketCity", Cities.Name(cfg.MarketCity)))
         {
             if (combo)
             {
-                foreach (var c in Enum.GetValues<MarketCity>())
+                foreach (var c in Cities.WithBoards)
                 {
-                    if (!ImGui.Selectable(MarketCities.Name(c), cfg.MarketCity == c)) continue;
+                    if (!ImGui.Selectable(Cities.Name(c), cfg.MarketCity == c)) continue;
                     cfg.MarketCity = c;
                     plugin.SaveConfig();
                 }
@@ -131,17 +134,26 @@ public sealed class SettingsTab : ITab
             "FC Workshop: Lifestream's \"/li ws\" (the Free Company house, then into the workshop).\n" +
             "FC House: the house itself, not its workshop: \"/li ws\" to the workshop, then out through the " +
             "workshop exit into the house.\n" +
-            "Limsa Lominsa: the summoning bells by the market boards in Limsa Lominsa Lower Decks, through the " +
-            "attuned aetheryte or aethernet shard nearest them.");
-        ImGui.SetNextItemWidth(Math.Min(220f * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X));
-        using (var combo = ImRaii.Combo("##retainerLocation", DestinationText.Name(cfg.RetainerLocation)))
+            "A city: one of the summoning bells there (by the market boards, in most), reached through the attuned " +
+            "aetheryte or aethernet shard nearest it; the trip ends with the retainer list open.");
+        ImGui.SetNextItemWidth(Math.Min(240f * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X));
+        using (var combo = ImRaii.Combo("##retainerLocation", DestinationText.Name(cfg.RetainerLocation, cfg.RetainerCity)))
         {
             if (combo)
             {
-                foreach (var d in Enum.GetValues<Destination>())
+                foreach (var d in DestinationText.ForCrafting)
                 {
                     if (!ImGui.Selectable(DestinationText.Name(d), cfg.RetainerLocation == d)) continue;
                     cfg.RetainerLocation = d;
+                    plugin.SaveConfig();
+                }
+                ImGui.Separator();
+                foreach (var city in Cities.All)
+                {
+                    var chosen = cfg.RetainerLocation == Destination.City && cfg.RetainerCity == city;
+                    if (!ImGui.Selectable(Cities.Name(city), chosen)) continue;
+                    cfg.RetainerLocation = Destination.City;
+                    cfg.RetainerCity = city;
                     plugin.SaveConfig();
                 }
             }

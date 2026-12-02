@@ -1,3 +1,4 @@
+using Automator.Core.GameData;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -92,7 +93,7 @@ public sealed unsafe class MarketStepRun : IStepRun
     public string Status { get; private set; } = "";
     public string? Message { get; private set; }
 
-    private MarketCity City => config.MarketCity;
+    private City City => config.MarketCity;
 
     // ---------------------------------------------------------------- lifecycle
 
@@ -344,7 +345,7 @@ public sealed unsafe class MarketStepRun : IStepRun
         if (!worldRequested)
         {
             if (lifestream.Busy == true) return Wait(now, 1000);
-            if (!lifestream.ChangeWorld(world, MarketCities.Aetheryte(City)))
+            if (!lifestream.ChangeWorld(world, Cities.Gateway(City)))
                 return Fail($"Lifestream wouldn't travel to {world}.");
             log(LogLevel.Info, $"Travelling to {world} for the market board");
             worldRequested = true;
@@ -355,7 +356,7 @@ public sealed unsafe class MarketStepRun : IStepRun
 
     private void BeginVisit(DateTime now)
     {
-        var board = catalog.MarketBoardsIn(MarketCities.BoardZone(City))
+        var board = catalog.MarketBoardsIn(Cities.Zone(City))
             .Select(b => (Board: b, Point: VendorRoutes.Best(b, out var d), Distance: d))
             .Where(b => b.Point != null)
             .OrderBy(b => b.Distance)
@@ -363,7 +364,7 @@ public sealed unsafe class MarketStepRun : IStepRun
             .FirstOrDefault();
         if (board == null)
         {
-            Fail($"No market board found in {MarketCities.Name(City)} (or no attuned aetheryte there).");
+            Fail($"No market board found in {Cities.Name(City)} (or no attuned aetheryte there).");
             return;
         }
         sub = visitNpc(board, () => screens.Search() != null);
