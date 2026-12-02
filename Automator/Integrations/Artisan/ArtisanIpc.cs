@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.IO;
 using System.Reflection;
+using System.Text.Json;
+using System.Threading.Tasks;
 using Automator.Core.Dependencies;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Ipc;
@@ -26,10 +29,19 @@ public sealed class ArtisanIpc
     private readonly IPluginLog log;
     private DateTime fetchedAt = DateTime.MinValue;
     private IReadOnlyList<CraftList> lists = [];
+    private IReadOnlyList<CraftList> ownLists = [];
+
+    // Artisan's saved config holds only the user's own lists; its premade lists are made in memory each load.
+    private readonly FileInfo? artisanConfig;
+    private DateTime configWritten = DateTime.MinValue;
+    private Task<HashSet<int>?>? readingOwnIds;
+    private HashSet<int>? ownIds;
 
     public ArtisanIpc(IDalamudPluginInterface pi, IPluginLog log)
     {
         this.log = log;
+        var dir = pi.ConfigFile.Directory;
+        artisanConfig = dir == null ? null : new FileInfo(Path.Combine(dir.FullName, "Artisan.json"));
         getLists = pi.GetIpcSubscriber<Dictionary<int, string>>("Artisan.GetLists");
         startListById = pi.GetIpcSubscriber<int, object>("Artisan.StartListById");
         isListRunning = pi.GetIpcSubscriber<bool>("Artisan.IsListRunning");
@@ -126,29 +138,92 @@ public sealed class ArtisanIpc
     /// <summary>Why the lists couldn't be fetched, or null.</summary>
     public string? Problem { get; private set; }
 
-    /// <summary>Artisan's crafting lists by name. Asks Artisan at most every 5 seconds.</summary>
+    /// <summary>
+    /// The user's own crafting lists by name, without Artisan's premade lists (its "Premade Lists" tab). Asks Artisan
+    /// at most every 5 seconds. Should Artisan's config not be readable, it's every list.
+    /// </summary>
     public IReadOnlyList<CraftList> Lists
     {
         get
         {
-            var now = DateTime.UtcNow;
-            if (now - fetchedAt < TimeSpan.FromSeconds(5)) return lists;
-            fetchedAt = now;
-            try
-            {
-                lists = getLists.InvokeFunc()
-                    .Select(kv => new CraftList(kv.Key, kv.Value))
-                    .OrderBy(l => l.Name, StringComparer.CurrentCultureIgnoreCase)
-                    .ToList();
-                Problem = lists.Count == 0 ? "Artisan has no crafting lists." : null;
-            }
-            catch (Exception ex)
-            {
-                log.Verbose("Artisan.GetLists failed: {Message}", ex.Message);
-                lists = [];
-                Problem = "Artisan isn't installed or enabled.";
-            }
+            Refresh();
+            return ownLists;
+        }
+    }
+
+    /// <summary>Every list Artisan knows, premade ones included: for finding the list a step already names.</summary>
+    public IReadOnlyList<CraftList> AllLists
+    {
+        get
+        {
+            Refresh();
             return lists;
+        }
+    }
+
+    private void Refresh()
+    {
+        CheckOwnIds();
+        var now = DateTime.UtcNow;
+        if (now - fetchedAt < TimeSpan.FromSeconds(5)) return;
+        fetchedAt = now;
+        try
+        {
+            lists = getLists.InvokeFunc()
+                .Select(kv => new CraftList(kv.Key, kv.Value))
+                .OrderBy(l => l.Name, StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            log.Verbose("Artisan.GetLists failed: {Message}", ex.Message);
+            lists = [];
+            ownLists = [];
+            Problem = "Artisan isn't installed or enabled.";
+            return;
+        }
+        ownLists = ownIds == null ? lists : lists.Where(l => ownIds.Contains(l.Id)).ToList();
+        Problem = ownLists.Count == 0 ? "Artisan has no crafting lists of yours." : null;
+    }
+
+    /// <summary>Re-reads the ids of the user's lists from Artisan's config when it was saved again (in the background: it's large).</summary>
+    private void CheckOwnIds()
+    {
+        if (readingOwnIds is { IsCompleted: true } done)
+        {
+            readingOwnIds = null;
+            if (done.IsCompletedSuccessfully && done.Result != null)
+            {
+                ownIds = done.Result;
+                fetchedAt = DateTime.MinValue; // filter again now
+            }
+        }
+        if (readingOwnIds != null || artisanConfig == null) return;
+        artisanConfig.Refresh();
+        if (!artisanConfig.Exists || artisanConfig.LastWriteTimeUtc == configWritten) return;
+        configWritten = artisanConfig.LastWriteTimeUtc;
+        var path = artisanConfig.FullName;
+        readingOwnIds = Task.Run(() => ReadOwnIds(path));
+    }
+
+    private HashSet<int>? ReadOwnIds(string path)
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var doc = JsonDocument.Parse(stream);
+            if (!doc.RootElement.TryGetProperty("NewCraftingLists", out var node)) return null;
+            if (node.ValueKind == JsonValueKind.Object && node.TryGetProperty("$values", out var values)) node = values;
+            if (node.ValueKind != JsonValueKind.Array) return null;
+            var ids = new HashSet<int>();
+            foreach (var l in node.EnumerateArray())
+                if (l.TryGetProperty("ID", out var id) && id.TryGetInt32(out var n)) ids.Add(n);
+            return ids;
+        }
+        catch (Exception ex)
+        {
+            log.Verbose("Reading Artisan's lists from its config failed: {Message}", ex.Message);
+            return null;
         }
     }
 }

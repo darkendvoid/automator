@@ -315,7 +315,7 @@ public sealed class SequenceEditor
     {
         var artisan = plugin.Artisan;
         var lists = artisan.Lists;
-        var current = int.TryParse(node.Parameter, out var id) ? lists.FirstOrDefault(l => l.Id == id) : null;
+        var current = int.TryParse(node.Parameter, out var id) ? artisan.AllLists.FirstOrDefault(l => l.Id == id) : null;
         var preview = current?.Name ?? node.ParameterLabel ?? "Choose a crafting list...";
         ImGui.SetNextItemWidth(width);
         using (var combo = ImRaii.Combo("##craftList", preview))
@@ -335,7 +335,7 @@ public sealed class SequenceEditor
                 }
             }
         }
-        if (node.Parameter != null && current == null && lists.Count > 0)
+        if (node.Parameter != null && current == null && artisan.AllLists.Count > 0)
             ImGui.TextColored(Theme.Orange, "That list isn't in Artisan any more.");
     }
 
