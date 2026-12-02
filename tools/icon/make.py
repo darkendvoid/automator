@@ -36,7 +36,7 @@ for cx in (bx0+r, bx1-r):
     d.ellipse([cx-16, by0+r-16, cx+16, by0+r+16], fill=(52,60,72,255))
 
 # three tiles on the belt with the step icons
-icons = [("", GREEN), ("", AMBER), ("", GOLD)]
+icons = [("", GOLD), ("", AMBER), ("", GREEN)]  # the belt runs right: Gather comes off first
 tw, gap = 250, 42
 x0 = (S - (3*tw + 2*gap))//2
 ty1 = by0 - 6; ty0 = ty1 - tw
