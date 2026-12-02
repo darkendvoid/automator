@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Threading.Tasks;
@@ -134,10 +135,78 @@ public sealed class VendorCatalog
     private readonly IPluginLog log;
     private Task<Built>? loading;
 
-    public VendorCatalog(IDataManager data, IPluginLog log)
+    public VendorCatalog(IDataManager data, IPluginLog log, DirectoryInfo? cacheDir = null)
     {
         this.data = data;
         this.log = log;
+        cacheFile = cacheDir == null ? null : new FileInfo(Path.Combine(cacheDir.FullName, "layout-cache.json"));
+    }
+
+    // ---------------------------------------------------------------- layout cache
+    //
+    // Where NPCs and market boards stand comes from every zone's layout files, hundreds of them, which takes
+    // seconds and competes with the game and other plugins for the game data. It only changes with a game patch,
+    // so it's kept in a file keyed by the game data's version and read back on later loads.
+
+    /// <summary>Bump when what the layout scans find changes, so old caches are thrown away.</summary>
+    private const int LayoutCacheFormat = 1;
+
+    private readonly FileInfo? cacheFile;
+    private LayoutCache? layoutCache;
+    private bool layoutCacheDirty;
+
+    private sealed class LayoutCache
+    {
+        public int Format { get; set; }
+        public string Game { get; set; } = "";
+        /// <summary>Vendor NPCs in the planevent / planner layouts: [npc, territory, x, y, z].</summary>
+        public List<double[]> Npcs { get; set; } = new();
+        /// <summary>Market boards: [eobj, territory, x, y, z].</summary>
+        public List<double[]> Boards { get; set; } = new();
+    }
+
+    /// <summary>The game data's version (the base game's and each expansion's).</summary>
+    private string GameVersion()
+    {
+        try
+        {
+            return string.Join(";", data.GameData.Repositories.OrderBy(r => r.Key, StringComparer.Ordinal).Select(r => $"{r.Key}={r.Value.Version}"));
+        }
+        catch
+        {
+            return "";
+        }
+    }
+
+    private void LoadLayoutCache()
+    {
+        var game = GameVersion();
+        layoutCache = null;
+        if (cacheFile == null || game.Length == 0) return;
+        try
+        {
+            cacheFile.Refresh();
+            if (!cacheFile.Exists) return;
+            var cached = System.Text.Json.JsonSerializer.Deserialize<LayoutCache>(File.ReadAllText(cacheFile.FullName));
+            if (cached != null && cached.Format == LayoutCacheFormat && cached.Game == game) layoutCache = cached;
+        }
+        catch (Exception ex)
+        {
+            log.Debug(ex, "Reading the layout cache failed; scanning the layouts again");
+        }
+    }
+
+    private void SaveLayoutCache(LayoutCache cache)
+    {
+        if (cacheFile == null || cache.Game.Length == 0) return;
+        try
+        {
+            File.WriteAllText(cacheFile.FullName, System.Text.Json.JsonSerializer.Serialize(cache));
+        }
+        catch (Exception ex)
+        {
+            log.Debug(ex, "Writing the layout cache failed");
+        }
     }
 
     private sealed class Built
@@ -178,9 +247,25 @@ public sealed class VendorCatalog
     {
         get
         {
-            loading ??= Task.Run(Build);
+            loading ??= StartBuild();
             return loading.IsCompletedSuccessfully;
         }
+    }
+
+    /// <summary>
+    /// Reads the game data on a thread of its own at below-normal priority, so the game and other plugins come first.
+    /// </summary>
+    private Task<Built> StartBuild()
+    {
+        var done = new TaskCompletionSource<Built>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new System.Threading.Thread(() => done.SetResult(Build()))
+        {
+            IsBackground = true,
+            Name = "Automator game data",
+            Priority = System.Threading.ThreadPriority.BelowNormal,
+        };
+        thread.Start();
+        return done.Task;
     }
 
     /// <summary>The item if an NPC sells it (for gil, seals or scrips) somewhere Buy can get to, else null (also while loading).</summary>
@@ -236,8 +321,14 @@ public sealed class VendorCatalog
     private Built Build()
     {
         var built = new Built();
+        var timer = System.Diagnostics.Stopwatch.StartNew();
         try
         {
+            LoadLayoutCache();
+            var fromCache = layoutCache != null;
+            layoutCache ??= new LayoutCache { Format = LayoutCacheFormat, Game = GameVersion() };
+            layoutCacheDirty = !fromCache;
+
             BuildShops(built);
             BuildExchanges(built);
             BuildCollectables(built);
@@ -246,7 +337,9 @@ public sealed class VendorCatalog
             var positions = BuildPositions(vendors);
             BuildPoints(built);
             BuildItems(built, positions);
+            if (layoutCacheDirty) SaveLayoutCache(layoutCache);
             log.Information($"Collectables: {built.Collectables.Count} taken by {built.Appraisers.Count} appraisers");
+            log.Information($"Game data read in {timer.Elapsed.TotalSeconds:0.0}s ({(fromCache ? "zone layouts from the cache" : "zone layouts scanned and cached")})");
             log.Information($"Vendor catalog: {built.Items.Count} items ({built.Items.Values.Count(i => i.Seals.Count > 0)} for seals, " +
                             $"{built.Items.Values.Count(i => i.ForScrips)} for scrips) from {vendors.Count} NPCs, {built.Points.Count} aetherytes and shards");
         }
@@ -403,6 +496,13 @@ public sealed class VendorCatalog
             Add(level.Object.RowId, level.Territory.RowId, new Vector3(level.X, level.Y, level.Z));
         }
 
+        if (!layoutCacheDirty)
+        {
+            foreach (var n in layoutCache!.Npcs)
+                if (n.Length == 5 && vendors.Contains((uint)n[0])) Add((uint)n[0], (uint)n[1], new Vector3((float)n[2], (float)n[3], (float)n[4]));
+            return result;
+        }
+
         var seen = new HashSet<string>();
         foreach (var tt in data.GetExcelSheet<TerritoryType>())
         {
@@ -431,6 +531,7 @@ public sealed class VendorCatalog
                         if (!vendors.Contains(npc)) continue;
                         var t = obj.Transform.Translation;
                         Add(npc, tt.RowId, new Vector3(t.X, t.Y, t.Z));
+                        layoutCache!.Npcs.Add([npc, tt.RowId, t.X, t.Y, t.Z]);
                     }
                 }
             }
@@ -608,6 +709,18 @@ public sealed class VendorCatalog
         var boardIds = data.GetExcelSheet<EObjName>()
             .Where(n => n.Singular.ExtractText().Equals("market board", StringComparison.OrdinalIgnoreCase))
             .Select(n => n.RowId).ToHashSet();
+        if (!layoutCacheDirty)
+        {
+            var byId = territories.ToDictionary(t => t.RowId);
+            foreach (var b in layoutCache!.Boards)
+            {
+                if (b.Length != 5 || !byId.TryGetValue((uint)b[1], out var tt) || !pointsByTerritory.TryGetValue(tt.RowId, out var points)) continue;
+                built.MarketBoards.Add(new VendorSpot(VendorKind.Market, (uint)b[0], "Market board", tt.RowId,
+                    Clean(tt.PlaceName.ValueNullable?.Name.ExtractText()), new Vector3((float)b[2], (float)b[3], (float)b[4]), points));
+            }
+            return;
+        }
+
         var seen = new HashSet<string>();
         foreach (var tt in territories)
         {
@@ -636,6 +749,7 @@ public sealed class VendorCatalog
                         var t = obj.Transform.Translation;
                         built.MarketBoards.Add(new VendorSpot(VendorKind.Market, ev.ParentData.BaseId, "Market board", tt.RowId, zone,
                             new Vector3(t.X, t.Y, t.Z), points));
+                        layoutCache!.Boards.Add([ev.ParentData.BaseId, tt.RowId, t.X, t.Y, t.Z]);
                     }
                 }
             }

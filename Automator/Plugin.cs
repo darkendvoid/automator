@@ -105,7 +105,7 @@ public sealed class Plugin : IDalamudPlugin
         GameUi = new GameUi(GameGui);
         RetainerScreens = new RetainerScreens(GameUi, Condition, new RetainerTexts(DataManager));
         RetainerExit = new RetainerExit(Framework, RetainerScreens);
-        Vendors = new VendorCatalog(DataManager, Log);
+        Vendors = new VendorCatalog(DataManager, Log, PluginInterface.ConfigDirectory);
         Shops = new ShopScreens(GameUi, Condition, DataManager, Log);
         Deals = new Deals(DataManager);
         Collectables = new CollectableScreens(GameUi);
