@@ -35,6 +35,13 @@ public sealed class TravelStepRun : IStepRun
 
     private static readonly TimeSpan TryTimeout = TimeSpan.FromMinutes(3);
     private static readonly TimeSpan StartGrace = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// How long the trip must have been completely quiet (Lifestream idle, no path, no zone change, the
+    /// character standing still and not casting) before it counts as Lifestream having given up. Lifestream
+    /// reports itself idle for moments between its own tasks, so idle alone means nothing.
+    /// </summary>
+    private static readonly TimeSpan QuietToGiveUp = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan PrepareLimit = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan Settle = TimeSpan.FromSeconds(2);
 
@@ -54,6 +61,8 @@ public sealed class TravelStepRun : IStepRun
     private int tries;
     private bool seenBusy;
     private DateTime? arrivedAt;
+    private DateTime? quietSince;
+    private uint lastTerritory;
 
     public TravelStepRun(LifestreamIpc lifestream, VnavmeshIpc vnavmesh, GameWindows windows, PlayerReadiness readiness,
         IClientState clientState, ICondition condition, CraftTeleport destination, Action<LogLevel, string> log)
@@ -119,22 +128,44 @@ public sealed class TravelStepRun : IStepRun
                     return StepOutcome.Failed;
                 }
                 seenBusy = false;
+                quietSince = null;
+                lastTerritory = clientState.TerritoryType;
                 Enter(Phase.Travelling, now);
                 return StepOutcome.Running;
             }
 
             case Phase.Travelling:
             {
-                if (busy == true) seenBusy = true;
                 if (IsThere() && busy == false && !BetweenAreas())
                 {
                     Enter(Phase.Arriving, now);
                     return StepOutcome.Running;
                 }
-                var gaveUp = busy == false && !BetweenAreas() && (seenBusy || now - phaseSince > StartGrace);
+
+                // Anything happening at all (Lifestream tasks, a path, a zone change, the character moving,
+                // casting a teleport or in a menu) means the trip is still going.
+                var territory = clientState.TerritoryType;
+                var active = busy == true || BetweenAreas() || vnavmesh.Moving || territory != lastTerritory
+                             || readiness.Blocker(now) != null;
+                lastTerritory = territory;
+                if (active)
+                {
+                    seenBusy |= busy == true || BetweenAreas() || vnavmesh.Moving;
+                    quietSince = null;
+                    Status = $"Going to the {Where} (try {tries} of {MaxTries})";
+                }
+                else
+                {
+                    quietSince ??= now;
+                }
+
+                var quietFor = quietSince is { } q ? now - q : TimeSpan.Zero;
+                var gaveUp = quietFor > QuietToGiveUp && (seenBusy || now - phaseSince > StartGrace);
                 var tooLong = now - phaseSince > TryTimeout;
                 if (!gaveUp && !tooLong) return StepOutcome.Running;
-                return Retry(now, tooLong ? $"took over {TryTimeout.TotalMinutes:0} minutes" : "Lifestream gave up");
+                return Retry(now, tooLong
+                    ? $"took over {TryTimeout.TotalMinutes:0} minutes"
+                    : $"Lifestream stopped with the character outside the workshop for {QuietToGiveUp.TotalSeconds:0} seconds");
             }
 
             default: // Arriving
