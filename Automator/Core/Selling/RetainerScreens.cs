@@ -241,6 +241,9 @@ public sealed class RetainerExit : IDisposable
             Dispose();
     }
 
+    /// <summary>Stops leaving the bell, wherever it got to.</summary>
+    public void Cancel() => Dispose();
+
     public void Dispose()
     {
         if (!IsActive) return;

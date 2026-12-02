@@ -142,13 +142,27 @@ public sealed class Plugin : IDalamudPlugin
         else
         {
             // Disable in reverse order, then mark as off so the stop message above still reaches chat.
+            var wasRunning = Controller.IsActive;
             for (var i = switchables.Count - 1; i >= 0; i--)
                 switchables[i].Disable();
-            Logout.Cancel();
+            HaltBackgroundWork(wasRunning);
             Configuration.Enabled = false;
         }
         SaveConfig();
         ChatGui.Print(enabled ? "Enabled." : "Disabled: everything is switched off until you enable it again.", "Automator");
+    }
+
+    /// <summary>
+    /// Off means off: cancel everything that would otherwise go on by itself after a run stops (leaving the
+    /// retainer bell, logging out), and if a run was going, stop the movement it started.
+    /// </summary>
+    private void HaltBackgroundWork(bool runWasActive)
+    {
+        RetainerExit.Cancel();
+        Logout.Cancel();
+        if (!runWasActive) return;
+        Vnavmesh.StopMoving();
+        Lifestream.Abort();
     }
 
     public void SetFloatingWindowVisible(bool visible)
