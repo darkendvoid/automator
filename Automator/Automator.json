@@ -1,0 +1,11 @@
+{
+  "Name": "Automator",
+  "Author": "darkendvoid",
+  "Punchline": "A home for automations, with a floating Start / Pause / Stop panel",
+  "Description": "Automator is a framework for in-game automations. It has a tabbed main window and a small floating status window with Start, Pause and Stop. /automator opens the main window; /automator float shows or hides the floating window.",
+  "Tags": [
+    "automation",
+    "utility"
+  ],
+  "RepoUrl": "https://git.lab.coylebox.net/acoyle/automator"
+}
