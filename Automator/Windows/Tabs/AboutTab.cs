@@ -1,8 +1,10 @@
 using Automator.UI;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility.Raii;
 
 namespace Automator.Windows.Tabs;
 
+/// <summary>What Automator is, how it works and how to set it up, plus its chat commands.</summary>
 public sealed class AboutTab : ITab
 {
     private readonly Plugin plugin;
@@ -14,22 +16,135 @@ public sealed class AboutTab : ITab
     public void Draw()
     {
         Layout.Panes("about",
-            new Pane("Automator", DrawAbout, 260f),
-            new Pane("Commands", DrawCommands, 300f));
+            new Pane("How it works", DrawGuide, 520f),
+            new Pane("Automator", DrawSide, 280f));
     }
 
-    private void DrawAbout()
+    // ---------------------------------------------------------------- the guide
+
+    private static void DrawGuide()
+    {
+        Section("Overview", true, () =>
+        {
+            Para("Automator chains other plugins into one long-running routine. It doesn't gather, craft or path on " +
+                 "its own: it tells the plugins that do when to start, waits for them to finish, and handles what " +
+                 "happens between them (travelling, NPC shops, collectable appraisers, the market board, retainers).");
+            Bullet("GatherBuddy Reborn: gathering, from its auto-gather lists.");
+            Bullet("Artisan: crafting, from its crafting lists.");
+            Bullet("Lifestream: teleports, the aethernet, world changes, going home.");
+            Bullet("vnavmesh: walking to NPCs and market boards.");
+            Bullet("AutoRetainer: retainer ventures, Grand Company delivery, and selling through retainers.");
+            Para("The Plugins tab shows which of these are installed and which steps need them.");
+        });
+
+        Section("Getting started", true, () =>
+        {
+            Step(1, "Plugins tab: install and enable the plugins your steps need.");
+            Step(2, "Set up the lists your steps use: gather lists in GatherBuddy Reborn, crafting lists in Artisan, " +
+                    "and Automator's own Buy and Sell lists on their tabs.");
+            Step(3, "Automate tab: build a sequence out of steps and loops, then Save it with a name.");
+            Step(4, "Dashboard: pick the automation and press Start. The Activity log says what it's doing.");
+            Step(5, "Pause or Stop any time from the Dashboard, the floating window or /automator.");
+        });
+
+        Section("Sequences", false, () =>
+        {
+            Para("A sequence is a list of blocks run top to bottom. When it reaches the end it starts again from the " +
+                 "top, over and over, until you stop it.");
+            Bullet("Steps: drag one from the Automations list on the right into the sequence, or double-click to add " +
+                   "it at the end. Most steps pick a list from a dropdown.");
+            Bullet("Repeat loop: runs the blocks inside it a set number of times.");
+            Bullet("While loop: runs the blocks inside it again and again for as long as its condition holds: gil, " +
+                   "Grand Company seals, or how many of an item are in your bags (\"While Condensed Solution < 4\"). " +
+                   "It checks before each pass, so it may not run at all.");
+            Bullet("Drag a block by its grip to move it, also into and out of loops. The copy button duplicates a " +
+                   "block; the X removes it.");
+            Bullet("Save, Save As, Duplicate and Delete manage saved sequences. The Dashboard's Automation dropdown " +
+                   "loads one; a sequence with unsaved changes asks first.");
+            Para("While a run is going the sequence is locked: Stop to change it. The block being run is outlined.");
+        });
+
+        Section("Steps", false, () =>
+        {
+            Term("Gather", "Runs a GatherBuddy Reborn auto-gather list until it's done. When everything left is on a " +
+                           "timed node, it waits for the node to come up (up to the Settings limit) instead of giving up.");
+            Term("Craft", "Runs an Artisan crafting list until it's done (only your own lists are offered, not Artisan's " +
+                          "premade ones).");
+            Term("Turn In Gathered / Crafted Collectables", "Takes collectables to the nearest collectable appraiser and " +
+                 "trades them for scrips. Before a scrip would go over its cap, it spends some on the chosen Buy " +
+                 "list's rows that are priced in that scrip.");
+            Term("Grand Company Turn-in", "AutoRetainer's Expert Delivery and its seal exchange plan.");
+            Term("Sell", "Sells a Sell list through your retainers: vendor items to the retainer's vendor, then market " +
+                         "items put up for sale.");
+            Term("Buy", "Tops a Buy list up: NPC vendors first, then the market board.");
+        });
+
+        Section("Buy lists", false, () =>
+        {
+            Para("Each row tops an item up to its Amount: only what's missing from your bags is bought. Rows going to " +
+                 "the same vendor are bought in one visit.");
+            Term("Auto vendor", "For gil if an NPC sells it (the FC house's staff, a vendor in this zone, or the one " +
+                                "nearest an attuned aetheryte), else for Grand Company seals, else for scrips, else on " +
+                                "the market board. You can pin a row to a particular vendor instead.");
+            Term("Market board", "Items no NPC sells start here. Price is the most to pay for one, tax included; 0 " +
+                                 "means a multiple of the item's recent average on Universalis (Settings).");
+            Term("Max stack", "Market rows only. 0 buys as few as possible: the listings that cover the amount for the " +
+                              "least gil. Above 0, a listing of up to that many is bought instead when it's cheaper " +
+                              "per item, for buying in bulk.");
+            Para("Rows can be dragged to reorder, and there can be several named lists: New, Duplicate, Rename and " +
+                 "Delete at the top. Each Buy or collectable step chooses which list it uses.");
+        });
+
+        Section("Sell lists", false, () =>
+        {
+            Para("Each row sells an item either to a vendor (every one in your bags) or on the market board (Amount " +
+                 "at Price each, on the first retainer with a free slot). Like Buy, there can be several named lists.");
+        });
+
+        Section("Market board", false, () =>
+        {
+            Para("Market rows are bought at the market board of the city chosen in Settings (Limsa Lominsa, Gridania " +
+                 "or Ul'dah).");
+            Bullet("Home world only: goes to that city's board and buys.");
+            Bullet("Cheapest world in my data center: looks every market row up on Universalis first, plans which " +
+                   "world to buy each item on, visits those worlds with Lifestream, and finishes at home buying " +
+                   "anything still short. Worlds that save less than the Settings minimum aren't visited.");
+            Para("At the board it searches each item, opens its listings and buys under the cap until it has the " +
+                 "amount, re-reading the listings between purchases. A purchase is only confirmed when the game's " +
+                 "prompt shows the expected total.");
+        });
+
+        Section("Settings", false, () =>
+        {
+            Term("General", "Log out on error, chat messages, how long Gather waits for timed nodes, Artisan's " +
+                            "teleport before crafting.");
+            Term("AutoRetainer", "With the integration on, a run pauses when retainers are ready, lets AutoRetainer " +
+                                 "handle them, then carries on.");
+            Term("Market board", "The city, home world or cross-world, the minimum saving worth a trip, and the " +
+                                 "average multiple for rows with no max price.");
+            Term("Floating window", "A small always-on-top window with the run controls.");
+        });
+
+        Section("When something goes wrong", false, () =>
+        {
+            Para("A step that fails stops the run and says why in the Activity log (with Log out on error, it also " +
+                 "logs out). Steps that end short, such as an item that couldn't be bought, carry on with a warning. " +
+                 "Pause keeps the run where it is; Resume picks it up again and re-reads your bags. More detail goes " +
+                 "to the Dalamud log (/xllog).");
+        });
+    }
+
+    // ---------------------------------------------------------------- side pane
+
+    private void DrawSide()
     {
         Widgets.KeyValue("Version", plugin.Version);
         Widgets.KeyValue("Author", "darkendvoid");
         ImGui.Spacing();
-        ImGui.PushTextWrapPos(0);
-        ImGui.TextUnformatted("A home for in-game automations. Pick one on the Dashboard and run it from there or from the floating window.");
-        ImGui.PopTextWrapPos();
-    }
-
-    private static void DrawCommands()
-    {
+        ImGui.Separator();
+        ImGui.Spacing();
+        ImGui.TextUnformatted("Commands");
+        ImGui.Spacing();
         Command("/automator", "Open this window");
         Command("/automator start", "Start, or resume when paused");
         Command("/automator pause", "Pause, or resume when paused");
@@ -43,5 +158,46 @@ public sealed class AboutTab : ITab
         ImGui.TextColored(Theme.Accent, cmd);
         ImGui.SameLine();
         ImGui.TextDisabled(what);
+    }
+
+    // ---------------------------------------------------------------- text helpers
+
+    private static void Section(string title, bool open, System.Action body)
+    {
+        if (!ImGui.CollapsingHeader(title, open ? ImGuiTreeNodeFlags.DefaultOpen : ImGuiTreeNodeFlags.None)) return;
+        using (ImRaii.PushIndent(8f))
+        {
+            ImGui.PushTextWrapPos(0);
+            body();
+            ImGui.PopTextWrapPos();
+        }
+        ImGui.Spacing();
+    }
+
+    private static void Para(string text)
+    {
+        ImGui.TextUnformatted(text);
+        ImGui.Spacing();
+    }
+
+    private static void Bullet(string text)
+    {
+        ImGui.Bullet();
+        ImGui.TextUnformatted(text);
+    }
+
+    private static void Step(int n, string text)
+    {
+        ImGui.TextColored(Theme.Accent, $"{n}.");
+        ImGui.SameLine();
+        ImGui.TextUnformatted(text);
+    }
+
+    private static void Term(string term, string text)
+    {
+        ImGui.TextColored(Theme.Accent, term);
+        using (ImRaii.PushIndent(12f))
+            ImGui.TextUnformatted(text);
+        ImGui.Spacing();
     }
 }

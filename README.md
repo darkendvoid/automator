@@ -272,7 +272,12 @@ bought whole, so it works out which listings under the cap get the amount still 
 total**: needing 4, a stack of 99 at 100 each (9,900) loses to four singles at 300 (1,200), but a stack of 99 at 5
 each (495) wins, since that really is the cheapest way to get 4. It buys one listing of that plan, re-reads the
 listings (a few seconds apart so the board doesn't refuse; they change as things sell) and plans again, until the
-bags hold the amount. The cross-world plan compares worlds the same way. A
+bags hold the amount. The cross-world plan compares worlds the same way.
+
+A market row's **Max stack** changes that for buying in bulk: at 0 it buys as few as possible (above). Above 0, the
+cheapest-per-item listing holding at most that many is bought instead whenever it's cheaper per item than the
+as-few-as-possible plan, even though it brings more than the amount: with Max stack 99, a stack of 99 at 100 each
+beats four singles at 300. (World choice, cross-world, still compares the cost of just the amount needed.) A
 purchase is confirmed only when the game's prompt shows the total that listing should cost; anything else is
 answered No. The summary gives what was bought, the gil spent and anything still short.
 

@@ -461,11 +461,12 @@ public sealed unsafe class MarketStepRun : IStepRun
         var need = w.Need;
         if (need == 0) return DoneItem(now);
         var gil = ShopScreens.Gil();
-        // Whole listings only: the set under the cap that gets enough for the least gil in all (a 99 stack isn't
-        // bought for 4 unless it really is cheapest overall), then the cheapest each of that set first.
+        // Whole listings only, under the cap: by default the set that gets enough for the least gil in all (a 99 stack
+        // isn't bought for 4 unless it really is cheapest overall), cheapest each of that set first.
         var usable = listings.Where(l => l.Each <= w.Cap && !boughtListings.Contains(l.ListingId)).ToList();
-        var plan = MarketMath.CheapestCover(usable.Select(l => ((int)l.Quantity, l.Total)).ToList(), need);
-        BoardListing? pick = plan.Pick.Count == 0 ? null : usable[plan.Pick[0]];
+        // With a max stack, a bigger listing (up to it) that's cheaper per item wins over buying as few as possible.
+        var next = MarketMath.Next(usable.Select(l => ((int)l.Quantity, l.Total)).ToList(), need, w.Entry.MaxStack);
+        BoardListing? pick = next is { } n ? usable[n] : null;
         if (pick is { } p && p.Total > gil)
         {
             log(LogLevel.Warning, $"{w.Item.Name}: not enough gil for the next listing ({p.Total:N0}, have {gil:N0}); {need:N0} still to buy");

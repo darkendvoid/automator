@@ -47,6 +47,20 @@ public sealed class BuyEntry
     /// average sale price (from Universalis).
     /// </summary>
     public int MaxPrice { get; set; }
+
+    /// <summary>
+    /// Market board: 0 buys as few as possible (the listings that cover the amount for the least gil). Above 0, a
+    /// listing of up to this many is bought instead when it's cheaper per item than that, even though it brings
+    /// more than the amount.
+    /// </summary>
+    public int MaxStack { get; set; }
+
+    /// <summary>A copy of the row; the same id unless <paramref name="newId"/>.</summary>
+    public BuyEntry Clone(bool newId = false) => new()
+    {
+        Id = newId ? Guid.NewGuid() : Id,
+        ItemId = ItemId, ItemName = ItemName, Vendor = Vendor, Amount = Amount, MaxPrice = MaxPrice, MaxStack = MaxStack,
+    };
 }
 
 /// <summary>A row of the Grand Company exchange window's list.</summary>

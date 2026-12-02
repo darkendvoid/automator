@@ -71,7 +71,8 @@ public sealed class DashboardTab : ITab
     private void DrawChoices()
     {
         var scale = ImGuiHelpers.GlobalScale;
-        var labelW = 80f * scale;
+        // SameLine measures from the window's edge: the label's start, its width, then a gap.
+        var labelW = ImGui.GetCursorPosX() + ImGui.CalcTextSize("Automation").X + ImGui.GetStyle().ItemSpacing.X * 2;
 
         Label("Automation", labelW);
         ImGui.SetNextItemWidth(-1);

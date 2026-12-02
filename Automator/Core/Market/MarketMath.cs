@@ -11,6 +11,29 @@ public static class MarketMath
     private const int ExactUpTo = 5000;
 
     /// <summary>
+    /// The next listing to buy toward <paramref name="need"/>, or null when none will do. With
+    /// <paramref name="maxStack"/> 0, the first of <see cref="CheapestCover"/> (as few as possible for the least
+    /// gil). Above 0, the cheapest each of the listings holding at most that many instead, when it's cheaper per item
+    /// than what that plan pays: bulk is worth it then, though it brings more than needed.
+    /// </summary>
+    public static int? Next(IReadOnlyList<(int Quantity, long Total)> listings, int need, int maxStack)
+    {
+        var plan = CheapestCover(listings, need);
+        if (plan.Pick.Count == 0) return null;
+        if (maxStack <= 0) return plan.Pick[0];
+
+        var planEach = (double)plan.Cost / plan.Quantity;
+        int? bulk = null;
+        for (var i = 0; i < listings.Count; i++)
+        {
+            var (quantity, total) = listings[i];
+            if (quantity <= 0 || quantity > maxStack) continue;
+            if (bulk is not { } b || (double)total / quantity < (double)listings[b].Total / listings[b].Quantity) bulk = i;
+        }
+        return bulk is { } best && (double)listings[best].Total / listings[best].Quantity < planEach ? best : plan.Pick[0];
+    }
+
+    /// <summary>
     /// The listings (quantity, total price) that get at least <paramref name="need"/> items for the least gil in all.
     /// A big stack that's cheapest per item isn't bought when a few smaller listings cost less overall; it is when it
     /// really is cheapest in total. When everything listed together isn't enough, it's all of them. Returns indexes

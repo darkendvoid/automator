@@ -66,7 +66,7 @@ public static class StepCatalog
             "Sell a Sell list through your retainers: NPC items to a vendor first, then Market items listed.",
             StepParameter.SellList),
         new("buy", "Buy", "Buying & selling", FontAwesomeIcon.ShoppingCart, Lime,
-            "Top up a Buy list from NPC vendors: travels to each vendor and buys what's missing.",
+            "Top up a Buy list from NPC vendors and the market board: travels to each and buys what's missing.",
             StepParameter.BuyList),
     ];
 

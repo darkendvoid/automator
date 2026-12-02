@@ -105,7 +105,7 @@ public sealed class BuyTab : ITab
 
         const ImGuiTableFlags flags = ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.BordersOuter
                                       | ImGuiTableFlags.ScrollY | ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.PadOuterX;
-        using var table = ImRaii.Table("##buyList", 8, flags, new Vector2(0, ImGui.GetContentRegionAvail().Y));
+        using var table = ImRaii.Table("##buyList", 9, flags, new Vector2(0, ImGui.GetContentRegionAvail().Y));
         if (!table) return;
 
         ImGui.TableSetupScrollFreeze(0, 1);
@@ -115,6 +115,7 @@ public sealed class BuyTab : ITab
         ImGui.TableSetupColumn("Vendor", ImGuiTableColumnFlags.WidthStretch, 1f);
         ImGui.TableSetupColumn("Amount", ImGuiTableColumnFlags.WidthFixed, 110f * scale);
         ImGui.TableSetupColumn("Price (each)", ImGuiTableColumnFlags.WidthFixed, 130f * scale);
+        ImGui.TableSetupColumn("Max stack", ImGuiTableColumnFlags.WidthFixed, 90f * scale);
         ImGui.TableSetupColumn("In bags", ImGuiTableColumnFlags.WidthFixed, 60f * scale);
         ImGui.TableSetupColumn("", ImGuiTableColumnFlags.WidthFixed, ImGui.GetFrameHeight());
         ImGui.TableHeadersRow();
@@ -176,18 +177,11 @@ public sealed class BuyTab : ITab
             }
             else if (deal.Kind == VendorKind.Market)
             {
-                ImGui.SetNextItemWidth(-1);
                 var max = e.MaxPrice;
-                if (ImGui.InputInt("##maxPrice", ref max, 100, 1000))
+                if (MarketNumber("##maxPrice", ref max, e.MaxPrice == 0 ? $"avg × {Config.MarketAverageMultiple:0.##}" : "max"))
                 {
                     e.MaxPrice = Math.Clamp(max, 0, 999_999_999);
                     plugin.SaveConfig();
-                }
-                if (e.MaxPrice == 0)
-                {
-                    var min = ImGui.GetItemRectMin();
-                    ImGui.GetWindowDrawList().AddText(min + ImGui.GetStyle().FramePadding + new Vector2(ImGui.CalcTextSize("0").X + 6f * ImGuiHelpers.GlobalScale, 0),
-                        ImGui.GetColorU32(Theme.TextDim), $"avg × {Config.MarketAverageMultiple:0.##}");
                 }
                 if (ImGui.IsItemHovered())
                     ImGui.SetTooltip("Market board: the most to pay for one, tax included. Listings above it are skipped.\n" +
@@ -199,6 +193,28 @@ public sealed class BuyTab : ITab
                 ImGui.TextUnformatted(deal.Format(deal.Each));
                 if (ImGui.IsItemHovered())
                     ImGui.SetTooltip(PriceTip(item, deal));
+            }
+
+            ImGui.TableNextColumn();
+            ImGui.AlignTextToFramePadding();
+            if (deal?.Kind == VendorKind.Market)
+            {
+                var stack = e.MaxStack;
+                if (MarketNumber("##maxStack", ref stack, e.MaxStack == 0 ? "fewest" : ""))
+                {
+                    e.MaxStack = Math.Clamp(stack, 0, 9_999);
+                    plugin.SaveConfig();
+                }
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip("Market board: the biggest listing worth buying in bulk.\n" +
+                                     "0: buy as few as possible (the listings that cover the amount for the least gil).\n" +
+                                     "Above 0: a listing of up to this many is bought instead when it's cheaper per item " +
+                                     "than that, even though it brings more than the amount.");
+            }
+            else
+            {
+                ImGui.TextDisabled("-");
+                if (ImGui.IsItemHovered() && e.ItemId != 0) ImGui.SetTooltip("Market board rows only.");
             }
 
             ImGui.TableNextColumn();
@@ -336,6 +352,22 @@ public sealed class BuyTab : ITab
         if (deal.Kind == VendorKind.Gil && (item.Seals.Count > 0 || item.ForScrips))
             tip += "\nAlso traded for " + (item.Seals.Count > 0 ? "seals" : "scrips") + ": pick that in Vendor.";
         return tip;
+    }
+
+    /// <summary>A number box filling the cell with no +/- buttons, and a dim hint after the number.</summary>
+    private static bool MarketNumber(string id, ref int value, string hint)
+    {
+        ImGui.SetNextItemWidth(-1);
+        var changed = ImGui.InputInt(id, ref value, 0, 0);
+        if (hint.Length > 0 && !ImGui.IsItemActive())
+        {
+            var min = ImGui.GetItemRectMin();
+            var pad = ImGui.GetStyle().FramePadding;
+            var at = min + pad + new Vector2(ImGui.CalcTextSize(value.ToString()).X + ImGui.GetStyle().ItemInnerSpacing.X, 0);
+            if (at.X + ImGui.CalcTextSize(hint).X <= ImGui.GetItemRectMax().X - pad.X)
+                ImGui.GetWindowDrawList().AddText(at, ImGui.GetColorU32(Theme.TextDim), hint);
+        }
+        return changed;
     }
 
     private static string Capitalise(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];

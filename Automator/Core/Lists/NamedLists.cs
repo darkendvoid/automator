@@ -27,7 +27,7 @@ public sealed class BuyListData : INamedList
     public BuyListData CopyAs(string name) => new()
     {
         Name = name,
-        Items = Items.Select(e => new BuyEntry { ItemId = e.ItemId, ItemName = e.ItemName, Vendor = e.Vendor, Amount = e.Amount }).ToList(),
+        Items = Items.Select(e => e.Clone(newId: true)).ToList(),
     };
 }
 

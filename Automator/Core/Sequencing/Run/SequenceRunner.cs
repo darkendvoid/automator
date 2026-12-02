@@ -353,10 +353,7 @@ public sealed class SequenceRunner : IAutomation
         return BuyRun(c, Copy(buy));
     }
 
-    private static List<BuyEntry> Copy(BuyListData buy) => buy.Items.Select(e => new BuyEntry
-    {
-        Id = e.Id, ItemId = e.ItemId, ItemName = e.ItemName, Vendor = e.Vendor, Amount = e.Amount,
-    }).ToList();
+    private static List<BuyEntry> Copy(BuyListData buy) => buy.Items.Select(e => e.Clone()).ToList();
 
     /// <summary>Buy for some rows of the Buy list (Collectable Turn-in spending a scrip before its cap).</summary>
     private IStepRun BuyRun(AutomationController c, IReadOnlyList<BuyEntry> list)
