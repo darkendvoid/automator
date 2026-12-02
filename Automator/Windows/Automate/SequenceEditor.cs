@@ -311,6 +311,9 @@ public sealed class SequenceEditor
                 case StepParameter.SellList:
                     OwnListPicker(node, inner, plugin.SellLists, "Sell");
                     break;
+                case StepParameter.Sequence:
+                    SequencePicker(node, inner);
+                    break;
                 case StepParameter.BuyList:
                     if (node.StepType != "buy")
                     {
@@ -329,6 +332,38 @@ public sealed class SequenceEditor
             if (def.RequiresPlugin is { } needed && !plugin.Dependencies.IsLoaded(needed))
                 ImGui.TextColored(Theme.Orange, $"Needs {PluginName(needed)} (Plugins tab)");
         }, accentBar: def?.Color, highlight: plugin.Runner.CurrentStep == node.Id);
+    }
+
+    /// <summary>A saved sequence for Run Sequence to load and run.</summary>
+    private void SequencePicker(SequenceNode node, float width)
+    {
+        var names = plugin.Sequences.Names;
+        ImGui.SetNextItemWidth(width);
+        using (var combo = ImRaii.Combo("##sequence", node.Parameter ?? "Choose a sequence..."))
+        {
+            if (combo)
+            {
+                if (names.Count == 0) ImGui.TextDisabled("No saved sequences yet: Save one first.");
+                foreach (var n in names)
+                {
+                    var self = n == plugin.Configuration.SequenceName;
+                    if (ImGui.Selectable(self ? $"{n} (this one: start it over)##{n}" : n, node.Parameter == n))
+                    {
+                        node.Parameter = n;
+                        node.ParameterLabel = n;
+                        plugin.SaveConfig();
+                    }
+                }
+            }
+        }
+        if (node.Parameter != null && !plugin.Sequences.Exists(node.Parameter))
+            ImGui.TextColored(Theme.Orange, "That sequence isn't saved any more.");
+        else
+        {
+            ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + width);
+            ImGui.TextDisabled("Loads it and runs it from the top, in place of this sequence.");
+            ImGui.PopTextWrapPos();
+        }
     }
 
     private void GatherListPicker(SequenceNode node, float width)

@@ -84,6 +84,11 @@ public sealed class AboutTab : ITab
             Term("Sell", "Sells a Sell list through your retainers: vendor items to the retainer's vendor, then market " +
                          "items put up for sale.");
             Term("Buy", "Tops a Buy list up: NPC vendors first, then the market board.");
+            Term("Run Sequence", "Loads another saved sequence and runs it from the top in place of this one, to chain " +
+                                 "sequences together (or start this one over). Save a sequence before running it if it " +
+                                 "has one of these: loading another would lose unsaved changes.");
+            Term("Stop", "Ends the run there, like the Stop button.");
+            Term("Log Out", "Ends the run and logs the character out.");
             Term("Withdraw Gil", "At a summoning bell of the Retainer Location For Buy/Sell, takes each retainer's gil above the " +
                                  "amount Settings say to leave on it. Put it before Buy in a loop so the gil keeps " +
                                  "coming back from your retainers' sales.");

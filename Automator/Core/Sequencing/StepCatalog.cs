@@ -21,6 +21,9 @@ public enum StepParameter
 
     /// <summary>One of the Buy tab's lists, by id; none means the one the Buy tab is on.</summary>
     BuyList,
+
+    /// <summary>A saved sequence, by name.</summary>
+    Sequence,
 }
 
 /// <summary>An automation that can be dragged into a sequence.</summary>
@@ -43,6 +46,8 @@ public static class StepCatalog
     private static readonly Vector4 Blue = new(0.45f, 0.66f, 1.00f, 1f);
     private static readonly Vector4 Gold = new(0.95f, 0.82f, 0.36f, 1f);
     private static readonly Vector4 Lime = new(0.66f, 0.86f, 0.36f, 1f);
+    private static readonly Vector4 Red = new(0.95f, 0.45f, 0.45f, 1f);
+    private static readonly Vector4 Teal = new(0.30f, 0.80f, 0.76f, 1f);
 
     public static readonly IReadOnlyList<StepDefinition> All =
     [
@@ -70,6 +75,14 @@ public static class StepCatalog
             StepParameter.BuyList),
         new("withdraw-gil", "Withdraw Gil", "Buying & selling", FontAwesomeIcon.MoneyBillWave, Gold,
             "At a summoning bell, take each retainer's gil above the amount Settings say to leave on it."),
+
+        new("run-sequence", "Run Sequence", "Control", FontAwesomeIcon.Forward, Teal,
+            "Load another saved sequence and run it from the top, in place of this one: chain sequences together.",
+            StepParameter.Sequence),
+        new("stop", "Stop", "Control", FontAwesomeIcon.Stop, Red,
+            "End the run here, as if Stop were pressed."),
+        new("logout", "Log Out", "Control", FontAwesomeIcon.SignOutAlt, Red,
+            "End the run and log the character out."),
     ];
 
     public static StepDefinition? Get(string id) => All.FirstOrDefault(s => s.Id == Migrate(id));

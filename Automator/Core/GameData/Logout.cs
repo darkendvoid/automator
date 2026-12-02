@@ -47,7 +47,8 @@ public sealed unsafe class Logout : IDisposable
 
     public bool IsActive { get; private set; }
 
-    public void Begin()
+    /// <param name="why">Said in the log: what asked for it.</param>
+    public void Begin(string why = "Log out on error")
     {
         if (IsActive || !clientState.IsLoggedIn) return;
         IsActive = true;
@@ -55,7 +56,7 @@ public sealed unsafe class Logout : IDisposable
         lifestream.Abort();
         vnavmesh.StopMoving();
         Enter(Phase.Preparing);
-        activity.Add(LogLevel.Warning, "Logging out (Log out on error)");
+        activity.Add(LogLevel.Warning, $"Logging out ({why})");
         framework.Update += OnUpdate;
     }
 

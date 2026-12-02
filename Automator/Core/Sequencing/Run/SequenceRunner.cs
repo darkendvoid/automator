@@ -185,6 +185,8 @@ public sealed class SequenceRunner : IAutomation
         skipped.Clear();
         once = false;
         round = 0;
+        fastSwitches = 0;
+        lastSwitchAt = DateTime.MinValue;
         Status = "";
     }
 
@@ -305,6 +307,7 @@ public sealed class SequenceRunner : IAutomation
 
     private void StartStep(AutomationController c, SequenceNode node, DateTime now)
     {
+        if (RunControl(c, node, now)) return;
         var run = CreateRun(c, node);
         if (run == null)
         {
@@ -318,6 +321,79 @@ public sealed class SequenceRunner : IAutomation
         c.Activity.Add(LogLevel.Info, string.IsNullOrEmpty(choice) ? StepName(node) : $"{StepName(node)}: {choice}");
         run.Start(now);
         Status = run.Status;
+    }
+
+    // ---------------------------------------------------------------- control steps
+
+    /// <summary>Switching to another sequence this often in a row, each under <see cref="FastPass"/> apart, is a loop doing nothing.</summary>
+    private DateTime lastSwitchAt = DateTime.MinValue;
+    private int fastSwitches;
+
+    /// <summary>Stop, Log Out and Run Sequence act on the run itself. True when the node was one of them.</summary>
+    private bool RunControl(AutomationController c, SequenceNode node, DateTime now)
+    {
+        switch (node.StepType)
+        {
+            case "stop":
+                c.Stop("Stopped by a Stop step");
+                return true;
+            case "logout":
+                c.Stop("Stopped by a Log Out step");
+                plugin.Logout.Begin("a Log Out step");
+                return true;
+            case "run-sequence":
+                SwitchTo(c, node.Parameter, now);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>Loads a saved sequence onto the Automate tab and runs it from the top, in place of this one.</summary>
+    private void SwitchTo(AutomationController c, string? name, DateTime now)
+    {
+        if (name == null || !plugin.Sequences.Exists(name))
+        {
+            c.Fail($"Run Sequence: there's no saved sequence \"{name}\" (pick another on the Automate tab)");
+            return;
+        }
+        if (plugin.SequenceDirty)
+        {
+            c.Fail("Run Sequence: the sequence on the Automate tab has unsaved changes, which loading another would lose; save it first");
+            return;
+        }
+        fastSwitches = now - lastSwitchAt < FastPass ? fastSwitches + 1 : 0;
+        lastSwitchAt = now;
+        if (fastSwitches >= FastPassLimit)
+        {
+            c.Fail($"Run Sequence switched sequences {FastPassLimit} times in a row in under {FastPass.TotalSeconds:0} seconds each; " +
+                   "the sequences are finishing without doing anything");
+            return;
+        }
+        if (!plugin.LoadSequence(name))
+        {
+            c.Fail($"Run Sequence: couldn't load \"{name}\" (see /xllog)");
+            return;
+        }
+
+        c.Activity.Add(LogLevel.Info, $"Run Sequence: now running \"{name}\"");
+        step = null;
+        stepNode = null;
+        frames.Clear();
+        skipped.Clear();
+        nodes = plugin.Configuration.Sequence.Nodes;
+        var problems = Check(c);
+        if (problems.Count > 0)
+        {
+            foreach (var p in problems) c.Activity.Add(LogLevel.Error, p);
+            c.Fail(problems.Count == 1 ? $"\"{name}\" can't run: {problems[0]}" : $"\"{name}\" can't run: {problems.Count} problems (see the Dashboard log)");
+            return;
+        }
+        frames.Add(new Frame(nodes, null, now));
+        round = 1;
+        waitForCharacter = true;
+        waitingSince = null;
+        Status = $"Starting \"{name}\"";
     }
 
     private IStepRun? CreateRun(AutomationController c, SequenceNode node) => node.StepType switch
@@ -518,6 +594,17 @@ public sealed class SequenceRunner : IAutomation
                 case "buy":
                     runnable++;
                     CheckBuy(node, problems);
+                    break;
+                case "stop" or "logout":
+                    runnable++;
+                    break;
+                case "run-sequence":
+                    runnable++;
+                    if (node.Parameter == null) problems.Add("A Run Sequence step has no sequence chosen.");
+                    else if (!plugin.Sequences.Exists(node.Parameter))
+                        problems.Add($"A Run Sequence step's sequence \"{node.Parameter}\" isn't saved any more; pick another on the Automate tab.");
+                    if (!once && plugin.SequenceDirty)
+                        problems.Add("The sequence has a Run Sequence step, which loads another sequence in its place: save this one first so its unsaved changes aren't lost.");
                     break;
                 case "withdraw-gil":
                     runnable++;
