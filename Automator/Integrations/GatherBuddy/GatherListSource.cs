@@ -7,7 +7,11 @@ using Dalamud.Plugin.Services;
 
 namespace Automator.Integrations.GatherBuddy;
 
-public sealed record GatherList(string Name, string Description, string Folder, int Order);
+/// <summary>An item on a gather list and how many of it the list wants in the inventory.</summary>
+public readonly record struct GatherTarget(uint ItemId, uint Quantity);
+
+/// <param name="Targets">The list's switched-on items.</param>
+public sealed record GatherList(string Name, string Description, string Folder, int Order, IReadOnlyList<GatherTarget> Targets);
 
 /// <summary>
 /// GatherBuddy Reborn's auto-gather lists. It has no IPC for them, so they are read (never written) from
@@ -58,7 +62,8 @@ public sealed class GatherListSource
                         Str(e, "Name"),
                         Str(e, "Description"),
                         Str(e, "FolderPath"),
-                        e.TryGetProperty("Order", out var o) && o.TryGetInt32(out var order) ? order : int.MaxValue))
+                        e.TryGetProperty("Order", out var o) && o.TryGetInt32(out var order) ? order : int.MaxValue,
+                        Targets(e)))
                     .Where(l => l.Name.Length > 0)
                     .OrderBy(l => l.Order)
                     .ToList();
@@ -73,6 +78,27 @@ public sealed class GatherListSource
             }
             return lists;
         }
+    }
+
+    public GatherList? Find(string name) => Lists.FirstOrDefault(l => l.Name == name);
+
+    /// <summary>ItemIds with their Quantities, leaving out items switched off in EnabledItems.</summary>
+    private static IReadOnlyList<GatherTarget> Targets(JsonElement e)
+    {
+        if (!e.TryGetProperty("ItemIds", out var ids) || ids.ValueKind != JsonValueKind.Array) return [];
+        e.TryGetProperty("Quantities", out var quantities);
+        e.TryGetProperty("EnabledItems", out var enabled);
+        var result = new List<GatherTarget>();
+        foreach (var idElement in ids.EnumerateArray())
+        {
+            if (!idElement.TryGetUInt32(out var id)) continue;
+            var key = id.ToString();
+            if (enabled.ValueKind == JsonValueKind.Object && enabled.TryGetProperty(key, out var on) && on.ValueKind == JsonValueKind.False)
+                continue;
+            var quantity = quantities.ValueKind == JsonValueKind.Object && quantities.TryGetProperty(key, out var q) && q.TryGetUInt32(out var n) ? n : 1u;
+            result.Add(new GatherTarget(id, quantity));
+        }
+        return result;
     }
 
     private static string Str(JsonElement e, string name)

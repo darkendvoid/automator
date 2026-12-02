@@ -57,9 +57,19 @@ public sealed class AutomateTab : ITab
     public void Draw()
     {
         BlockDrag.BeginFrame();
-        DrawToolbar();
+        var running = plugin.Controller.IsActive;
+        using (ImRaii.Disabled(running))
+            DrawToolbar();
+        if (running)
+        {
+            using (ImRaii.PushFont(UiBuilder.IconFont))
+                ImGui.TextColored(Theme.Accent, FontAwesomeIcon.Play.ToIconString());
+            ImGui.SameLine();
+            ImGui.TextColored(Theme.Accent, "Running. Stop to change the sequence.");
+        }
         ImGui.Spacing();
-        DrawColumns();
+        using (ImRaii.Disabled(running))
+            DrawColumns();
         DrawConfirmPopup();
         DrawNamePopup();
     }

@@ -41,6 +41,8 @@ public sealed class DashboardTab : ITab
         ImGui.Spacing();
 
         Widgets.KeyValue("Automation", c.Selected?.Name ?? "None");
+        if (plugin.Runner.Round > 0)
+            Widgets.KeyValue("Round", plugin.Runner.Round.ToString());
         Widgets.KeyValue("Elapsed", Widgets.FormatElapsed(c.Elapsed));
         Widgets.KeyValue("Started", c.StartedAt?.ToString("HH:mm:ss") ?? "-");
 
@@ -48,9 +50,8 @@ public sealed class DashboardTab : ITab
         ControlButtons.Draw(c, 34f * ImGuiHelpers.GlobalScale);
 
         ImGui.Spacing();
-        Widgets.SectionHeader("Automations");
         ImGui.PushTextWrapPos(0);
-        ImGui.TextDisabled("No automations are installed yet. They will be listed here to pick from.");
+        ImGui.TextDisabled("Start runs the sequence on the Automate tab, over and over until you stop it.");
         ImGui.PopTextWrapPos();
     }
 

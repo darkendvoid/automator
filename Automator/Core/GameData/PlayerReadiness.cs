@@ -1,0 +1,70 @@
+using System;
+using System.Numerics;
+using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Plugin.Services;
+
+namespace Automator.Core.GameData;
+
+/// <summary>
+/// Whether the character is free to be handed to another plugin: not in combat, a duty, a cutscene, a
+/// craft, a gathering window, a cast or a menu, and standing still for a moment. Call <see cref="Track"/>
+/// every frame so it knows how long the character has been still.
+/// </summary>
+public sealed class PlayerReadiness
+{
+    private static readonly TimeSpan SettleTime = TimeSpan.FromSeconds(1);
+
+    private readonly ICondition condition;
+    private readonly IObjectTable objects;
+    private Vector3 lastPosition;
+    private DateTime stillSince = DateTime.MinValue;
+
+    public PlayerReadiness(ICondition condition, IObjectTable objects)
+    {
+        this.condition = condition;
+        this.objects = objects;
+    }
+
+    /// <summary>Remembers since when the character has been standing still.</summary>
+    public void Track(DateTime now)
+    {
+        var me = objects.LocalPlayer;
+        if (me == null)
+        {
+            stillSince = DateTime.MinValue;
+            return;
+        }
+        if (Vector3.DistanceSquared(me.Position, lastPosition) > 0.0004f)
+        {
+            lastPosition = me.Position;
+            stillSince = DateTime.MinValue;
+        }
+        else if (stillSince == DateTime.MinValue)
+        {
+            stillSince = now;
+        }
+    }
+
+    /// <summary>Why the character isn't free right now ("in combat", "still moving"...), or null when it is.</summary>
+    public string? Blocker(DateTime now)
+    {
+        if (objects.LocalPlayer == null) return "the character isn't loaded";
+        if (condition[ConditionFlag.InCombat]) return "in combat";
+        if (condition[ConditionFlag.BoundByDuty] || condition[ConditionFlag.BoundByDuty56] || condition[ConditionFlag.BoundByDuty95])
+            return "in a duty";
+        if (condition[ConditionFlag.BetweenAreas] || condition[ConditionFlag.BetweenAreas51]) return "changing areas";
+        if (condition[ConditionFlag.OccupiedInCutSceneEvent] || condition[ConditionFlag.WatchingCutscene] || condition[ConditionFlag.WatchingCutscene78])
+            return "in a cutscene";
+        if (condition[ConditionFlag.Crafting] || condition[ConditionFlag.PreparingToCraft] || condition[ConditionFlag.ExecutingCraftingAction])
+            return "crafting";
+        if (condition[ConditionFlag.Gathering] || condition[ConditionFlag.ExecutingGatheringAction]) return "gathering";
+        if (condition[ConditionFlag.Casting]) return "casting";
+        if (condition[ConditionFlag.Jumping] || condition[ConditionFlag.InFlight] || condition[ConditionFlag.Mounting])
+            return "jumping, flying or mounting";
+        if (condition[ConditionFlag.OccupiedInQuestEvent] || condition[ConditionFlag.OccupiedInEvent] || condition[ConditionFlag.Occupied])
+            return "busy with an event or menu";
+        if (condition[ConditionFlag.Unconscious]) return "knocked out";
+        if (stillSince == DateTime.MinValue || now - stillSince < SettleTime) return "still moving";
+        return null;
+    }
+}

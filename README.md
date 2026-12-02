@@ -15,8 +15,8 @@ tab, gets a scroll bar only when its content doesn't fit. The title bar button s
   greys out the tabs. On hooks everything up again. It is remembered between sessions; `/automator on` and
   `/automator off` do the same.
 - **Dashboard**: current state, elapsed time, Start / Pause / Stop, and an activity log.
-- **Automate**: build a sequence of loops and automations by drag and drop (see below). The steps don't run yet;
-  this is the editor.
+- **Automate**: build a sequence of loops and automations by drag and drop (see below). **Start** runs it.
+  Gather and Craft run so far; the other automations are skipped.
 - **Settings**: *Show floating window*, *Lock position*, chat messages on start / pause / stop, and
   *Enable AutoRetainer integration* (see below) with its live status.
 - **Plugins**: AutoRetainer, GatherBuddy Reborn, Artisan, vnavmesh and Lifestream as cards. The name button is **green** when the
@@ -57,9 +57,14 @@ main window's title bar button.
 | `Core/Sequencing/StepCatalog.cs` | the automations offered in the palette |
 | `Core/GameData/ItemCatalog.cs` | item names from the game data, for item pickers |
 | `Core/Sequencing/SequenceLibrary.cs` | saving and loading sequences as JSON files |
+| `Core/Sequencing/Run/SequenceRunner.cs` | runs the sequence: walks blocks and loops, checks While conditions, waits for the character between steps |
+| `Core/Sequencing/Run/GatherStepRun.cs`, `CraftStepRun.cs` | one step each: hand the character to GatherBuddy Reborn / Artisan and watch it finish |
+| `Core/GameData/GameState.cs`, `PlayerReadiness.cs` | gil, seals and item counts; whether the character is free |
+| `Core/Dependencies/PluginInstances.cs` | finds another plugin's main object, for things it has no IPC for |
 | `Windows/Tabs/AutomateTab.cs`, `Windows/Automate/*` | the Automate tab: palettes, block editor, drag and drop |
-| `Integrations/GatherBuddy/GatherListSource.cs` | reads GatherBuddy Reborn's gather list names |
-| `Integrations/Artisan/ArtisanIpc.cs` | Artisan's crafting lists over IPC |
+| `Integrations/GatherBuddy/GatherListSource.cs` | reads GatherBuddy Reborn's gather lists (names, items, quantities) |
+| `Integrations/GatherBuddy/GatherBuddyIpc.cs` | auto-gather on / off / status over IPC; switching its lists on and off |
+| `Integrations/Artisan/ArtisanIpc.cs` | Artisan's crafting lists over IPC: list them, start, pause, watch, cancel |
 | `UI/Theme.cs` | colours and style (dark slate with a teal accent), pushed around Automator's windows only |
 | `UI/Layout.cs` | `Layout.Panes` (responsive panes) and `Layout.ScrollRegion` |
 | `UI/Widgets.cs` | section headers, accent / danger / icon buttons, status dot, key-value rows |
@@ -91,6 +96,34 @@ The toolbar saves and loads sequences: a dropdown of saved ones, **New**, **Save
 (Ctrl+click). Each is a JSON file in `pluginConfigs/Automator/sequences/`. Changes not yet saved are flagged, and
 loading another sequence or starting a new one asks first. The sequence on screen is kept between sessions
 whether it was saved or not.
+
+### Running a sequence
+
+**Start** (Dashboard, floating window or `/automator start`) runs the sequence on the Automate tab: blocks top to
+bottom, each loop as its footer says, then the whole sequence again, until **Stop**. While it runs the Automate tab
+is locked; the running step has a teal outline and each loop shows which pass it's on. The Dashboard log says what
+happened at each step and each loop check.
+
+Before starting it checks that every Gather and Craft step has a list chosen and that GatherBuddy Reborn and
+Artisan are loaded. Automations that don't work yet (turn-ins, buying and selling) are skipped, with a warning.
+Between steps it waits until the character is free (out of the gathering or crafting window, not casting or
+moving).
+
+| Step | What it does | Done when |
+| --- | --- | --- |
+| **Gather** | Switches on only the chosen list in GatherBuddy Reborn (the others go off for the duration and are put back afterwards) and turns auto-gather on | the inventory holds every quantity on the list (NQ + HQ, as GatherBuddy Reborn counts). It also moves on, with a warning, if auto-gather is turned off or has had nothing to gather for 15 minutes |
+| **Craft** | Starts the chosen Artisan list (`Artisan.StartListById`) | Artisan has finished the list. If Artisan pauses the list on its own for 30 seconds (usually out of materials), the list is cancelled and the sequence moves on |
+
+A While loop checks its condition before each pass (gil, the seals of your current Grand Company, or the item's
+NQ + HQ count). A loop pass in which no step ran ends the loop, and a round of the sequence in which no step ran
+stops the run, so it never spins.
+
+Pause turns auto-gather off, or asks Artisan to stop (`Artisan.SetStopRequest`, which leaves the craft and pauses
+the list); Resume turns them back on. Stop also cancels the Artisan list. Artisan has no IPC for cancelling, so this
+sets its list state the way its own Cancel button does; GatherBuddy Reborn has no IPC for its lists, so they are
+switched with its own `ToggleList` (which also checks bait and perception and saves). Both go through reflection
+and fall back safely: if they can't be reached, Gather runs whichever lists are switched on, and a list Automator
+couldn't cancel is left paused in Artisan.
 
 ## AutoRetainer integration
 

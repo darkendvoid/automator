@@ -1,7 +1,7 @@
 using System;
-using System.Numerics;
 using Automator.Core;
 using Automator.Core.Dependencies;
+using Automator.Core.GameData;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
@@ -34,7 +34,6 @@ public sealed class AutoRetainerIntegration : ISwitchable, IDisposable
     }
 
     private static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(3);
-    private static readonly TimeSpan SettleTime = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan StartTimeout = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan MinHandOver = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan HandOverTimeout = TimeSpan.FromMinutes(30);
@@ -53,7 +52,6 @@ public sealed class AutoRetainerIntegration : ISwitchable, IDisposable
     private readonly DependencyService deps;
     private readonly IFramework framework;
     private readonly ICondition condition;
-    private readonly IObjectTable objects;
     private readonly IPlayerState player;
     private readonly IPluginLog log;
     private readonly AutoRetainerIpc ipc;
@@ -66,8 +64,7 @@ public sealed class AutoRetainerIntegration : ISwitchable, IDisposable
     private DateTime idleSince = DateTime.MinValue;
     private volatile bool finishedSignal;
     private string what = "";
-    private Vector3 lastPosition;
-    private DateTime stillSince = DateTime.MinValue;
+    private readonly PlayerReadiness readiness;
 
     public AutoRetainerIntegration(IDalamudPluginInterface pi, Configuration config, AutomationController controller,
         DependencyService deps, IFramework framework, ICondition condition, IObjectTable objects, IPlayerState player,
@@ -78,7 +75,7 @@ public sealed class AutoRetainerIntegration : ISwitchable, IDisposable
         this.deps = deps;
         this.framework = framework;
         this.condition = condition;
-        this.objects = objects;
+        readiness = new PlayerReadiness(condition, objects);
         this.player = player;
         this.log = log;
         ipc = new AutoRetainerIpc(pi, log);
@@ -158,7 +155,7 @@ public sealed class AutoRetainerIntegration : ISwitchable, IDisposable
     private void OnUpdate(IFramework _)
     {
         var now = DateTime.UtcNow;
-        TrackMovement(now);
+        readiness.Track(now);
 
         switch (phase)
         {
@@ -203,7 +200,7 @@ public sealed class AutoRetainerIntegration : ISwitchable, IDisposable
         var busy = ipc.IsBusy() == true;
         if (!busy)
         {
-            var blocker = HandOverBlocker(now);
+            var blocker = readiness.Blocker(now);
             if (blocker != null)
             {
                 if (now - phaseSince > StartTimeout)
@@ -289,49 +286,6 @@ public sealed class AutoRetainerIntegration : ISwitchable, IDisposable
     private bool AnythingReady()
         => player.IsLoaded && player.ContentId != 0
            && (ipc.RetainersReady() == true || ipc.DeployablesReady(player.ContentId) == true);
-
-    /// <summary>Why the character can't be handed over right now, or null when it can.</summary>
-    private string? HandOverBlocker(DateTime now)
-    {
-        if (objects.LocalPlayer == null) return "the character isn't loaded";
-        if (condition[ConditionFlag.InCombat]) return "in combat";
-        if (condition[ConditionFlag.BoundByDuty] || condition[ConditionFlag.BoundByDuty56] || condition[ConditionFlag.BoundByDuty95])
-            return "in a duty";
-        if (condition[ConditionFlag.BetweenAreas] || condition[ConditionFlag.BetweenAreas51]) return "changing areas";
-        if (condition[ConditionFlag.OccupiedInCutSceneEvent] || condition[ConditionFlag.WatchingCutscene] || condition[ConditionFlag.WatchingCutscene78])
-            return "in a cutscene";
-        if (condition[ConditionFlag.Crafting] || condition[ConditionFlag.PreparingToCraft] || condition[ConditionFlag.ExecutingCraftingAction])
-            return "crafting";
-        if (condition[ConditionFlag.Gathering]) return "gathering";
-        if (condition[ConditionFlag.Casting]) return "casting";
-        if (condition[ConditionFlag.Jumping] || condition[ConditionFlag.InFlight] || condition[ConditionFlag.Mounting])
-            return "jumping, flying or mounting";
-        if (condition[ConditionFlag.OccupiedInQuestEvent] || condition[ConditionFlag.OccupiedInEvent] || condition[ConditionFlag.Occupied])
-            return "busy with an event or menu";
-        if (condition[ConditionFlag.Unconscious]) return "knocked out";
-        if (stillSince == DateTime.MinValue || now - stillSince < SettleTime) return "still moving";
-        return null;
-    }
-
-    /// <summary>Remembers since when the character has been standing still.</summary>
-    private void TrackMovement(DateTime now)
-    {
-        var me = objects.LocalPlayer;
-        if (me == null)
-        {
-            stillSince = DateTime.MinValue;
-            return;
-        }
-        if (Vector3.DistanceSquared(me.Position, lastPosition) > 0.0004f)
-        {
-            lastPosition = me.Position;
-            stillSince = DateTime.MinValue;
-        }
-        else if (stillSince == DateTime.MinValue)
-        {
-            stillSince = now;
-        }
-    }
 
     private void Enter(Phase next, DateTime now)
     {

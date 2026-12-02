@@ -3,6 +3,7 @@ using Automator.Core;
 using Automator.Core.Dependencies;
 using Automator.Core.GameData;
 using Automator.Core.Sequencing;
+using Automator.Core.Sequencing.Run;
 using Automator.Integrations.Artisan;
 using Automator.Integrations.AutoRetainer;
 using Automator.Integrations.GatherBuddy;
@@ -36,6 +37,8 @@ public sealed class Plugin : IDalamudPlugin
     public SequenceLibrary Sequences { get; }
     public GatherListSource GatherLists { get; }
     public ArtisanIpc Artisan { get; }
+    public GatherBuddyIpc GatherBuddy { get; }
+    public SequenceRunner Runner { get; }
     public ItemCatalog Items { get; }
     public string Version { get; }
 
@@ -58,6 +61,9 @@ public sealed class Plugin : IDalamudPlugin
         GatherLists = new GatherListSource(PluginInterface.ConfigDirectory.Parent!, Log);
         Artisan = new ArtisanIpc(PluginInterface, Log);
         Items = new ItemCatalog(DataManager, Log);
+        GatherBuddy = new GatherBuddyIpc(PluginInterface, Log);
+        Runner = new SequenceRunner(this);
+        Controller.Select(Runner);
         AutoRetainer = new AutoRetainerIntegration(PluginInterface, Configuration, Controller, Dependencies,
             Framework, Condition, ObjectTable, PlayerState, Log);
         switchables.Add(Controller);

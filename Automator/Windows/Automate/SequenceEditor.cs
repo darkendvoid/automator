@@ -121,8 +121,15 @@ public sealed class SequenceEditor
         var isWhile = node.Loop == LoopKind.While;
         Frame(node.Id, width, LoopColor, inner =>
         {
-            Header(list, index, node, inner, isWhile ? WhileIcon : RepeatIcon, LoopColor, isWhile ? "While" : "Repeat",
-                isWhile ? ConditionText.Describe(node) : $"{node.Count}×");
+            var pass = plugin.Runner.PassOf(node.Id);
+            var badge = (isWhile, pass) switch
+            {
+                (true, { } p) => $"pass {p} · {ConditionText.Describe(node)}",
+                (true, null) => ConditionText.Describe(node),
+                (false, { } p) => $"pass {p} of {node.Count}",
+                _ => $"{node.Count}×",
+            };
+            Header(list, index, node, inner, isWhile ? WhileIcon : RepeatIcon, LoopColor, isWhile ? "While" : "Repeat", badge);
             DrawChildren(node.Children, node, inner);
             DrawLoopFooter(node, inner);
         });
@@ -289,7 +296,7 @@ public sealed class SequenceEditor
 
             if (def.RequiresPlugin is { } needed && !plugin.Dependencies.IsLoaded(needed))
                 ImGui.TextColored(Theme.Orange, $"Needs {PluginName(needed)} (Plugins tab)");
-        }, accentBar: def?.Color);
+        }, accentBar: def?.Color, highlight: plugin.Runner.CurrentStep == node.Id);
     }
 
     private void GatherListPicker(SequenceNode node, float width)
@@ -432,7 +439,7 @@ public sealed class SequenceEditor
     /// A rounded, bordered block. The background is drawn first using the height measured last frame, so
     /// blocks nest without draw-list channel tricks.
     /// </summary>
-    private void Frame(Guid id, float width, Vector4 border, Action<float> body, Vector4? accentBar = null)
+    private void Frame(Guid id, float width, Vector4 border, Action<float> body, Vector4? accentBar = null, bool highlight = false)
     {
         var scale = ImGuiHelpers.GlobalScale;
         var pad = 7f * scale;
@@ -454,6 +461,13 @@ public sealed class SequenceEditor
 
         var end = ImGui.GetItemRectMax().Y + pad;
         heights[id] = end - start.Y;
+        if (highlight)
+        {
+            // The step running now: a bright outline, not dimmed by the editor being locked.
+            var grow = new Vector2(2f * scale);
+            dl.AddRect(start - grow, new Vector2(start.X + width, end) + grow,
+                ImGui.ColorConvertFloat4ToU32(Theme.Accent), rounding + 2f * scale, ImDrawFlags.None, 2.5f * scale);
+        }
         ImGui.SetCursorScreenPos(new Vector2(start.X, end));
         ImGui.Dummy(new Vector2(width, 0));
     }
