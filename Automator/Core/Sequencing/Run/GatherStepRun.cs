@@ -58,6 +58,12 @@ public sealed class GatherStepRun : IStepRun
 
     /// <summary>Items that have reached their quantity, so each is reported once.</summary>
     private readonly HashSet<uint> reached = new();
+
+    /// <summary>
+    /// Items that reached their quantity but aren't logged yet: the node they came from may give more (a node of
+    /// collectables gives several), so they're logged with the real count once the character has left it.
+    /// </summary>
+    private readonly Dictionary<uint, uint> unreported = new();
     private bool firstCheck = true;
 
     private Dictionary<string, bool> previousLists = new();
@@ -307,8 +313,20 @@ public sealed class GatherStepRun : IStepRun
         return Finish(StepOutcome.Done);
     }
 
+    private bool AtNode() => condition[ConditionFlag.Gathering] || condition[ConditionFlag.ExecutingGatheringAction]
+                             || condition[ConditionFlag.Fishing];
+
+    /// <summary>Logs the items that reached their quantity, with how many there are now ("9/1").</summary>
+    private void ReportGathered()
+    {
+        foreach (var (item, quantity) in unreported)
+            log(LogLevel.Success, $"Gathered {itemName(item)}: {GameState.ItemCount(item):N0}/{quantity:N0}");
+        unreported.Clear();
+    }
+
     private StepOutcome Finish(StepOutcome outcome)
     {
+        ReportGathered();
         gbr.SetAutoGather(false);
         if (listsChanged)
         {
@@ -334,8 +352,9 @@ public sealed class GatherStepRun : IStepRun
             done++;
             if (!reached.Add(t.ItemId)) continue;
             if (firstCheck) already.Add(itemName(t.ItemId));
-            else log(LogLevel.Success, $"Gathered {itemName(t.ItemId)}: {have:N0}/{t.Quantity:N0}");
+            else unreported[t.ItemId] = t.Quantity;
         }
+        if (!AtNode()) ReportGathered();
         if (firstCheck && already.Count > 0)
             log(LogLevel.Info, $"{listName}: already have enough {string.Join(", ", already)}");
         firstCheck = false;
