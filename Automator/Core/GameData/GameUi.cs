@@ -60,7 +60,10 @@ public sealed unsafe class GameUi
         if (node == null) return false;
         var evt = node->AtkResNode.AtkEventManager.Event;
         if (evt == null) return false;
-        addon->ReceiveEvent(evt->State.EventType, (int)evt->Param, evt);
+        // The game reads the event data (mouse button, modifiers) while handling the click: it must be a real,
+        // zeroed block (a plain left click), never null. Passing null crashed the game on RetainerSell's Confirm.
+        var data = new AtkEventData();
+        addon->ReceiveEvent(evt->State.EventType, (int)evt->Param, evt, &data);
         return true;
     }
 
