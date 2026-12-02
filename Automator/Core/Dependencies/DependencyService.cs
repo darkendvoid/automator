@@ -125,6 +125,57 @@ public sealed class DependencyService : ISwitchable, IDisposable
         }
     }
 
+    /// <summary>Is the plugin installed and loaded right now?</summary>
+    public bool IsLoaded(string internalName)
+    {
+        if (dirty || DateTime.UtcNow - refreshedAt > TimeSpan.FromSeconds(2)) Refresh();
+        return current.TryGetValue(internalName, out var info) && info.State == DependencyState.Loaded;
+    }
+
+    public IReadOnlyList<PluginDependency> Missing
+        => All.Where(i => i.State == DependencyState.NotInstalled).Select(i => i.Dependency).ToList();
+
+    public bool AnyInstalling => !installing.IsEmpty;
+
+    /// <summary>
+    /// Install every plugin that isn't installed, one after another (Dalamud installs one at a time
+    /// most reliably). Returns at once; each card shows its own progress.
+    /// </summary>
+    public void InstallAllMissing(bool allowRepoChange)
+    {
+        if (!IsEnabled) return;
+        var missing = Missing.Where(d => !installing.ContainsKey(d.InternalName)).ToList();
+        if (missing.Count == 0) return;
+        if (!installer.IsSupported)
+        {
+            OpenInInstaller(missing[0]);
+            return;
+        }
+
+        foreach (var dep in missing)
+        {
+            installing[dep.InternalName] = "Queued...";
+            lastError.TryRemove(dep.InternalName, out _);
+            // Repository changes happen here, on the calling (UI) thread: Dalamud's settings window
+            // reads the same list while it draws. Each install below reloads the repos if needed.
+            if (allowRepoChange && NeedsRepoChange(dep))
+                installer.AddOrEnableRepo(dep.RepoUrl);
+        }
+        _ = Task.Run(async () =>
+        {
+            foreach (var dep in missing)
+            {
+                if (!IsEnabled)
+                {
+                    installing.TryRemove(dep.InternalName, out _);
+                    continue;
+                }
+                installing[dep.InternalName] = "Installing...";
+                await RunInstall(dep, allowRepoChange: false);
+            }
+        });
+    }
+
     /// <summary>Opens /xlplugins searching for the plugin.</summary>
     public void OpenInInstaller(PluginDependency dep, PluginInstallerOpenKind kind = PluginInstallerOpenKind.AllPlugins)
         => pi.OpenPluginInstallerTo(kind, dep.DisplayName);

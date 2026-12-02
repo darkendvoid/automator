@@ -14,6 +14,7 @@ public sealed class MainWindow : Window
 {
     private readonly Plugin plugin;
     private readonly List<ITab> tabs;
+    private readonly string tabBarId;
     private ITab? requestedTab;
 
     public MainWindow(Plugin plugin) : base("Automator###AutomatorMain")
@@ -32,6 +33,8 @@ public sealed class MainWindow : Window
             new PluginsTab(plugin.Dependencies),
             new AboutTab(plugin),
         };
+
+        tabBarId = "##automatorTabs" + string.Join("|", tabs.ConvertAll(t => t.Title));
 
         TitleBarButtons.Add(new TitleBarButton
         {
@@ -60,7 +63,9 @@ public sealed class MainWindow : Window
     {
         DrawHeader();
 
-        using var bar = ImRaii.TabBar("##automatorTabs", ImGuiTabBarFlags.FittingPolicyScroll);
+        // ImGui remembers a tab bar's order for the whole game session (across plugin reloads), so the
+        // ID includes the order: changing it in code then gives a fresh tab bar instead of the old order.
+        using var bar = ImRaii.TabBar(tabBarId, ImGuiTabBarFlags.FittingPolicyScroll);
         if (!bar) return;
 
         foreach (var tab in tabs)

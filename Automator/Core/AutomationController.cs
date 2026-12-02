@@ -63,10 +63,20 @@ public sealed class AutomationController : ISwitchable, IDisposable
     /// <summary>Raised on the game thread after every state change, with a short reason.</summary>
     public event Action<RunState, string>? StateChanged;
 
+    /// <summary>
+    /// Why another part of Automator (e.g. the AutoRetainer integration) has paused the run, or null.
+    /// While held, Pause / Resume are locked; the holder resumes with <see cref="ReleaseHold"/>.
+    /// Stop still works and clears the hold.
+    /// </summary>
+    public string? HoldReason { get; private set; }
+
+    public bool IsHeld => HoldReason != null;
+
     public string Status => State switch
     {
         RunState.Stopped when !IsEnabled => "Disabled",
         RunState.Stopped => Selected == null ? "Idle: no automation selected" : "Idle",
+        RunState.Paused when HoldReason != null => HoldReason,
         RunState.Paused => "Paused",
         _ => Selected?.Status is { Length: > 0 } s ? s : "Running",
     };
@@ -89,24 +99,18 @@ public sealed class AutomationController : ISwitchable, IDisposable
             StateChanged?.Invoke(State, "Started");
     }
 
+    /// <summary>Pause by the user (button or command). Ignored while held.</summary>
     public void Pause()
     {
-        if (State != RunState.Running) return;
-        State = RunState.Paused;
-        elapsed.Stop();
-        Activity.Add(LogLevel.Warning, "Paused");
-        Safely(() => Selected?.OnPause(this));
-        StateChanged?.Invoke(State, "Paused");
+        if (IsHeld) return;
+        PauseInternal("Paused");
     }
 
+    /// <summary>Resume by the user (button or command). Ignored while held.</summary>
     public void Resume()
     {
-        if (State != RunState.Paused) return;
-        State = RunState.Running;
-        elapsed.Start();
-        Activity.Add(LogLevel.Success, "Resumed");
-        Safely(() => Selected?.OnResume(this));
-        StateChanged?.Invoke(State, "Resumed");
+        if (IsHeld) return;
+        ResumeInternal("Resumed");
     }
 
     public void TogglePause()
@@ -115,9 +119,49 @@ public sealed class AutomationController : ISwitchable, IDisposable
         else Pause();
     }
 
+    /// <summary>
+    /// Pause on behalf of another part of Automator. Only takes a running run; returns false otherwise.
+    /// </summary>
+    public bool Hold(string reason)
+    {
+        if (State != RunState.Running) return false;
+        HoldReason = reason;
+        PauseInternal($"Paused: {reason}");
+        return true;
+    }
+
+    /// <summary>Ends a hold and resumes, unless the run was stopped meanwhile.</summary>
+    public void ReleaseHold(string reason)
+    {
+        if (HoldReason == null) return;
+        HoldReason = null;
+        ResumeInternal(reason);
+    }
+
+    private void PauseInternal(string reason)
+    {
+        if (State != RunState.Running) return;
+        State = RunState.Paused;
+        elapsed.Stop();
+        Activity.Add(LogLevel.Warning, reason);
+        Safely(() => Selected?.OnPause(this));
+        StateChanged?.Invoke(State, reason);
+    }
+
+    private void ResumeInternal(string reason)
+    {
+        if (State != RunState.Paused) return;
+        State = RunState.Running;
+        elapsed.Start();
+        Activity.Add(LogLevel.Success, reason);
+        Safely(() => Selected?.OnResume(this));
+        StateChanged?.Invoke(State, reason);
+    }
+
     public void Stop(string reason = "Stopped")
     {
         if (!IsActive) return;
+        HoldReason = null;
         State = RunState.Stopped;
         elapsed.Stop();
         Activity.Add(LogLevel.Info, reason);
@@ -144,6 +188,7 @@ public sealed class AutomationController : ISwitchable, IDisposable
             Activity.Add(LogLevel.Error, $"Error: {ex.Message}");
             if (IsActive)
             {
+                HoldReason = null;
                 State = RunState.Stopped;
                 elapsed.Stop();
                 StateChanged?.Invoke(State, $"Stopped after an error: {ex.Message}");

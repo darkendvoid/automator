@@ -19,6 +19,7 @@ public sealed class PluginsTab : ITab
 
     private readonly DependencyService deps;
     private PluginDependency? confirming;
+    private bool confirmingAll;
 
     public PluginsTab(DependencyService deps) => this.deps = deps;
 
@@ -48,9 +49,31 @@ public sealed class PluginsTab : ITab
             ImGui.TextDisabled("· Install opens /xlplugins on this Dalamud version");
         }
 
-        var w = 80f * ImGuiHelpers.GlobalScale;
-        ImGui.SameLine(ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X - w);
-        if (Widgets.IconLabelButton(FontAwesomeIcon.SyncAlt, "Refresh##depsRefresh", new Vector2(w, 0)))
+        // Right side: Install All Missing, then Refresh.
+        var scale = ImGuiHelpers.GlobalScale;
+        var refreshW = 80f * scale;
+        var allW = 160f * scale;
+        var spacing = ImGui.GetStyle().ItemSpacing.X;
+        ImGui.SameLine(System.Math.Max(ImGui.GetCursorPosX(),
+            ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X - refreshW - allW - spacing));
+
+        var missing = deps.Missing;
+        using (ImRaii.Disabled(missing.Count == 0 || deps.AnyInstalling))
+        {
+            if (Widgets.IconLabelButton(FontAwesomeIcon.Download, "Install All Missing##depsAll", new Vector2(allW, 0),
+                    missing.Count == 0 ? ButtonKind.Normal : ButtonKind.Accent))
+            {
+                if (missing.Any(deps.NeedsRepoChange)) confirmingAll = true; // DrawConfirmPopup asks first
+                else deps.InstallAllMissing(allowRepoChange: false);
+            }
+        }
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(missing.Count == 0 ? "Everything is installed."
+                : deps.AnyInstalling ? "An install is already running."
+                : "Install, one after another:\n" + string.Join("\n", missing.Select(d => "  " + d.DisplayName)));
+
+        ImGui.SameLine();
+        if (Widgets.IconLabelButton(FontAwesomeIcon.SyncAlt, "Refresh##depsRefresh", new Vector2(refreshW, 0)))
             deps.Refresh();
     }
 
@@ -137,39 +160,50 @@ public sealed class PluginsTab : ITab
     private void DrawConfirmPopup()
     {
         // Opened here rather than in the card, so OpenPopup and BeginPopupModal share an ID scope.
-        if (confirming != null && !ImGui.IsPopupOpen(ConfirmPopup))
+        if ((confirming != null || confirmingAll) && !ImGui.IsPopupOpen(ConfirmPopup))
             ImGui.OpenPopup(ConfirmPopup);
 
-        ImGui.SetNextWindowSize(new Vector2(420 * ImGuiHelpers.GlobalScale, 0));
+        ImGui.SetNextWindowSize(new Vector2(440 * ImGuiHelpers.GlobalScale, 0));
         using var popup = ImRaii.PopupModal(ConfirmPopup, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove);
         if (!popup)
             return;
 
-        var dep = confirming;
-        if (dep == null)
+        // One plugin, or every missing one whose repository needs adding.
+        var plugins = confirmingAll ? deps.Missing.ToList() : confirming != null ? [confirming] : [];
+        var repos = plugins.Where(deps.NeedsRepoChange).Select(d => d.RepoUrl).Distinct().ToList();
+        if (plugins.Count == 0)
         {
-            ImGui.CloseCurrentPopup();
+            Close();
             return;
         }
 
         ImGui.PushTextWrapPos(0);
-        ImGui.TextUnformatted($"{dep.DisplayName} comes from a custom repository that isn't switched on in Dalamud:");
-        ImGui.TextColored(Theme.Accent, dep.RepoUrl);
-        ImGui.TextUnformatted("Add it to Dalamud's custom repositories (/xlsettings → Experimental) and install the plugin?");
+        ImGui.TextUnformatted(plugins.Count == 1
+            ? $"{plugins[0].DisplayName} comes from a custom repository that isn't switched on in Dalamud:"
+            : $"Installing {string.Join(", ", plugins.Select(d => d.DisplayName))} needs these custom repositories, which aren't switched on in Dalamud:");
+        foreach (var url in repos)
+            ImGui.TextColored(Theme.Accent, url);
+        ImGui.TextUnformatted(repos.Count == 1
+            ? "Add it to Dalamud's custom repositories (/xlsettings → Experimental) and install?"
+            : "Add them to Dalamud's custom repositories (/xlsettings → Experimental) and install?");
         ImGui.PopTextWrapPos();
         ImGui.Spacing();
 
         var w = (ImGui.GetContentRegionAvail().X - ImGui.GetStyle().ItemSpacing.X) / 2f;
         if (Widgets.AccentButton("Add and install", new Vector2(w, 0)))
         {
-            deps.Install(dep, allowRepoChange: true);
-            confirming = null;
-            ImGui.CloseCurrentPopup();
+            if (confirmingAll) deps.InstallAllMissing(allowRepoChange: true);
+            else deps.Install(plugins[0], allowRepoChange: true);
+            Close();
         }
         ImGui.SameLine();
         if (ImGui.Button("Cancel", new Vector2(w, 0)))
+            Close();
+
+        void Close()
         {
             confirming = null;
+            confirmingAll = false;
             ImGui.CloseCurrentPopup();
         }
     }

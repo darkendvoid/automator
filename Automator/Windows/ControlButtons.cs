@@ -24,14 +24,16 @@ public static class ControlButtons
         Tooltip(c.IsActive ? "Already running." : "Start the selected automation.");
 
         ImGui.SameLine();
-        using (ImRaii.Disabled(!c.IsActive))
+        using (ImRaii.Disabled(!c.IsActive || c.IsHeld))
         {
             var clicked = c.IsPaused
                 ? Widgets.IconLabelButton(FontAwesomeIcon.Play, "Resume##ctlPause", size, ButtonKind.Accent)
                 : Widgets.IconLabelButton(FontAwesomeIcon.Pause, "Pause##ctlPause", size);
             if (clicked) c.TogglePause();
         }
-        Tooltip(!c.IsActive ? "Only while running." : c.IsPaused ? "Carry on from where it paused." : "Hold where it is; Resume carries on.");
+        Tooltip(!c.IsActive ? "Only while running."
+            : c.IsHeld ? $"{c.HoldReason}.\nIt resumes by itself when that's done; Stop still works."
+            : c.IsPaused ? "Carry on from where it paused." : "Hold where it is; Resume carries on.");
 
         ImGui.SameLine();
         using (ImRaii.Disabled(!c.IsActive))

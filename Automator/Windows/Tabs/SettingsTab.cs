@@ -14,8 +14,35 @@ public sealed class SettingsTab : ITab
     public void Draw()
     {
         Layout.Panes("settings",
-            new Pane("Floating window", DrawFloating, 280f),
-            new Pane("General", DrawGeneral, 280f));
+            new Pane("Floating window", DrawFloating, 260f),
+            new Pane("General", DrawGeneral, 260f),
+            new Pane("AutoRetainer", DrawAutoRetainer, 300f));
+    }
+
+    private void DrawAutoRetainer()
+    {
+        var cfg = plugin.Configuration;
+        var ar = plugin.AutoRetainer;
+
+        var on = cfg.AutoRetainerIntegration;
+        if (ImGui.Checkbox("Enable AutoRetainer integration", ref on))
+        {
+            cfg.AutoRetainerIntegration = on;
+            plugin.SaveConfig();
+            ar.Apply();
+        }
+        Widgets.HelpMarker(
+            "While an automation is running and AutoRetainer reports this character's retainers or deployables " +
+            "(submarines, airships) ready: Automator pauses, waits until the character is free (out of combat, " +
+            "not in a duty or cutscene, standing still), turns on AutoRetainer's single-character multi mode, " +
+            "waits for AutoRetainer to finish everything, then resumes. Multi mode stays on this character: it " +
+            "doesn't log in to other characters.");
+
+        var loaded = ar.AutoRetainerLoaded;
+        ImGui.TextColored(loaded ? Theme.Success : Theme.Orange, loaded ? "AutoRetainer is installed" : "AutoRetainer isn't installed or enabled");
+        ImGui.PushTextWrapPos(0);
+        ImGui.TextDisabled(ar.Status);
+        ImGui.PopTextWrapPos();
     }
 
     private void DrawFloating()

@@ -17,6 +17,12 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Keep the floating window where it is: no dragging or resizing.</summary>
     public bool LockFloatingWindow { get; set; }
 
+    /// <summary>
+    /// While an automation runs, pause it when AutoRetainer reports retainers or deployables ready, let
+    /// AutoRetainer handle them in single-character multi mode, then resume.
+    /// </summary>
+    public bool AutoRetainerIntegration { get; set; }
+
     /// <summary>Print start, pause and stop messages to chat.</summary>
     public bool ChatNotifications { get; set; } = true;
 }

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Automator.Core;
 using Automator.Core.Dependencies;
+using Automator.Integrations.AutoRetainer;
 using Automator.Windows;
 using Dalamud.Game.Command;
 using Dalamud.Interface.Windowing;
@@ -18,11 +19,15 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static ICommandManager CommandManager { get; private set; } = null!;
     [PluginService] internal static IFramework Framework { get; private set; } = null!;
     [PluginService] internal static IChatGui ChatGui { get; private set; } = null!;
+    [PluginService] internal static ICondition Condition { get; private set; } = null!;
+    [PluginService] internal static IObjectTable ObjectTable { get; private set; } = null!;
+    [PluginService] internal static IPlayerState PlayerState { get; private set; } = null!;
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
 
     public Configuration Configuration { get; }
     public AutomationController Controller { get; }
     public DependencyService Dependencies { get; }
+    public AutoRetainerIntegration AutoRetainer { get; }
     public string Version { get; }
 
     private readonly WindowSystem windowSystem = new("Automator");
@@ -40,8 +45,11 @@ public sealed class Plugin : IDalamudPlugin
         Controller = new AutomationController(Framework, Log);
         Controller.StateChanged += OnStateChanged;
         Dependencies = new DependencyService(PluginInterface, Log);
+        AutoRetainer = new AutoRetainerIntegration(PluginInterface, Configuration, Controller, Dependencies,
+            Framework, Condition, ObjectTable, PlayerState, Log);
         switchables.Add(Controller);
         switchables.Add(Dependencies);
+        switchables.Add(AutoRetainer);
         if (Configuration.Enabled)
             switchables.ForEach(s => s.Enable());
 
@@ -154,6 +162,7 @@ public sealed class Plugin : IDalamudPlugin
         CommandManager.RemoveHandler(CommandName);
         Controller.StateChanged -= OnStateChanged;
         windowSystem.RemoveAllWindows();
+        AutoRetainer.Dispose();
         Controller.Dispose();
         Dependencies.Dispose();
         switchables.Clear();

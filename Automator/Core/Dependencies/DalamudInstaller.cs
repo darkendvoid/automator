@@ -139,8 +139,10 @@ public sealed class DalamudInstaller
         return null;
     }
 
-    private void AddOrEnableRepo(string url)
+    /// <summary>Adds the repository to Dalamud's custom repositories, or switches it on. Call on the UI or framework thread.</summary>
+    public void AddOrEnableRepo(string url)
     {
+        if (!IsSupported) return;
         var list = (IList)thirdRepoList!.GetValue(dalamudConfig)!;
         foreach (var repo in list)
         {

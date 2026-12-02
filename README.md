@@ -15,10 +15,12 @@ tab, gets a scroll bar only when its content doesn't fit. The title bar button s
   greys out the tabs. On hooks everything up again. It is remembered between sessions; `/automator on` and
   `/automator off` do the same.
 - **Dashboard**: current state, elapsed time, Start / Pause / Stop, and an activity log.
-- **Settings**: *Show floating window*, *Lock position*, chat messages on start / pause / stop.
+- **Settings**: *Show floating window*, *Lock position*, chat messages on start / pause / stop, and
+  *Enable AutoRetainer integration* (see below) with its live status.
 - **Plugins**: AutoRetainer, GatherBuddy Reborn, Artisan, vnavmesh and Lifestream as cards. The name button is **green** when the
   plugin is installed and loaded (click it to open that plugin's window) and **orange** when it isn't, with a
   separate **Install** button under it (or *Enable in /xlplugins* when it is installed but switched off).
+  **Install All Missing** installs every plugin that isn't installed, one after another.
 - **About**: version and commands.
 
 **Floating window**: state, elapsed time, the current step and Start / Pause (Resume) / Stop. The cog opens the
@@ -47,11 +49,33 @@ main window's title bar button.
 | `Core/Dependencies/PluginDependency.cs` | the plugins on the Plugins tab: internal name, display name, repository URL |
 | `Core/Dependencies/DependencyService.cs` | installed / loaded detection from `IDalamudPluginInterface.InstalledPlugins`, refreshed on `ActivePluginsChanged` |
 | `Core/Dependencies/DalamudInstaller.cs` | installs through Dalamud's own plugin manager (see below) |
+| `Integrations/AutoRetainer/AutoRetainerIpc.cs` | AutoRetainer's IPC calls through Dalamud call gates |
+| `Integrations/AutoRetainer/AutoRetainerIntegration.cs` | the pause, hand over, wait, resume flow |
 | `UI/Theme.cs` | colours and style (dark slate with a teal accent), pushed around Automator's windows only |
 | `UI/Layout.cs` | `Layout.Panes` (responsive panes) and `Layout.ScrollRegion` |
 | `UI/Widgets.cs` | section headers, accent / danger / icon buttons, status dot, key-value rows |
 | `Windows/MainWindow.cs`, `Windows/Tabs/*` | the main window; add a tab by implementing `ITab` and adding it to the list |
 | `Windows/FloatingWindow.cs` | the floating panel |
+
+## AutoRetainer integration
+
+Ticked in Settings, and only while an automation is running (Start pressed):
+
+1. every 3 seconds it asks AutoRetainer whether this character's retainers
+   (`AreAnyRetainersAvailableForCurrentChara`) or submarines / airships (`AreAnyEnabledVesselsReady`) are ready;
+2. if so it pauses the run with a hold ("Waiting for AutoRetainer"). The automation's `OnPause` runs, and
+   Pause / Resume are locked until the hold ends (Stop still works);
+3. it waits until the character is free: out of combat, not in a duty, cutscene, event or menu, not crafting,
+   gathering, casting, jumping or flying, and standing still for a second;
+4. it turns on AutoRetainer's single-character multi mode (`EnableSingleMultiMode`), which handles this
+   character only and never logs in to others;
+5. it waits for AutoRetainer's `OnSingleMultiModeFinished`. Fallbacks: AutoRetainer idle with multi mode off
+   for 8 s, or idle with nothing left ready for 15 s. More than 30 minutes stops the run;
+6. it resumes the run.
+
+If the character never becomes free within 2 minutes, or AutoRetainer leaves things ready that it won't act on,
+the run resumes and it waits 10 minutes before trying again, so it can't loop. Everything goes to the Dashboard's
+activity log.
 
 ## Installing plugins from the Plugins tab
 
