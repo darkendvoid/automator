@@ -20,9 +20,8 @@ public sealed class SettingsTab : ITab
     public void Draw()
     {
         Layout.Panes("settings",
-            new Pane("Floating window", DrawFloating, 260f),
             new Pane("General", DrawGeneral, 260f),
-            new Pane("AutoRetainer", DrawAutoRetainer, 300f),
+            new Pane("Retainers", DrawRetainers, 300f),
             new Pane("Market board", DrawMarket, 300f));
     }
 
@@ -97,7 +96,7 @@ public sealed class SettingsTab : ITab
             "Universalis. With no average there (rarely sold items), the row isn't bought: give it a max price.");
     }
 
-    private void DrawAutoRetainer()
+    private void DrawRetainers()
     {
         var cfg = plugin.Configuration;
         var ar = plugin.AutoRetainer;
@@ -121,6 +120,49 @@ public sealed class SettingsTab : ITab
         ImGui.PushTextWrapPos(0);
         ImGui.TextDisabled(ar.Status);
         ImGui.PopTextWrapPos();
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Spacing();
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted("Retainer Location For Buy/Sell");
+        Widgets.HelpMarker(
+            "Where the Sell and Withdraw Gil steps go: they travel there with Lifestream, walk to the nearest " +
+            "summoning bell with vnavmesh and work through your retainers.\n" +
+            "FC Workshop: Lifestream's \"/li ws\" (the Free Company house, then into the workshop).\n" +
+            "FC House: the house itself, not its workshop: \"/li ws\" to the workshop, then out through the " +
+            "workshop exit into the house.\n" +
+            "Limsa Lominsa: the summoning bells by the market boards in Limsa Lominsa Lower Decks, through the " +
+            "attuned aetheryte or aethernet shard nearest them.");
+        ImGui.SetNextItemWidth(Math.Min(220f * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X));
+        using (var combo = ImRaii.Combo("##retainerLocation", DestinationText.Name(cfg.RetainerLocation)))
+        {
+            if (combo)
+            {
+                foreach (var d in Enum.GetValues<Destination>())
+                {
+                    if (!ImGui.Selectable(DestinationText.Name(d), cfg.RetainerLocation == d)) continue;
+                    cfg.RetainerLocation = d;
+                    plugin.SaveConfig();
+                }
+            }
+        }
+
+        ImGui.Spacing();
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted("Gil to leave on each retainer");
+        Widgets.HelpMarker(
+            "The Withdraw Gil step goes to a summoning bell at the Retainer Location For Buy/Sell and takes each retainer's gil " +
+            "above this amount, so a long-running sequence has gil for Buy and the market board. Retainers with this " +
+            "much or less aren't touched. 0 takes all of it. It never takes you past the 999,999,999 gil cap.");
+        ImGui.SetNextItemWidth(Math.Min(160f * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X));
+        var leave = cfg.RetainerGilToLeave;
+        if (ImGui.InputInt("##retainerGilToLeave", ref leave, 0, 0))
+        {
+            cfg.RetainerGilToLeave = Math.Clamp(leave, 0, 999_999_999);
+            plugin.SaveConfig();
+        }
+        ImGui.SameLine();
+        ImGui.TextDisabled("gil");
     }
 
     private void DrawFloating()
@@ -228,7 +270,7 @@ public sealed class SettingsTab : ITab
             using var combo = ImRaii.Combo("##teleportTo", DestinationText.Name(cfg.TeleportBeforeCraftingTo));
             if (combo)
             {
-                foreach (var t in Enum.GetValues<Destination>())
+                foreach (var t in DestinationText.ForCrafting)
                 {
                     if (!ImGui.Selectable(DestinationText.Name(t), cfg.TeleportBeforeCraftingTo == t)) continue;
                     cfg.TeleportBeforeCraftingTo = t;
@@ -239,44 +281,10 @@ public sealed class SettingsTab : ITab
         if (cfg.TeleportBeforeCrafting && !plugin.Dependencies.IsLoaded(LifestreamIpc.InternalName))
             ImGui.TextColored(Theme.Orange, "Needs Lifestream (Plugins tab)");
 
-        ImGui.Spacing();
-        ImGui.AlignTextToFramePadding();
-        ImGui.TextUnformatted("Retainer Location");
-        Widgets.HelpMarker(
-            "Where the Sell and Withdraw Gil steps go: they travel there with Lifestream, walk to the nearest " +
-            "summoning bell with vnavmesh and work through your retainers.\n" +
-            "FC Workshop: Lifestream's \"/li ws\" (the Free Company house, then into the workshop).\n" +
-            "FC House: the house itself, not its workshop: \"/li ws\" to the workshop, then out through the " +
-            "workshop exit into the house.");
-        ImGui.SetNextItemWidth(Math.Min(220f * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X));
-        using (var combo = ImRaii.Combo("##retainerLocation", DestinationText.Name(cfg.RetainerLocation)))
-        {
-            if (combo)
-            {
-                foreach (var d in Enum.GetValues<Destination>())
-                {
-                    if (!ImGui.Selectable(DestinationText.Name(d), cfg.RetainerLocation == d)) continue;
-                    cfg.RetainerLocation = d;
-                    plugin.SaveConfig();
-                }
-            }
-        }
 
         ImGui.Spacing();
-        ImGui.AlignTextToFramePadding();
-        ImGui.TextUnformatted("Gil to leave on each retainer");
-        Widgets.HelpMarker(
-            "The Withdraw Gil step goes to a summoning bell at the Retainer Location and takes each retainer's gil " +
-            "above this amount, so a long-running sequence has gil for Buy and the market board. Retainers with this " +
-            "much or less aren't touched. 0 takes all of it. It never takes you past the 999,999,999 gil cap.");
-        ImGui.SetNextItemWidth(Math.Min(160f * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X));
-        var leave = cfg.RetainerGilToLeave;
-        if (ImGui.InputInt("##retainerGilToLeave", ref leave, 0, 0))
-        {
-            cfg.RetainerGilToLeave = Math.Clamp(leave, 0, 999_999_999);
-            plugin.SaveConfig();
-        }
-        ImGui.SameLine();
-        ImGui.TextDisabled("gil");
+        ImGui.Spacing();
+        Widgets.SectionHeader("Floating window");
+        DrawFloating();
     }
 }

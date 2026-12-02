@@ -16,7 +16,7 @@ using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 namespace Automator.Core.Sequencing.Run;
 
 /// <summary>
-/// Sell: the Sell tab's list, through retainers at a summoning bell. Travels to the Retainer Location,
+/// Sell: the Sell tab's list, through retainers at a summoning bell. Travels to the Retainer Location For Buy/Sell,
 /// walks to the nearest bell, then sells every NPC item to a vendor through the first retainer ("Have
 /// Retainer Sell Items", every stack), then puts each Market item up for sale once (Amount at Price each)
 /// on the first retainer with a free market slot, moving on to the next retainer when one is full. A
@@ -201,6 +201,12 @@ public sealed unsafe class SellStepRun : IStepRun
     private StepOutcome TickFindBell(DateTime now)
     {
         Status = "Looking for a summoning bell";
+        if (ui.Ready("RetainerList") != null)
+        {
+            // Already at a bell with the retainer list open (the trip to a city bell opens it).
+            Enter(Phase.AtList, now);
+            return StepOutcome.Running;
+        }
         var me = objects.LocalPlayer;
         if (me == null) return StepOutcome.Running;
         bell = objects
@@ -215,7 +221,7 @@ public sealed unsafe class SellStepRun : IStepRun
         }
         // Objects load a moment after arriving.
         return now - phaseSince > TimeSpan.FromSeconds(10)
-            ? Fail("No summoning bell near the character. Is there one at the Retainer Location?")
+            ? Fail("No summoning bell near the character. Is there one at the Retainer Location For Buy/Sell?")
             : StepOutcome.Running;
     }
 

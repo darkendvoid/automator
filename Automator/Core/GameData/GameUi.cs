@@ -35,6 +35,9 @@ public sealed unsafe class GameUi
 
     public bool IsVisible(string name) => Visible(name) != null;
 
+    /// <summary>Whether the window is up and ready to be used.</summary>
+    public bool IsReady(string name) => Ready(name) != null;
+
     /// <summary>Fires the addon's callback with integer values, like clicking one of its options.</summary>
     public static void Fire(AtkUnitBase* addon, params int[] values)
     {

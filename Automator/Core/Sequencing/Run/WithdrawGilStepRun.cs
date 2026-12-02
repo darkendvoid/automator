@@ -16,7 +16,7 @@ using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 namespace Automator.Core.Sequencing.Run;
 
 /// <summary>
-/// Withdraw Gil: at a summoning bell of the Retainer Location, takes each retainer's gil above the amount the
+/// Withdraw Gil: at a summoning bell of the Retainer Location For Buy/Sell, takes each retainer's gil above the amount the
 /// Settings say to leave on it ("Entrust or withdraw gil."), so the character has gil for Buy and the market board.
 /// Retainers at or under that amount aren't called. The gil window is checked to be in withdraw mode before
 /// anything is moved: a deposit is never made.
@@ -191,7 +191,7 @@ public sealed unsafe class WithdrawGilStepRun : IStepRun
             return StepOutcome.Running;
         }
         return now - phaseSince > TimeSpan.FromSeconds(10)
-            ? Fail("No summoning bell near the character. Is there one at the Retainer Location?")
+            ? Fail("No summoning bell near the character. Is there one at the Retainer Location For Buy/Sell?")
             : StepOutcome.Running;
     }
 

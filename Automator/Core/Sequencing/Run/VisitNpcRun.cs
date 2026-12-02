@@ -195,7 +195,7 @@ public sealed unsafe class VisitNpcRun : IStepRun
     }
 
     private IGameObject? FindNpc(Vector3 from)
-        => objects.Where(o => o.ObjectKind == (spot.Kind == VendorKind.Market ? ObjectKind.EventObj : ObjectKind.EventNpc)
+        => objects.Where(o => o.ObjectKind == (spot.Kind is VendorKind.Market or VendorKind.Bell ? ObjectKind.EventObj : ObjectKind.EventNpc)
                               && o.IsTargetable && o.BaseId == spot.NpcId)
             .OrderBy(o => Vector3.DistanceSquared(o.Position, from))
             .FirstOrDefault();

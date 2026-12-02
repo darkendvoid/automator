@@ -14,6 +14,9 @@ public enum Destination
 {
     FcWorkshop,
     FcHouse,
+
+    /// <summary>A summoning bell in Limsa Lominsa Lower Decks (a Retainer Location only, not for crafting).</summary>
+    Limsa,
 }
 
 public static class DestinationText
@@ -22,8 +25,15 @@ public static class DestinationText
     {
         Destination.FcWorkshop => "FC Workshop",
         Destination.FcHouse => "FC House",
+        Destination.Limsa => "Limsa Lominsa",
         _ => t.ToString(),
     };
+
+    /// <summary>Limsa Lominsa Lower Decks, where its summoning bells are (by the market boards in Hawkers' Alley).</summary>
+    public const uint LimsaBellZone = 129;
+
+    /// <summary>The destinations Teleport Prior To Crafting offers: the Free Company's.</summary>
+    public static readonly Destination[] ForCrafting = [Destination.FcWorkshop, Destination.FcHouse];
 
 }
 

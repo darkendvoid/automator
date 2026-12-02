@@ -22,15 +22,16 @@ tab, gets a scroll bar only when its content doesn't fit. The title bar button s
 - **Automate**: build a sequence of loops and automations by drag and drop (see below). **Start** runs it.
 - **Sell**: the Sell lists (see below), and **Sell now** to run the one in use once.
 - **Buy**: the Buy lists, items kept topped up from NPC vendors and the market board (see below), and **Buy now**.
-- **Settings**, in four panes:
-  - *Floating window*: *Show floating window*, *Lock position*.
+- **Settings**, in three panes:
   - *General*: *Chat messages on start, pause and stop*, *Log out on error*, *At the scrip cap, keep collectables
     and carry on*, *Debug Logging* (also write the Activity stream to the Dalamud log, marked `[Activity]`),
     *Wait for timed nodes up to* (minutes, for Gather), *Teleport Prior To Crafting* (a checkbox and where to: FC
-    Workshop or FC House), *Retainer Location* (where Sell and Withdraw Gil find a summoning bell: FC Workshop or
-    FC House; FC House is `/li ws`, then out through the workshop exit into the house) and *Gil to leave on each
-    retainer* (for Withdraw Gil).
-  - *AutoRetainer*: *Enable AutoRetainer integration* (see below) with its live status.
+    Workshop or FC House), and under a *Floating window* heading, *Show floating window* and *Lock position*.
+  - *Retainers*: *Enable AutoRetainer integration* (see below) with its live status; *Retainer Location For
+    Buy/Sell* (where Sell and Withdraw Gil find a summoning bell: FC Workshop, FC House or Limsa Lominsa; FC House
+    is `/li ws`, then out through the workshop exit into the house; Limsa Lominsa is the bells by the market
+    boards in Lower Decks, reached through the nearest attuned aetheryte or aethernet shard, and the trip ends
+    with the retainer list open) and *Gil to leave on each retainer* (for Withdraw Gil).
   - *Market board*: the city (Limsa Lominsa, Gridania or Ul'dah), *Home world only* or *Cheapest world in my data
     center*, *Only travel to save at least* (gil) and, for rows with no max price, the multiple of the Universalis
     average to pay up to.
@@ -106,7 +107,7 @@ main window's title bar button.
 | `Core/Market/MarketMath.cs` | which listings to buy: the least gil in total for the amount, or bulk up to Max stack |
 | `Core/Sequencing/Run/LeaveWorkshopRun.cs` | from the FC workshop into the house, through the workshop exit |
 | `Integrations/Lifestream/LifestreamIpc.cs` | Lifestream's travel commands, busy state and abort |
-| `Core/Sequencing/Run/TravelStepRun.cs`, `ChainRun.cs` | travel before crafting; running parts of a step one after another |
+| `Core/Sequencing/Run/TravelStepRun.cs`, `ChainRun.cs`, `LazyRun.cs` | travel before crafting and to a retainer bell; running parts of a step one after another; a part made only when it starts |
 | `Integrations/Artisan/ArtisanIpc.cs` | Artisan's crafting lists over IPC: list them, start, pause, watch, cancel |
 | `UI/Theme.cs` | colours and style (dark slate with a teal accent), pushed around Automator's windows only |
 | `UI/Layout.cs` | `Layout.Panes` (responsive panes) and `Layout.ScrollRegion` |
@@ -209,8 +210,8 @@ many you have. **Sell now** runs the Sell automation once; the **Sell** step in 
 
 What Sell does:
 
-1. Travels to the *Retainer Location* (Settings: FC Workshop or FC House, through Lifestream, with the same
-   retries as Teleport Prior To Crafting), finds the nearest summoning bell and walks to it with vnavmesh.
+1. Travels to the *Retainer Location For Buy/Sell* (Settings → Retainers: FC Workshop or FC House through
+   Lifestream, with the same retries as Teleport Prior To Crafting; or a Limsa Lominsa bell), finds the nearest summoning bell and walks to it with vnavmesh.
 2. **NPC items first**: opens the first retainer's "Sell items in your inventory on the market." and, for every
    stack of each NPC item in the bags, picks *Have Retainer Sell Items* from the item's menu (answering a
    confirmation if one comes up).
@@ -229,8 +230,8 @@ Old sequences with *Sell on Market* or *Sell to NPC* steps load with the single 
 ### Withdraw Gil
 
 The **Withdraw Gil** step keeps a long-running loop in gil: put it before Buy so what your retainers made selling
-comes back to the character. It travels to the *Retainer Location*, opens the nearest summoning bell, and for each
-retainer holding more than *Gil to leave on each retainer* (Settings; 0 takes it all) opens "Entrust or withdraw
+comes back to the character. It travels to the *Retainer Location For Buy/Sell*, opens the nearest summoning bell, and
+for each retainer holding more than *Gil to leave on each retainer* (Settings → Retainers; 0 takes it all) opens "Entrust or withdraw
 gil." and withdraws the difference. Retainers at or under that amount aren't called. It never takes the character
 past the 999,999,999 gil cap. The gil window is checked to be in withdraw mode, and that its limit matches the
 retainer's gil, before the amount is set; anything unexpected cancels the window without moving gil.
@@ -281,7 +282,8 @@ spent in each currency.
 
 Where vendors are comes from the game data: the gil shops and who opens them, the quartermasters' seal
 exchanges (GCScripShopItem), the scrip exchanges (InclusionShop and the shops under it), each NPC's position (the Level
-sheet and every zone's event layout) and every zone's aetherytes and shards (map markers). Pause or Stop leaves
+sheet and every zone's event layout), the market boards and city summoning bells (zone layouts; all of these
+layout scans are cached in `layout-cache.json` until the next game patch) and every zone's aetherytes and shards (map markers). Pause or Stop leaves
 the vendor's windows; Resume plans again from the bags. Old sequences with *Buy from NPC* load with **Buy**.
 
 ### Market board

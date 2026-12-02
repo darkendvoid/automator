@@ -25,13 +25,13 @@ public sealed record AetherPoint(uint AetheryteId, uint MainId, uint PlaceNameId
 /// What a vendor takes: gil (a Shop), Grand Company seals (a quartermaster) or scrips (a scrip exchange); or a
 /// collectable appraiser, who takes collectables for scrips.
 /// </summary>
-public enum VendorKind { Gil, Seals, Scrip, Appraiser, Market }
+public enum VendorKind { Gil, Seals, Scrip, Appraiser, Market, Bell }
 
 /// <summary>A vendor NPC standing at a fixed spot in a zone, with the aetherytes and shards of that zone.</summary>
 public sealed record VendorSpot(VendorKind Kind, uint NpcId, string NpcName, uint Territory, string Zone, Vector3 Position, IReadOnlyList<AetherPoint> Points)
 {
     /// <summary>How a Buy row names this vendor (see <see cref="BuyEntry.Vendor"/>).</summary>
-    public string Key => $"{Kind switch { VendorKind.Scrip => "scrip", VendorKind.Seals => "gc", VendorKind.Appraiser => "appraiser", VendorKind.Market => "board", _ => "npc" }}:{NpcId}:{Territory}";
+    public string Key => $"{Kind switch { VendorKind.Scrip => "scrip", VendorKind.Seals => "gc", VendorKind.Appraiser => "appraiser", VendorKind.Market => "board", VendorKind.Bell => "bell", _ => "npc" }}:{NpcId}:{Territory}";
 
     public string Label => $"{NpcName} ({Zone})";
 }
@@ -149,7 +149,7 @@ public sealed class VendorCatalog
     // so it's kept in a file keyed by the game data's version and read back on later loads.
 
     /// <summary>Bump when what the layout scans find changes, so old caches are thrown away.</summary>
-    private const int LayoutCacheFormat = 1;
+    private const int LayoutCacheFormat = 2;
 
     private readonly FileInfo? cacheFile;
     private LayoutCache? layoutCache;
@@ -163,6 +163,8 @@ public sealed class VendorCatalog
         public List<double[]> Npcs { get; set; } = new();
         /// <summary>Market boards: [eobj, territory, x, y, z].</summary>
         public List<double[]> Boards { get; set; } = new();
+        /// <summary>Summoning bells in the cities: [eobj, territory, x, y, z].</summary>
+        public List<double[]> Bells { get; set; } = new();
     }
 
     /// <summary>The game data's version (the base game's and each expansion's).</summary>
@@ -240,6 +242,7 @@ public sealed class VendorCatalog
 
         /// <summary>Market boards in the cities (not the housing districts').</summary>
         public List<VendorSpot> MarketBoards { get; } = new();
+        public List<VendorSpot> Bells { get; } = new();
     }
 
     /// <summary>False until built; the first call starts building.</summary>
@@ -289,6 +292,10 @@ public sealed class VendorCatalog
     /// <summary>The market boards in a zone.</summary>
     public IReadOnlyList<VendorSpot> MarketBoardsIn(uint territory)
         => IsReady ? loading!.Result.MarketBoards.Where(b => b.Territory == territory).ToList() : [];
+
+    /// <summary>The summoning bells in a zone's layout (the cities', not the housing districts').</summary>
+    public IReadOnlyList<VendorSpot> SummoningBellsIn(uint territory)
+        => IsReady ? loading!.Result.Bells.Where(b => b.Territory == territory).ToList() : [];
 
     /// <summary>The collectable appraisers Buy's travel can reach (their zone has an aetheryte).</summary>
     public IReadOnlyList<Appraiser> Appraisers => IsReady ? loading!.Result.Appraisers : [];
@@ -709,15 +716,26 @@ public sealed class VendorCatalog
         var boardIds = data.GetExcelSheet<EObjName>()
             .Where(n => n.Singular.ExtractText().Equals("market board", StringComparison.OrdinalIgnoreCase))
             .Select(n => n.RowId).ToHashSet();
+        // Summoning bells, matched by the bell's own name (EObjName 2000401) so any client language works.
+        var eobjNames = data.GetExcelSheet<EObjName>();
+        var bellName = eobjNames.GetRowOrDefault(2000401)?.Singular.ExtractText() ?? "summoning bell";
+        var bellIds = eobjNames.Where(n => n.Singular.ExtractText().Equals(bellName, StringComparison.OrdinalIgnoreCase))
+            .Select(n => n.RowId).ToHashSet();
+        bellIds.Add(2000401);
         if (!layoutCacheDirty)
         {
             var byId = territories.ToDictionary(t => t.RowId);
-            foreach (var b in layoutCache!.Boards)
+            void FromCache(List<double[]> rows, List<VendorSpot> into, VendorKind kind, string name)
             {
-                if (b.Length != 5 || !byId.TryGetValue((uint)b[1], out var tt) || !pointsByTerritory.TryGetValue(tt.RowId, out var points)) continue;
-                built.MarketBoards.Add(new VendorSpot(VendorKind.Market, (uint)b[0], "Market board", tt.RowId,
-                    Clean(tt.PlaceName.ValueNullable?.Name.ExtractText()), new Vector3((float)b[2], (float)b[3], (float)b[4]), points));
+                foreach (var b in rows)
+                {
+                    if (b.Length != 5 || !byId.TryGetValue((uint)b[1], out var tt) || !pointsByTerritory.TryGetValue(tt.RowId, out var points)) continue;
+                    into.Add(new VendorSpot(kind, (uint)b[0], name, tt.RowId,
+                        Clean(tt.PlaceName.ValueNullable?.Name.ExtractText()), new Vector3((float)b[2], (float)b[3], (float)b[4]), points));
+                }
             }
+            FromCache(layoutCache!.Boards, built.MarketBoards, VendorKind.Market, "Market board");
+            FromCache(layoutCache.Bells, built.Bells, VendorKind.Bell, "Summoning bell");
             return;
         }
 
@@ -745,8 +763,16 @@ public sealed class VendorCatalog
                     if (layer.FestivalID != 0) continue;
                     foreach (var obj in layer.InstanceObjects)
                     {
-                        if (obj.Object is not LayerCommon.EventInstanceObject ev || !boardIds.Contains(ev.ParentData.BaseId)) continue;
+                        if (obj.Object is not LayerCommon.EventInstanceObject ev) continue;
                         var t = obj.Transform.Translation;
+                        if (bellIds.Contains(ev.ParentData.BaseId))
+                        {
+                            built.Bells.Add(new VendorSpot(VendorKind.Bell, ev.ParentData.BaseId, "Summoning bell", tt.RowId, zone,
+                                new Vector3(t.X, t.Y, t.Z), points));
+                            layoutCache!.Bells.Add([ev.ParentData.BaseId, tt.RowId, t.X, t.Y, t.Z]);
+                            continue;
+                        }
+                        if (!boardIds.Contains(ev.ParentData.BaseId)) continue;
                         built.MarketBoards.Add(new VendorSpot(VendorKind.Market, ev.ParentData.BaseId, "Market board", tt.RowId, zone,
                             new Vector3(t.X, t.Y, t.Z), points));
                         layoutCache!.Boards.Add([ev.ParentData.BaseId, tt.RowId, t.X, t.Y, t.Z]);
