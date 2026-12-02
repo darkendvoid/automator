@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Numerics;
 using Automator.Core.Buying;
+using Automator.Core.Market;
 using Automator.Core.Lists;
 using Automator.Core.Sequencing;
 using Automator.UI;
@@ -70,7 +71,7 @@ public sealed class BuyTab : ITab
 
         ImGui.SameLine();
         ImGui.AlignTextToFramePadding();
-        ImGui.TextDisabled("Tops each item up to its amount from an NPC vendor, for gil, seals or scrips");
+        ImGui.TextDisabled("Tops each item up to its amount from an NPC vendor (gil, seals or scrips) or the market board");
         Widgets.HelpMarker(
             "Items an NPC sells for gil, your Grand Company's quartermaster trades for seals, or a scrip " +
             "exchange trades for crafters' or gatherers' scrips can be picked. For each one, Buy buys only what's " +
@@ -85,7 +86,11 @@ public sealed class BuyTab : ITab
             "  Scrip exchange: the nearest one, or the one picked.\n" +
             "  A named vendor: teleports to the attuned aetheryte nearest them, takes the aethernet to the " +
             "nearest shard if that's closer, then walks there with vnavmesh.\n\n" +
-            "Each vendor is visited once, buying everything on the list that's going to them, 99 at a time.");
+            "  Market board: the market board of the city chosen in Settings, on the home world or the cheapest world of " +
+            "your data center. Items no NPC sells start on it. Each market row has a max price (gil each, tax included); 0 " +
+            "means the Settings multiple of the recent average.\n\n" +
+            "Each vendor is visited once, buying everything on the list that's going to them, 99 at a time. Market board " +
+            "rows are bought after the NPC vendors.");
     }
 
     private void DrawTable()
@@ -131,11 +136,12 @@ public sealed class BuyTab : ITab
 
             ImGui.TableNextColumn();
             if (ItemPicker.Draw("##item", plugin.Items, e.ItemId, e.ItemName, ImGui.GetContentRegionAvail().X, out var picked,
-                    buyable, plugin.Vendors.IsReady ? "No item an NPC sells (for gil, seals or scrips) matches." : "Still reading the vendor list..."))
+                    buyable, plugin.Vendors.IsReady ? "No item an NPC sells or the market board has matches." : "Still reading the vendor list..."))
             {
                 e.ItemId = picked.Id;
                 e.ItemName = picked.Name;
-                e.Vendor = BuyEntry.AutoVendor;
+                // NPCs first when any sells it; otherwise straight to the market board.
+                e.Vendor = plugin.Vendors.Get(picked.Id) is { FromNpc: false, Marketable: true } ? BuyEntry.MarketVendor : BuyEntry.AutoVendor;
                 plugin.SaveConfig();
             }
 
@@ -168,6 +174,26 @@ public sealed class BuyTab : ITab
                 ImGui.TextColored(Theme.Danger, "can't buy");
                 if (ImGui.IsItemHovered() && whyNot != null) ImGui.SetTooltip(Capitalise(whyNot) + ".");
             }
+            else if (deal.Kind == VendorKind.Market)
+            {
+                ImGui.SetNextItemWidth(-1);
+                var max = e.MaxPrice;
+                if (ImGui.InputInt("##maxPrice", ref max, 100, 1000))
+                {
+                    e.MaxPrice = Math.Clamp(max, 0, 999_999_999);
+                    plugin.SaveConfig();
+                }
+                if (e.MaxPrice == 0)
+                {
+                    var min = ImGui.GetItemRectMin();
+                    ImGui.GetWindowDrawList().AddText(min + ImGui.GetStyle().FramePadding + new Vector2(ImGui.CalcTextSize("0").X + 6f * ImGuiHelpers.GlobalScale, 0),
+                        ImGui.GetColorU32(Theme.TextDim), $"avg × {Config.MarketAverageMultiple:0.##}");
+                }
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip("Market board: the most to pay for one, tax included. Listings above it are skipped.\n" +
+                                     $"0: {Config.MarketAverageMultiple:0.##}× the item's recent average sale price on Universalis (Settings).\n" +
+                                     $"You have {ShopScreens.Gil():N0} gil.");
+            }
             else
             {
                 ImGui.TextUnformatted(deal.Format(deal.Each));
@@ -192,7 +218,9 @@ public sealed class BuyTab : ITab
                     var purchases = deal == null ? 0 : (missing + deal.PerPurchase - 1) / deal.PerPurchase;
                     ImGui.SetTooltip(enough
                         ? "Already enough: nothing to buy."
-                        : deal == null ? $"{missing:N0} to buy." : $"{missing:N0} to buy ({deal.Format(purchases * deal.Each)}).");
+                        : deal == null ? $"{missing:N0} to buy."
+                        : deal.Kind == VendorKind.Market ? $"{missing:N0} to buy on the market board (whole listings, so it may end up with a few more)."
+                        : $"{missing:N0} to buy ({deal.Format(purchases * deal.Each)}).");
                 }
             }
 
@@ -236,6 +264,7 @@ public sealed class BuyTab : ITab
             BuyEntry.HouseVendor => "FC House",
             BuyEntry.GcVendor => "Grand Company (seals)",
             BuyEntry.ScripVendor => "Scrip exchange (nearest)",
+            BuyEntry.MarketVendor => "Market board",
             _ => spot == null ? "(vendor gone: pick again)" : spot.Kind == VendorKind.Scrip ? $"Scrip exchange: {spot.Label}" : spot.Label,
         };
         using var combo = ImRaii.Combo("##vendor", preview, ImGuiComboFlags.HeightLarge);
@@ -253,7 +282,11 @@ public sealed class BuyTab : ITab
 
         Option(BuyEntry.AutoVendor, "Auto",
             "For gil if an NPC sells it so (the FC house's staff, else a vendor in this zone, else the one nearest an attuned aetheryte); " +
-            "else for seals at your Grand Company; else for scrips at the nearest scrip exchange.");
+            "else for seals at your Grand Company; else for scrips at the nearest scrip exchange; else on the market board.");
+        if (item.Marketable)
+            Option(BuyEntry.MarketVendor, "Market board",
+                $"The market board in {MarketCities.Name(Config.MarketCity)}, " +
+                (Config.MarketCrossWorld ? "on whichever world of your data center is cheapest (Settings)." : "on your home world (Settings)."));
         if (item.AtHouse)
             Option(BuyEntry.HouseVendor, "FC House", "House staff (a junkmonger, say) sell it: Buy goes into the FC house.");
         if (item.Seals.Count > 0)
@@ -296,6 +329,7 @@ public sealed class BuyTab : ITab
         {
             VendorKind.Seals => $"{Currencies.GrandCompanyName(Currencies.GrandCompany())} seals. You have {have:N0}.",
             VendorKind.Scrip => $"{deal.Currency}. You have {have:N0}" + (Currencies.Max(deal.CurrencyItem) is > 0 and var max ? $" of {max:N0}." : "."),
+            VendorKind.Market => $"Gil. You have {have:N0}.",
             _ => $"Gil. You have {have:N0}.",
         };
         if (deal.PerPurchase > 1) tip += $"\nEach purchase gives {deal.PerPurchase}.";

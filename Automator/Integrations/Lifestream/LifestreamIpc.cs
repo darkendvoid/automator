@@ -19,6 +19,8 @@ public sealed class LifestreamIpc
     private readonly ICallGateSubscriber<bool?> hasFcHouse;
     private readonly ICallGateSubscriber<uint, byte, bool> teleport;
     private readonly ICallGateSubscriber<uint, bool> aethernetByPlaceName;
+    private readonly ICallGateSubscriber<string, bool, string?, bool, int?, bool?, bool?, object> tpAndChangeWorld;
+    private readonly ICallGateSubscriber<string, bool> canVisitSameDc;
     private readonly IPluginLog log;
 
     public LifestreamIpc(IDalamudPluginInterface pi, IPluginLog log)
@@ -30,6 +32,8 @@ public sealed class LifestreamIpc
         hasFcHouse = pi.GetIpcSubscriber<bool?>("Lifestream.HasFreeCompanyHouse");
         teleport = pi.GetIpcSubscriber<uint, byte, bool>("Lifestream.Teleport");
         aethernetByPlaceName = pi.GetIpcSubscriber<uint, bool>("Lifestream.AethernetTeleportByPlaceNameId");
+        tpAndChangeWorld = pi.GetIpcSubscriber<string, bool, string?, bool, int?, bool?, bool?, object>("Lifestream.TPAndChangeWorld");
+        canVisitSameDc = pi.GetIpcSubscriber<string, bool>("Lifestream.CanVisitSameDC");
     }
 
     /// <summary>Runs a <c>/li</c> command, e.g. "ws" for the FC workshop. Returns false when Lifestream didn't take it.</summary>
@@ -75,6 +79,38 @@ public sealed class LifestreamIpc
         {
             log.Warning("Lifestream.AethernetTeleportByPlaceNameId failed: {Message}", ex.Message);
             return false;
+        }
+    }
+
+    /// <summary>
+    /// Changes to another world of the same data center, at the given city's main aetheryte (Lifestream's gateway:
+    /// 8 Limsa, 2 Gridania, 9 Ul'dah), teleporting there first. The character ends at that aetheryte.
+    /// </summary>
+    public bool ChangeWorld(string world, uint gateway)
+    {
+        try
+        {
+            tpAndChangeWorld.InvokeAction(world, false, null, true, (int)gateway, false, false);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            log.Warning("Lifestream.TPAndChangeWorld failed: {Message}", ex.Message);
+            return false;
+        }
+    }
+
+    /// <summary>Whether Lifestream can visit this world from here (same data center); null when it doesn't answer.</summary>
+    public bool? CanVisit(string world)
+    {
+        try
+        {
+            return canVisitSameDc.InvokeFunc(world);
+        }
+        catch (Exception ex)
+        {
+            log.Verbose("Lifestream.CanVisitSameDC failed: {Message}", ex.Message);
+            return null;
         }
     }
 

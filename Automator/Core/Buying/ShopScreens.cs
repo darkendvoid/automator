@@ -25,6 +25,9 @@ public sealed class BuyEntry
     /// <summary>The nearest scrip exchange, for scrips.</summary>
     public const string ScripVendor = "scrip";
 
+    /// <summary>The market board (Settings: which city, home world or the cheapest world of the data center).</summary>
+    public const string MarketVendor = "market";
+
     public Guid Id { get; set; } = Guid.NewGuid();
     public uint ItemId { get; set; }
     public string? ItemName { get; set; }
@@ -38,6 +41,12 @@ public sealed class BuyEntry
 
     /// <summary>Top up to this many in the bags: Buy only buys what's missing.</summary>
     public int Amount { get; set; } = 99;
+
+    /// <summary>
+    /// Market board: the most to pay for one, tax included. 0: the Settings tab's multiple of the item's recent
+    /// average sale price (from Universalis).
+    /// </summary>
+    public int MaxPrice { get; set; }
 }
 
 /// <summary>A row of the Grand Company exchange window's list.</summary>
@@ -371,7 +380,7 @@ public sealed unsafe class ShopScreens
             GameUi.Fire(addon, 1);
             return Acted(now, "answering No");
         }
-        foreach (var name in (string[])[QuantityDialog, ItemDialog, "Shop", ScripWindow, "CollectablesShop"])
+        foreach (var name in (string[])[QuantityDialog, ItemDialog, "Shop", ScripWindow, "CollectablesShop", "ItemHistory", "ItemSearchResult", "ItemSearch"])
         {
             addon = ui.Ready(name);
             if (addon == null) continue;

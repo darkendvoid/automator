@@ -5,6 +5,7 @@ using Automator.Core.Buying;
 using Automator.Core.Collectables;
 using Automator.Core.GameData;
 using Automator.Core.Lists;
+using Automator.Core.Market;
 using Automator.Core.Selling;
 using Automator.Core.Sequencing;
 using Automator.Core.Sequencing.Run;
@@ -59,6 +60,7 @@ public sealed class Plugin : IDalamudPlugin
     public ShopScreens Shops { get; }
     public Deals Deals { get; }
     public CollectableScreens Collectables { get; }
+    public MarketScreens Market { get; }
     public ShopExit ShopExit { get; }
     public SequenceRunner Runner { get; }
     public ItemCatalog Items { get; }
@@ -99,6 +101,7 @@ public sealed class Plugin : IDalamudPlugin
         Shops = new ShopScreens(GameUi, Condition, DataManager, Log);
         Deals = new Deals(DataManager);
         Collectables = new CollectableScreens(GameUi);
+        Market = new MarketScreens(GameUi);
         ShopExit = new ShopExit(Framework, Shops);
         _ = Vendors.IsReady; // start reading the vendor data in the background
         if (Configuration.Sequence.MigrateStepTypes())

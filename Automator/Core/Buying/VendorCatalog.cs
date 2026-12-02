@@ -24,13 +24,13 @@ public sealed record AetherPoint(uint AetheryteId, uint MainId, uint PlaceNameId
 /// What a vendor takes: gil (a Shop), Grand Company seals (a quartermaster) or scrips (a scrip exchange); or a
 /// collectable appraiser, who takes collectables for scrips.
 /// </summary>
-public enum VendorKind { Gil, Seals, Scrip, Appraiser }
+public enum VendorKind { Gil, Seals, Scrip, Appraiser, Market }
 
 /// <summary>A vendor NPC standing at a fixed spot in a zone, with the aetherytes and shards of that zone.</summary>
 public sealed record VendorSpot(VendorKind Kind, uint NpcId, string NpcName, uint Territory, string Zone, Vector3 Position, IReadOnlyList<AetherPoint> Points)
 {
     /// <summary>How a Buy row names this vendor (see <see cref="BuyEntry.Vendor"/>).</summary>
-    public string Key => $"{Kind switch { VendorKind.Scrip => "scrip", VendorKind.Seals => "gc", VendorKind.Appraiser => "appraiser", _ => "npc" }}:{NpcId}:{Territory}";
+    public string Key => $"{Kind switch { VendorKind.Scrip => "scrip", VendorKind.Seals => "gc", VendorKind.Appraiser => "appraiser", VendorKind.Market => "board", _ => "npc" }}:{NpcId}:{Territory}";
 
     public string Label => $"{NpcName} ({Zone})";
 }
@@ -96,11 +96,24 @@ public sealed class BuyableItem
     /// <summary>The scrip exchanges that trade it (when <see cref="Scrip"/> is set).</summary>
     public required IReadOnlyList<VendorSpot> ScripSpots { get; init; }
 
+    /// <summary>It can be bought on the market board (it has a market category and can be traded).</summary>
+    public bool Marketable { get; init; }
+
+    /// <summary>Some NPC sells it, for gil, seals or scrips.</summary>
+    public bool FromNpc => ForGil || Seals.Count > 0 || ForScrips;
+
     public bool AtHouse => HouseNpcs.Count > 0;
 
     public bool ForGil => Price > 0 && (Spots.Count > 0 || AtHouse);
 
     public bool ForScrips => Scrip != null && ScripSpots.Count > 0;
+
+    /// <summary>The same item, marked as sold on the market board too.</summary>
+    public BuyableItem WithMarket() => new()
+    {
+        ItemId = ItemId, Name = Name, Price = Price, StackSize = StackSize, Spots = Spots, HouseNpcs = HouseNpcs,
+        Seals = Seals, Scrip = Scrip, ScripSpots = ScripSpots, Marketable = true,
+    };
 }
 
 /// <summary>
@@ -151,6 +164,9 @@ public sealed class VendorCatalog
         public List<Appraiser> Appraisers { get; } = new();
 
         public Dictionary<uint, CollectableInfo> Collectables { get; } = new();
+
+        /// <summary>Market boards in the cities (not the housing districts').</summary>
+        public List<VendorSpot> MarketBoards { get; } = new();
     }
 
     /// <summary>False until built; the first call starts building.</summary>
@@ -180,6 +196,10 @@ public sealed class VendorCatalog
     /// <summary>What the collectable appraisers give for a collectable, or null when they don't take it.</summary>
     public CollectableInfo? Collectable(uint itemId)
         => IsReady && loading!.Result.Collectables.TryGetValue(itemId, out var c) ? c : null;
+
+    /// <summary>The market boards in a zone.</summary>
+    public IReadOnlyList<VendorSpot> MarketBoardsIn(uint territory)
+        => IsReady ? loading!.Result.MarketBoards.Where(b => b.Territory == territory).ToList() : [];
 
     /// <summary>The collectable appraisers Buy's travel can reach (their zone has an aetheryte).</summary>
     public IReadOnlyList<Appraiser> Appraisers => IsReady ? loading!.Result.Appraisers : [];
@@ -557,6 +577,64 @@ public sealed class VendorCatalog
                 ScripSpots = scripSpots,
             };
             if (item.ForGil || item.Seals.Count > 0 || item.ForScrips) built.Items[itemId] = item;
+        }
+
+        // Everything else that can be bought on the market board.
+        foreach (var row in itemSheet)
+        {
+            if (!Marketable(row)) continue;
+            if (built.Items.TryGetValue(row.RowId, out var known))
+            {
+                built.Items[row.RowId] = known.WithMarket();
+                continue;
+            }
+            var name = Clean(row.Name.ExtractText());
+            if (name.Length == 0) continue;
+            built.Items[row.RowId] = new BuyableItem
+            {
+                ItemId = row.RowId, Name = name, Price = 0, StackSize = (int)Math.Max(1, row.StackSize),
+                Spots = [], HouseNpcs = new HashSet<uint>(), Seals = noSeals, ScripSpots = [], Marketable = true,
+            };
+        }
+
+        static bool Marketable(Item row) => row.ItemSearchCategory.RowId != 0 && !row.IsUntradable;
+
+        // The market boards: in the cities' planlive layout (Limsa, Gridania, Ul'dah, Ishgard, Kugane), or planevent
+        // and bg (the Crystarium, Old Sharlayan, Tuliyollal). The housing districts' (planmap) are left out.
+        var boardIds = data.GetExcelSheet<EObjName>()
+            .Where(n => n.Singular.ExtractText().Equals("market board", StringComparison.OrdinalIgnoreCase))
+            .Select(n => n.RowId).ToHashSet();
+        var seen = new HashSet<string>();
+        foreach (var tt in territories)
+        {
+            var bg = tt.Bg.ExtractText();
+            var cut = bg.IndexOf("/level/", StringComparison.Ordinal);
+            if (cut <= 0 || !seen.Add(bg[..cut]) || !pointsByTerritory.TryGetValue(tt.RowId, out var points)) continue;
+            var zone = Clean(tt.PlaceName.ValueNullable?.Name.ExtractText());
+            foreach (var file in (string[])["planlive", "planevent", "bg"])
+            {
+                LgbFile? lgb;
+                try
+                {
+                    lgb = data.GetFile<LgbFile>($"bg/{bg[..cut]}/level/{file}.lgb");
+                }
+                catch
+                {
+                    continue;
+                }
+                if (lgb == null) continue;
+                foreach (var layer in lgb.Layers)
+                {
+                    if (layer.FestivalID != 0) continue;
+                    foreach (var obj in layer.InstanceObjects)
+                    {
+                        if (obj.Object is not LayerCommon.EventInstanceObject ev || !boardIds.Contains(ev.ParentData.BaseId)) continue;
+                        var t = obj.Transform.Translation;
+                        built.MarketBoards.Add(new VendorSpot(VendorKind.Market, ev.ParentData.BaseId, "Market board", tt.RowId, zone,
+                            new Vector3(t.X, t.Y, t.Z), points));
+                    }
+                }
+            }
         }
     }
 

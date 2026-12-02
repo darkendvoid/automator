@@ -1,4 +1,5 @@
 using System;
+using Automator.Core.Market;
 using Automator.Core.Sequencing.Run;
 using Automator.Integrations.Lifestream;
 using Automator.UI;
@@ -21,7 +22,79 @@ public sealed class SettingsTab : ITab
         Layout.Panes("settings",
             new Pane("Floating window", DrawFloating, 260f),
             new Pane("General", DrawGeneral, 260f),
-            new Pane("AutoRetainer", DrawAutoRetainer, 300f));
+            new Pane("AutoRetainer", DrawAutoRetainer, 300f),
+            new Pane("Market board", DrawMarket, 300f));
+    }
+
+    private void DrawMarket()
+    {
+        var cfg = plugin.Configuration;
+        var scale = ImGuiHelpers.GlobalScale;
+        ImGui.PushTextWrapPos(0);
+        ImGui.TextDisabled("For Buy rows whose vendor is the market board.");
+        ImGui.PopTextWrapPos();
+        ImGui.Spacing();
+
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted("Market board in");
+        Widgets.HelpMarker(
+            "The city whose market board Buy uses. It teleports to the city's aetheryte (changing worlds there when going " +
+            "cross-world), then takes the aethernet or walks to the nearest market board.");
+        ImGui.SetNextItemWidth(Math.Min(240f * scale, ImGui.GetContentRegionAvail().X));
+        using (var combo = ImRaii.Combo("##marketCity", MarketCities.Name(cfg.MarketCity)))
+        {
+            if (combo)
+            {
+                foreach (var c in Enum.GetValues<MarketCity>())
+                {
+                    if (!ImGui.Selectable(MarketCities.Name(c), cfg.MarketCity == c)) continue;
+                    cfg.MarketCity = c;
+                    plugin.SaveConfig();
+                }
+            }
+        }
+
+        ImGui.Spacing();
+        var cross = cfg.MarketCrossWorld ? 1 : 0;
+        if (ImGui.RadioButton("Home world only", ref cross, 0) | ImGui.RadioButton("Cheapest world in my data center", ref cross, 1))
+        {
+            cfg.MarketCrossWorld = cross == 1;
+            plugin.SaveConfig();
+        }
+        Widgets.HelpMarker(
+            "Home world: buys on the home world's market board.\n" +
+            "Cheapest world: first looks up every market row's listings across the data center on Universalis, and plans which " +
+            "world to buy each item on (all of an item on one world, the cheapest that has enough under the item's max). Then it " +
+            "visits those worlds one after another with Lifestream, buying everything planned for each, and finishes on the home " +
+            "world, which buys anything still short. Universalis can be a little out of date, so the prices in game decide.");
+
+        using (ImRaii.Disabled(!cfg.MarketCrossWorld))
+        {
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextUnformatted("Only travel to save at least");
+            ImGui.SetNextItemWidth(140f * scale);
+            var saving = cfg.MarketMinSaving;
+            if (ImGui.InputInt("gil##marketSaving", ref saving, 500, 5000))
+            {
+                cfg.MarketMinSaving = Math.Clamp(saving, 0, 99_999_999);
+                plugin.SaveConfig();
+            }
+            Widgets.HelpMarker("A world is only visited when what's planned for it costs at least this much less than on the home world.");
+        }
+
+        ImGui.Spacing();
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted("No max price: pay up to");
+        ImGui.SetNextItemWidth(140f * scale);
+        var multiple = cfg.MarketAverageMultiple;
+        if (ImGui.InputFloat("× average##marketMultiple", ref multiple, 0.1f, 0.5f, "%.2f"))
+        {
+            cfg.MarketAverageMultiple = Math.Clamp(multiple, 1f, 10f);
+            plugin.SaveConfig();
+        }
+        Widgets.HelpMarker(
+            "Market rows with a max price of 0 pay at most this many times the item's recent average sale price on " +
+            "Universalis. With no average there (rarely sold items), the row isn't bought: give it a max price.");
     }
 
     private void DrawAutoRetainer()

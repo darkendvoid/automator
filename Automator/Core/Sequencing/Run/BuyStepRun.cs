@@ -211,6 +211,7 @@ public sealed unsafe class BuyStepRun : IStepRun
                 log(LogLevel.Warning, $"Not buying {name}: {why}");
                 continue;
             }
+            if (deal.Kind == VendorKind.Market) continue; // the market board part of the step buys these
             var (key, spot, label) = Choose(entry, item, deal.Kind);
             if (key == null)
             {

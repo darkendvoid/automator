@@ -1,0 +1,604 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Automator.Core.Buying;
+using Automator.Core.Market;
+using Automator.Integrations.Lifestream;
+using Dalamud.Plugin.Services;
+
+namespace Automator.Core.Sequencing.Run;
+
+/// <summary>
+/// The Buy list's market board rows. Asks Universalis for prices first (for rows with no max price, the cap is a
+/// multiple of the recent average; cross-world, also where each item is cheapest). Then, world by world: changes
+/// world at the chosen city's aetheryte with Lifestream, walks to that city's market board, and for each item
+/// searches it, opens its listings and buys the cheapest at or under the cap until the bags hold the amount (or the
+/// gil runs out). The home world comes last, buying whatever is still short there, so the character ends at home.
+/// A purchase is only confirmed when the game's prompt shows the total the listing should cost.
+/// </summary>
+public sealed unsafe class MarketStepRun : IStepRun
+{
+    private static readonly TimeSpan PriceTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan WorldTimeout = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan WindowTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>The market board refuses requests that come too fast.</summary>
+    private static readonly TimeSpan RequestGap = TimeSpan.FromSeconds(3);
+
+    private enum Phase { Prices, World, Visit, Search, Results, Listings, Confirm, Bought, Leave, Finished }
+
+    public sealed record Row(BuyEntry Entry, BuyableItem Item);
+
+    private sealed class Want
+    {
+        public required BuyEntry Entry { get; init; }
+        public required BuyableItem Item { get; init; }
+        public long Cap { get; set; }
+        public int Need => Math.Max(0, Entry.Amount - ShopScreens.Count(Entry.ItemId));
+    }
+
+    private sealed record Trip(string World, List<Want> Items);
+
+    private readonly IReadOnlyList<Row> rows;
+    private readonly VendorCatalog catalog;
+    private readonly MarketScreens screens;
+    private readonly ShopScreens shops;
+    private readonly LifestreamIpc lifestream;
+    private readonly IObjectTable objects;
+    private readonly Func<VendorSpot, Func<bool>, IStepRun> visitNpc;
+    private readonly Configuration config;
+    private readonly IPluginLog pluginLog;
+    private readonly Action<LogLevel, string> log;
+
+    private Phase phase;
+    private DateTime phaseSince;
+    private DateTime nextAction;
+    private DateTime lastRequest;
+    private Task<Dictionary<uint, ItemPrices>>? pricing;
+    private Dictionary<uint, ItemPrices> prices = new();
+    private readonly List<Want> wants = new();
+    private readonly List<Trip> trips = new();
+    private int tripIndex;
+    private int itemIndex;
+    private IStepRun? sub;
+    private bool worldRequested;
+    private BoardListing? pending;
+    private int countBefore;
+    private int mismatches;
+    private bool failed;
+    private long gilAtStart;
+    private readonly Dictionary<uint, int> bought = new();
+
+    /// <summary>Listings bought already: never clicked again, even if a stale copy of the list still shows them.</summary>
+    private readonly HashSet<ulong> boughtListings = new();
+
+    public MarketStepRun(IReadOnlyList<Row> rows, VendorCatalog catalog, MarketScreens screens, ShopScreens shops,
+        LifestreamIpc lifestream, IObjectTable objects, Func<VendorSpot, Func<bool>, IStepRun> visitNpc, Configuration config,
+        IPluginLog pluginLog, Action<LogLevel, string> log)
+    {
+        this.rows = rows;
+        this.catalog = catalog;
+        this.screens = screens;
+        this.shops = shops;
+        this.lifestream = lifestream;
+        this.objects = objects;
+        this.visitNpc = visitNpc;
+        this.config = config;
+        this.pluginLog = pluginLog;
+        this.log = log;
+    }
+
+    public string Status { get; private set; } = "";
+    public string? Message { get; private set; }
+
+    private MarketCity City => config.MarketCity;
+
+    // ---------------------------------------------------------------- lifecycle
+
+    public void Start(DateTime now)
+    {
+        failed = false;
+        sub = null;
+        gilAtStart = ShopScreens.Gil();
+        wants.Clear();
+        foreach (var r in rows)
+        {
+            var w = new Want { Entry = r.Entry, Item = r.Item };
+            if (w.Need == 0)
+            {
+                log(LogLevel.Info, $"Already have {ShopScreens.Count(r.Entry.ItemId):N0} {r.Item.Name} (want {r.Entry.Amount:N0})");
+                continue;
+            }
+            wants.Add(w);
+        }
+        if (wants.Count == 0)
+        {
+            Finish(now);
+            return;
+        }
+
+        var dc = DataCenter();
+        if (dc == null)
+        {
+            Fail("Couldn't tell which data center the character is on.");
+            return;
+        }
+        // Prices are needed for caps (rows without a max) and, cross-world, for where to go.
+        if (config.MarketCrossWorld || wants.Any(w => w.Entry.MaxPrice <= 0))
+        {
+            Status = "Looking up prices on Universalis";
+            var ids = wants.Select(w => w.Entry.ItemId).ToList();
+            pricing = Task.Run(() => Universalis.Fetch(dc, ids));
+            Enter(Phase.Prices, now);
+            return;
+        }
+        Plan(now);
+    }
+
+    public StepOutcome Tick(DateTime now)
+    {
+        if (failed) return StepOutcome.Failed;
+        if (phase == Phase.Finished) return StepOutcome.Done;
+        if (phase is not (Phase.Visit or Phase.Prices) && now < nextAction) return StepOutcome.Running;
+        try
+        {
+            return phase switch
+            {
+                Phase.Prices => TickPrices(now),
+                Phase.World => TickWorld(now),
+                Phase.Visit => TickVisit(now),
+                Phase.Search => TickSearch(now),
+                Phase.Results => TickResults(now),
+                Phase.Listings => TickListings(now),
+                Phase.Confirm => TickConfirm(now),
+                Phase.Bought => TickBought(now),
+                _ => TickLeave(now),
+            };
+        }
+        catch (Exception ex)
+        {
+            pluginLog.Error(ex, "Market board buying failed");
+            return Fail($"Buying on the market board hit an error: {ex.Message}");
+        }
+    }
+
+    public void Pause()
+    {
+        sub?.Pause();
+        if (lifestream.Busy == true) lifestream.Abort();
+    }
+
+    /// <summary>Starts over: needs are read from the bags again; prices already fetched are kept.</summary>
+    public void Resume(DateTime now)
+    {
+        sub = null;
+        if (prices.Count > 0 && wants.Count > 0)
+        {
+            Plan(now);
+            return;
+        }
+        Start(now);
+    }
+
+    public void Stop()
+    {
+        sub?.Stop();
+        if (lifestream.Busy == true) lifestream.Abort();
+    }
+
+    // ---------------------------------------------------------------- planning
+
+    private StepOutcome TickPrices(DateTime now)
+    {
+        Status = "Looking up prices on Universalis";
+        if (pricing == null) return Fail("Price lookup lost.");
+        if (!pricing.IsCompleted)
+        {
+            if (now - phaseSince < PriceTimeout) return StepOutcome.Running;
+            log(LogLevel.Warning, "Universalis didn't answer in time");
+        }
+        else if (pricing.IsFaulted)
+        {
+            log(LogLevel.Warning, $"Universalis lookup failed: {pricing.Exception?.GetBaseException().Message}");
+        }
+        else
+        {
+            prices = pricing.Result;
+        }
+        pricing = null;
+        Plan(now);
+        return StepOutcome.Running;
+    }
+
+    /// <summary>Caps for each row, then which world each item is bought on.</summary>
+    private void Plan(DateTime now)
+    {
+        trips.Clear();
+        var home = HomeWorld();
+        if (home == null)
+        {
+            Fail("Couldn't tell the character's home world.");
+            return;
+        }
+
+        var buyable = new List<Want>();
+        foreach (var w in wants)
+        {
+            if (w.Need == 0) continue;
+            var p = prices.GetValueOrDefault(w.Entry.ItemId);
+            if (w.Entry.MaxPrice > 0) w.Cap = w.Entry.MaxPrice;
+            else if (p is { AveragePrice: > 0 }) w.Cap = (long)Math.Ceiling(p.AveragePrice * Math.Max(1f, config.MarketAverageMultiple));
+            else
+            {
+                log(LogLevel.Warning, $"Not buying {w.Item.Name}: it has no max price and Universalis has no recent average for it");
+                continue;
+            }
+            buyable.Add(w);
+        }
+        if (buyable.Count == 0)
+        {
+            Finish(now);
+            return;
+        }
+
+        if (!config.MarketCrossWorld || prices.Count == 0)
+        {
+            if (config.MarketCrossWorld) log(LogLevel.Warning, "No Universalis prices: buying everything on the home world");
+            trips.Add(new Trip(home, buyable));
+        }
+        else
+        {
+            PlanCrossWorld(home, buyable);
+        }
+
+        foreach (var t in trips)
+            log(LogLevel.Info, $"Market board on {t.World}: {string.Join(", ", t.Items.Select(i => $"{i.Need:N0}× {i.Item.Name} (≤ {i.Cap:N0} each)"))}");
+        tripIndex = 0;
+        BeginTrip(now);
+    }
+
+    /// <summary>
+    /// Each item goes to the world that fills it cheapest by Universalis's listings; a world that saves less than
+    /// the Settings minimum over the home world (for items home can fill too) is dropped. The home world is the
+    /// last trip and buys whatever is still short.
+    /// </summary>
+    private void PlanCrossWorld(string home, List<Want> items)
+    {
+        var byWorld = new Dictionary<string, List<(Want Want, long Cost, long HomeCost)>>();
+        foreach (var w in items)
+        {
+            var listings = prices.GetValueOrDefault(w.Entry.ItemId)?.Listings ?? [];
+            var costs = listings.GroupBy(l => l.World)
+                .Select(g => (World: g.Key, Fill: Fill(g, w.Need, w.Cap)))
+                .Where(x => x.Fill.Filled >= w.Need && visitable(x.World))
+                .ToList();
+            var homeCost = costs.FirstOrDefault(c => c.World == home).Fill.Cost;
+            if (costs.Count == 0) continue; // nowhere has enough under the cap: home tries with live listings
+            var best = costs.MinBy(c => c.Fill.Cost);
+            if (best.World == home) continue;
+            if (!byWorld.TryGetValue(best.World, out var list)) byWorld[best.World] = list = new();
+            list.Add((w, best.Fill.Cost, homeCost));
+        }
+
+        foreach (var (world, list) in byWorld.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+        {
+            var homeCanFill = list.All(i => i.HomeCost > 0);
+            var saving = list.Sum(i => i.HomeCost - i.Cost);
+            if (homeCanFill && saving < config.MarketMinSaving)
+            {
+                log(LogLevel.Info, $"Not going to {world}: it saves only {saving:N0} gil");
+                continue;
+            }
+            trips.Add(new Trip(world, list.Select(i => i.Want).ToList()));
+        }
+        trips.Add(new Trip(home, items));
+
+        bool visitable(string world) => world == home || lifestream.CanVisit(world) != false;
+    }
+
+    /// <summary>Buying the cheapest listings at or under the cap until <paramref name="need"/> is reached.</summary>
+    private static (int Filled, long Cost) Fill(IEnumerable<WorldListing> listings, int need, long cap)
+    {
+        int filled = 0;
+        long cost = 0;
+        foreach (var l in listings.Where(l => l.UnitPrice <= cap).OrderBy(l => l.UnitPrice))
+        {
+            if (filled >= need) break;
+            filled += l.Quantity;
+            cost += l.UnitPrice * l.Quantity;
+        }
+        return (filled, cost);
+    }
+
+    // ---------------------------------------------------------------- worlds and the board
+
+    private void BeginTrip(DateTime now)
+    {
+        if (tripIndex >= trips.Count)
+        {
+            Finish(now);
+            return;
+        }
+        var trip = trips[tripIndex];
+        if (trip.Items.All(i => i.Need == 0))
+        {
+            tripIndex++;
+            BeginTrip(now);
+            return;
+        }
+        itemIndex = 0;
+        worldRequested = false;
+        if (CurrentWorld() == trip.World)
+        {
+            BeginVisit(now);
+            return;
+        }
+        Enter(Phase.World, now);
+    }
+
+    private StepOutcome TickWorld(DateTime now)
+    {
+        var world = trips[tripIndex].World;
+        Status = $"Travelling to {world}";
+        if (CurrentWorld() == world && objects.LocalPlayer != null && lifestream.Busy != true)
+        {
+            BeginVisit(now);
+            return StepOutcome.Running;
+        }
+        if (now - phaseSince > WorldTimeout) return Fail($"Couldn't get to {world} in time.");
+        if (!worldRequested)
+        {
+            if (lifestream.Busy == true) return Wait(now, 1000);
+            if (!lifestream.ChangeWorld(world, MarketCities.Aetheryte(City)))
+                return Fail($"Lifestream wouldn't travel to {world}.");
+            log(LogLevel.Info, $"Travelling to {world} for the market board");
+            worldRequested = true;
+            return Wait(now, 3000);
+        }
+        return Wait(now, 1000);
+    }
+
+    private void BeginVisit(DateTime now)
+    {
+        var board = catalog.MarketBoardsIn(MarketCities.BoardZone(City))
+            .Select(b => (Board: b, Point: VendorRoutes.Best(b, out var d), Distance: d))
+            .Where(b => b.Point != null)
+            .OrderBy(b => b.Distance)
+            .Select(b => b.Board)
+            .FirstOrDefault();
+        if (board == null)
+        {
+            Fail($"No market board found in {MarketCities.Name(City)} (or no attuned aetheryte there).");
+            return;
+        }
+        sub = visitNpc(board, () => screens.Search() != null);
+        sub.Start(now);
+        Enter(Phase.Visit, now);
+    }
+
+    private StepOutcome TickVisit(DateTime now)
+    {
+        var outcome = sub!.Tick(now);
+        Status = sub.Status;
+        if (outcome == StepOutcome.Failed) return Fail(sub.Message ?? "Couldn't get to the market board.");
+        if (outcome != StepOutcome.Done) return StepOutcome.Running;
+        sub = null;
+        NextItem(now);
+        return StepOutcome.Running;
+    }
+
+    // ---------------------------------------------------------------- buying an item
+
+    private Want? Current => tripIndex < trips.Count && itemIndex < trips[tripIndex].Items.Count ? trips[tripIndex].Items[itemIndex] : null;
+
+    /// <summary>The next item of this trip still short, or leaving the board when there's none.</summary>
+    private void NextItem(DateTime now)
+    {
+        var trip = trips[tripIndex];
+        while (itemIndex < trip.Items.Count && trip.Items[itemIndex].Need == 0) itemIndex++;
+        mismatches = 0;
+        if (itemIndex >= trip.Items.Count)
+        {
+            Enter(Phase.Leave, now);
+            return;
+        }
+        Enter(Phase.Search, now);
+    }
+
+    private StepOutcome TickSearch(DateTime now)
+    {
+        var w = Current!;
+        Status = $"Searching for {w.Item.Name}";
+        // Back to the search window: the previous item's listings may still be open.
+        var open = screens.Listings();
+        if (open != null)
+        {
+            open->Close(true);
+            return Wait(now, 500);
+        }
+        var search = screens.Search();
+        if (search == null)
+        {
+            if (now - phaseSince > WindowTimeout) return Fail("The market board's search window closed.");
+            return StepOutcome.Running;
+        }
+        if (!MarketScreens.RunSearch(search, w.Item.Name)) return Fail("Couldn't type into the market board's search box.");
+        Enter(Phase.Results, now);
+        return Wait(now, 800);
+    }
+
+    private StepOutcome TickResults(DateTime now)
+    {
+        var w = Current!;
+        var search = screens.Search();
+        if (search == null) return Fail("The market board's search window closed.");
+        var index = MarketScreens.SearchResults().IndexOf(w.Entry.ItemId);
+        if (index < 0)
+        {
+            if (now - phaseSince < TimeSpan.FromSeconds(5)) return StepOutcome.Running;
+            MarketScreens.Describe(search, "ItemSearch (item not in results)", pluginLog);
+            log(LogLevel.Warning, $"Not buying {w.Item.Name}: the market board's search didn't find it");
+            return SkipItem(now);
+        }
+        if (now - lastRequest < RequestGap) return StepOutcome.Running;
+        if (!MarketScreens.OpenResult(search, index)) return Fail("Couldn't open the item's listings.");
+        lastRequest = now;
+        Enter(Phase.Listings, now);
+        return Wait(now, 1000);
+    }
+
+    private StepOutcome TickListings(DateTime now)
+    {
+        var w = Current!;
+        Status = $"Reading the listings for {w.Item.Name}";
+        var addon = screens.Listings();
+        var listings = addon == null ? null : MarketScreens.ListingsOf(w.Entry.ItemId);
+        if (listings == null)
+        {
+            if (now - phaseSince < WindowTimeout) return StepOutcome.Running;
+            if (addon != null) MarketScreens.Describe(addon, "ItemSearchResult (listings didn't load)", pluginLog);
+            log(LogLevel.Warning, $"Not buying {w.Item.Name}: its listings didn't load");
+            return SkipItem(now);
+        }
+
+        var need = w.Need;
+        if (need == 0) return DoneItem(now);
+        var gil = ShopScreens.Gil();
+        var pick = listings.Where(l => l.Each <= w.Cap && l.Total <= gil && !boughtListings.Contains(l.ListingId)).OrderBy(l => l.Each).ThenBy(l => l.Index).Cast<BoardListing?>().FirstOrDefault();
+        if (pick == null)
+        {
+            long? cheapest = listings.Count == 0 ? null : listings.Min(l => l.Each);
+            log(LogLevel.Warning, cheapest == null
+                ? $"{w.Item.Name}: no listings on {CurrentWorld()}; {need:N0} still to buy"
+                : cheapest > w.Cap
+                    ? $"{w.Item.Name}: cheapest on {CurrentWorld()} is {cheapest:N0} gil each, over the {w.Cap:N0} cap; {need:N0} still to buy"
+                    : $"{w.Item.Name}: not enough gil for the next listing; {need:N0} still to buy");
+            return DoneItem(now);
+        }
+
+        if (!MarketScreens.ClickListing(addon, pick.Value.Index)) return Fail("Couldn't click the market board listing.");
+        pending = pick;
+        countBefore = ShopScreens.Count(w.Entry.ItemId);
+        Enter(Phase.Confirm, now);
+        return Wait(now, 400);
+    }
+
+    private StepOutcome TickConfirm(DateTime now)
+    {
+        var w = Current!;
+        var l = pending!.Value;
+        var prompt = shops.YesNo(out var yesno);
+        if (prompt == null)
+        {
+            if (now - phaseSince < TimeSpan.FromSeconds(5)) return StepOutcome.Running;
+            log(LogLevel.Warning, $"{w.Item.Name}: the purchase didn't ask to confirm; reading the listings again");
+            return Relist(now);
+        }
+        // The prompt may show the total with or without tax; anything else isn't the listing we picked.
+        if (!MarketScreens.PromptShows(prompt, l.Total) && !MarketScreens.PromptShows(prompt, (long)l.UnitPrice * l.Quantity))
+        {
+            GameData.GameUi.Fire(yesno.Value, 1);
+            pluginLog.Warning("Market purchase prompt \"{Prompt}\" doesn't show the expected {Total}", prompt, l.Total);
+            if (++mismatches >= 3)
+            {
+                log(LogLevel.Warning, $"Not buying {w.Item.Name}: the purchase prompt kept showing a different price than the listing");
+                return SkipItem(now);
+            }
+            return Relist(now);
+        }
+        GameData.GameUi.Fire(yesno.Value, 0);
+        boughtListings.Add(l.ListingId);
+        Enter(Phase.Bought, now);
+        return Wait(now, 500);
+    }
+
+    private StepOutcome TickBought(DateTime now)
+    {
+        var w = Current!;
+        var l = pending!.Value;
+        var count = ShopScreens.Count(w.Entry.ItemId);
+        if (count > countBefore)
+        {
+            bought[w.Entry.ItemId] = bought.GetValueOrDefault(w.Entry.ItemId) + (count - countBefore);
+            log(LogLevel.Success, $"Bought {l.Quantity:N0}× {w.Item.Name}{(l.Hq ? " (HQ)" : "")} for {l.Total:N0} gil on {CurrentWorld()} ({count:N0}/{w.Entry.Amount:N0})");
+            pending = null;
+            return w.Need == 0 ? DoneItem(now) : Relist(now);
+        }
+        if (now - phaseSince < WindowTimeout) return StepOutcome.Running;
+        log(LogLevel.Warning, $"{w.Item.Name}: the purchase didn't arrive (sold to someone else, or the bags are full?)");
+        pending = null;
+        return Relist(now);
+    }
+
+    /// <summary>Reads the item's listings again (they change as things sell), from the search results.</summary>
+    private StepOutcome Relist(DateTime now)
+    {
+        var open = screens.Listings();
+        if (open != null) open->Close(true);
+        Enter(Phase.Results, now);
+        return Wait(now, 800);
+    }
+
+    private StepOutcome DoneItem(DateTime now)
+    {
+        itemIndex++;
+        NextItem(now);
+        return Wait(now, 300);
+    }
+
+    private StepOutcome SkipItem(DateTime now)
+    {
+        // Not this trip; later trips (the home world) may still try it.
+        return DoneItem(now);
+    }
+
+    private StepOutcome TickLeave(DateTime now)
+    {
+        Status = "Leaving the market board";
+        if (shops.Leave(now) != null && now - phaseSince < TimeSpan.FromSeconds(15)) return StepOutcome.Running;
+        tripIndex++;
+        BeginTrip(now);
+        return StepOutcome.Running;
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private string? CurrentWorld() => objects.LocalPlayer?.CurrentWorld.ValueNullable?.Name.ExtractText();
+
+    private string? HomeWorld() => objects.LocalPlayer?.HomeWorld.ValueNullable?.Name.ExtractText();
+
+    private string? DataCenter() => objects.LocalPlayer?.CurrentWorld.ValueNullable?.DataCenter.ValueNullable?.Name.ExtractText();
+
+    private void Finish(DateTime now)
+    {
+        var spent = gilAtStart - ShopScreens.Gil();
+        var short_ = wants.Where(w => w.Need > 0).Select(w => $"{w.Need:N0}× {w.Item.Name}").ToList();
+        var got = bought.Where(b => b.Value > 0).Select(b => $"{b.Value:N0}× {wants.First(w => w.Entry.ItemId == b.Key).Item.Name}").ToList();
+        Message = got.Count == 0 && short_.Count == 0
+            ? "Market board: nothing to buy."
+            : $"Market board: {(got.Count == 0 ? "bought nothing" : $"bought {string.Join(", ", got)} for {spent:N0} gil")}" +
+              (short_.Count > 0 ? $"; still short {string.Join(", ", short_)}." : ".");
+        Enter(Phase.Finished, now);
+    }
+
+    private StepOutcome Fail(string message)
+    {
+        Message = message;
+        failed = true;
+        sub?.Stop();
+        return StepOutcome.Failed;
+    }
+
+    private void Enter(Phase next, DateTime now)
+    {
+        phase = next;
+        phaseSince = now;
+    }
+
+    private StepOutcome Wait(DateTime now, int ms)
+    {
+        nextAction = now + TimeSpan.FromMilliseconds(ms);
+        return StepOutcome.Running;
+    }
+}

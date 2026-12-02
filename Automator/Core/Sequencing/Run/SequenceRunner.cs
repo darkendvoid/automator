@@ -361,8 +361,22 @@ public sealed class SequenceRunner : IAutomation
     /// <summary>Buy for some rows of the Buy list (Collectable Turn-in spending a scrip before its cap).</summary>
     private IStepRun BuyRun(AutomationController c, IReadOnlyList<BuyEntry> list)
     {
-        return new BuyStepRun(list, plugin.Vendors, plugin.Deals, plugin.Shops, plugin.ShopExit, plugin.Lifestream, plugin.Vnavmesh,
+        var npc = new BuyStepRun(list, plugin.Vendors, plugin.Deals, plugin.Shops, plugin.ShopExit, plugin.Lifestream, plugin.Vnavmesh,
             Plugin.ObjectTable, Plugin.ClientState, trip => Travel(c, trip), () => GoTo(c, Destination.FcHouse), c.Activity.Add);
+
+        // Rows bought on the market board: after the NPC vendors.
+        var market = new List<MarketStepRun.Row>();
+        foreach (var e in list.Where(e => e.ItemId != 0))
+        {
+            var item = plugin.Vendors.Get(e.ItemId);
+            if (item != null && plugin.Deals.For(e, item, out _)?.Kind == VendorKind.Market) market.Add(new MarketStepRun.Row(e, item));
+        }
+        if (market.Count == 0) return npc;
+        var board = new MarketStepRun(market, plugin.Vendors, plugin.Market, plugin.Shops, plugin.Lifestream, Plugin.ObjectTable,
+            (spot, opened) => new VisitNpcRun(spot, opened, plugin.Vendors, plugin.Shops, plugin.Lifestream, plugin.Vnavmesh,
+                Plugin.ObjectTable, Plugin.ClientState, trip => Travel(c, trip), m => c.Activity.Add(LogLevel.Info, m)),
+            plugin.Configuration, Plugin.Log, c.Activity.Add);
+        return market.Count == list.Count(e => e.ItemId != 0) ? board : new ChainRun([npc, board], (o, m) => c.Activity.Add(LogLevel.Info, m));
     }
 
     /// <summary>A Collectable Turn-in step: to the nearest appraiser, spending scrips with its Buy list before the cap.</summary>

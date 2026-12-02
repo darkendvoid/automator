@@ -10,7 +10,7 @@ public sealed record Deal(VendorKind Kind, long Each, uint PerPurchase, uint Cur
     /// <summary>How much of the currency the character has now. Game thread only.</summary>
     public long Have() => Kind switch
     {
-        VendorKind.Gil => ShopScreens.Gil(),
+        VendorKind.Gil or VendorKind.Market => ShopScreens.Gil(),
         VendorKind.Seals => Currencies.Seals(),
         _ => Currencies.Count(CurrencyItem),
     };
@@ -28,13 +28,19 @@ public sealed class Deals
 
     /// <summary>
     /// The kind of vendor a row goes to: a gil vendor (or the FC house), the Grand Company's quartermaster, or a
-    /// scrip exchange. Auto prefers gil, then seals (when the character's own Grand Company trades it), then
-    /// scrips. Null when none of them can sell it to this character, with why.
+    /// scrip exchange, or the market board. Auto prefers gil, then seals (when the character's own Grand Company
+    /// trades it), then scrips, then the market board. Null when none of them can sell it to this character, with why.
     /// </summary>
     public static VendorKind? KindFor(BuyEntry entry, BuyableItem item, out string? whyNot)
     {
         whyNot = null;
         var vendor = entry.Vendor;
+        if (vendor == BuyEntry.MarketVendor)
+        {
+            if (item.Marketable) return VendorKind.Market;
+            whyNot = "it can't be bought on the market board";
+            return null;
+        }
         if (vendor == BuyEntry.GcVendor)
             return SealOffer(item, out whyNot) != null ? VendorKind.Seals : null;
         if (vendor == BuyEntry.ScripVendor || vendor.StartsWith(BuyEntry.ScripVendor + ":", StringComparison.Ordinal))
@@ -53,6 +59,7 @@ public sealed class Deals
         if (item.ForGil) return VendorKind.Gil;
         if (SealOffer(item, out var sealsWhy) != null) return VendorKind.Seals;
         if (item.ForScrips) return VendorKind.Scrip;
+        if (item.Marketable) return VendorKind.Market;
         whyNot = sealsWhy ?? "nothing Buy can reach sells it";
         return null;
     }
@@ -91,6 +98,9 @@ public sealed class Deals
                 var scrip = item.Scrip!;
                 var currencyItem = Currencies.ScripItem(scrip.Currency);
                 return new Deal(VendorKind.Scrip, scrip.Cost, scrip.PerPurchase, currencyItem, ScripName(currencyItem));
+            case VendorKind.Market:
+                // Each: the row's max price (0 when it follows the average; see MarketStepRun).
+                return new Deal(VendorKind.Market, entry.MaxPrice, 1, 1, "gil");
             default:
                 return null;
         }

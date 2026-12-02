@@ -89,6 +89,8 @@ main window's title bar button.
 | `Core/Buying/VendorRoutes.cs` | the nearest attuned aetheryte or shard to a vendor, and the trips there |
 | `Core/Buying/ShopScreens.cs` | the Buy row model; NPC menus, the Shop window, the Grand Company and scrip exchanges, bags and gil; leaving a vendor |
 | `Core/Sequencing/Run/BuyStepRun.cs`, `Windows/Tabs/BuyTab.cs` | the Buy automation; the Buy tab |
+| `Core/Sequencing/Run/MarketStepRun.cs` | Buy's market board rows: prices, the world plan, world changes, buying listings |
+| `Core/Market/MarketScreens.cs`, `Core/Market/Universalis.cs`, `Core/Market/MarketCity.cs` | the market board's windows; Universalis prices; the market cities |
 | `Core/Sequencing/Run/LeaveWorkshopRun.cs` | from the FC workshop into the house, through the workshop exit |
 | `Integrations/Lifestream/LifestreamIpc.cs` | Lifestream's travel commands, busy state and abort |
 | `Core/Sequencing/Run/TravelStepRun.cs`, `ChainRun.cs` | travel before crafting; running parts of a step one after another |
@@ -243,6 +245,33 @@ Where vendors are comes from the game data: the gil shops and who opens them, th
 exchanges (GCScripShopItem), the scrip exchanges (InclusionShop and the shops under it), each NPC's position (the Level
 sheet and every zone's event layout) and every zone's aetherytes and shards (map markers). Pause or Stop leaves
 the vendor's windows; Resume plans again from the bags. Old sequences with *Buy from NPC* load with **Buy**.
+
+### Market board
+
+Any item that can be traded on the market board can go on a Buy list. One no NPC sells starts with **Market board**
+as its vendor; one an NPC sells starts on **Auto** (the NPC), and **Market board** can be picked instead. Auto also
+falls back to the market board when no NPC Buy can reach sells it.
+
+A market row's price column is its **max price**: the most to pay for one, tax included. Listings above it are
+skipped. Left at 0, the cap is the Settings multiple (1.5× by default) of the item's recent average sale price on
+Universalis; a row with neither isn't bought.
+
+Market rows are bought after the NPC vendors, at the market board of the city picked in Settings (Limsa Lominsa,
+Gridania or Ul'dah: where Lifestream changes worlds). Settings choose between:
+
+- **Home world only**: teleports to the city, takes the aethernet or walks to the nearest market board, and buys.
+- **Cheapest world in my data center**: first looks every market row up on Universalis
+  (universalis.app, the database the Market Board plugin reads; only item ids and the data center name are sent)
+  and plans, per item, the world that has enough under its cap for least; a world that saves less than the Settings
+  minimum (2,000 gil) over the home world is dropped. Then it visits each planned world (Lifestream changes world at
+  the city's aetheryte), buys everything planned for it, and finishes on the home world, which buys whatever is still
+  short. The log shows the plan.
+
+At the board, for each item it types the name into the search, opens the item's listings and buys the cheapest one
+at or under the cap that it has the gil for, again and again (re-reading the listings each time, a few seconds apart
+so the board doesn't refuse) until the bags hold the amount. Whole listings are bought, so it can end a few over. A
+purchase is confirmed only when the game's prompt shows the total that listing should cost; anything else is
+answered No. The summary gives what was bought, the gil spent and anything still short.
 
 ## AutoRetainer integration
 

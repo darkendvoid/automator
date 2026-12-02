@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Automator.Core.Buying;
+using Automator.Core.Market;
 using Automator.Core.Lists;
 using Automator.Core.Selling;
 using Automator.Core.Sequencing;
@@ -98,6 +99,18 @@ public sealed class Configuration : IPluginConfiguration
     /// gathered. Further off than this, the step moves on.
     /// </summary>
     public int MaxTimedWaitMinutes { get; set; } = 90;
+
+    /// <summary>Market board buying: home world only, or the cheapest worlds of the data center.</summary>
+    public bool MarketCrossWorld { get; set; }
+
+    /// <summary>The city whose market board Buy uses (and whose aetheryte it changes worlds at).</summary>
+    public MarketCity MarketCity { get; set; } = MarketCity.Limsa;
+
+    /// <summary>Market rows with no max price: pay at most this many times the item's recent average sale price.</summary>
+    public float MarketAverageMultiple { get; set; } = 1.5f;
+
+    /// <summary>Cross-world: only visit another world when it saves at least this much gil over the home world.</summary>
+    public int MarketMinSaving { get; set; } = 2000;
 
     /// <summary>Print start, pause and stop messages to chat.</summary>
     public bool ChatNotifications { get; set; } = true;
