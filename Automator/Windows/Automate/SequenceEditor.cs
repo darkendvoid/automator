@@ -6,7 +6,6 @@ using Automator.Core.Sequencing;
 using Automator.UI;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
-using Dalamud.Interface.Components;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 
@@ -68,7 +67,7 @@ public sealed class SequenceEditor
 
     private void DrawRootHeader(float width)
     {
-        var rowStartX = ImGui.GetCursorPosX();
+        var rowStart = ImGui.GetCursorScreenPos();
         ImGui.AlignTextToFramePadding();
         using (ImRaii.PushFont(UiBuilder.IconFont))
             ImGui.TextColored(RootColor, FontAwesomeIcon.ListOl.ToIconString());
@@ -79,8 +78,10 @@ public sealed class SequenceEditor
         ImGui.TextDisabled(count == 0 ? "· empty" : $"· {count} block{(count == 1 ? "" : "s")} · runs top to bottom");
 
         if (count == 0) return;
+        // Placed in screen space: SameLine(x) inside a group counts from the group's edge, not the window's.
         var w = 60f * ImGuiHelpers.GlobalScale;
-        ImGui.SameLine(Math.Max(ImGui.GetCursorPosX(), rowStartX + width - w));
+        ImGui.SameLine();
+        ImGui.SetCursorScreenPos(new Vector2(Math.Max(ImGui.GetCursorScreenPos().X, rowStart.X + width - w), rowStart.Y));
         using (ImRaii.Disabled(!ImGui.GetIO().KeyCtrl))
         {
             if (ImGui.Button("Clear", new Vector2(w, 0)))
@@ -269,8 +270,9 @@ public sealed class SequenceEditor
     {
         var style = ImGui.GetStyle();
         var rowH = ImGui.GetFrameHeight();
-        var buttonsW = 2 * rowH + style.ItemSpacing.X;
-        var handleW = Math.Max(rowH, width - buttonsW - style.ItemSpacing.X);
+        var gap = 4f * ImGuiHelpers.GlobalScale;
+        var buttonsW = 2 * rowH + gap;
+        var handleW = Math.Max(rowH, width - buttonsW - gap);
         var pos = ImGui.GetCursorScreenPos();
 
         ImGui.InvisibleButton("##handle", new Vector2(handleW, rowH));
@@ -299,18 +301,41 @@ public sealed class SequenceEditor
             dl.AddText(new Vector2(x, textY), ImGui.GetColorU32(Theme.TextDim), badge);
         }
 
+        // Duplicate and remove: square buttons the height of the row, flush with the block's right edge.
+        var buttonsX = pos.X + width - buttonsW;
         ImGui.SameLine();
-        if (ImGuiComponents.IconButton(FontAwesomeIcon.Clone))
+        ImGui.SetCursorScreenPos(new Vector2(buttonsX, pos.Y));
+        if (SquareIconButton("##dup", FontAwesomeIcon.Clone, rowH, Theme.Text))
             Queue(() =>
             {
                 if (Sequence.Locate(node.Id) is var (l, i)) l.Insert(i + 1, node.Clone());
             });
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Duplicate");
         ImGui.SameLine();
-        if (ImGuiComponents.IconButton(FontAwesomeIcon.Times))
+        ImGui.SetCursorScreenPos(new Vector2(buttonsX + rowH + gap, pos.Y));
+        if (SquareIconButton("##del", FontAwesomeIcon.Times, rowH, Theme.Danger))
             Queue(() => Sequence.Remove(node.Id));
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(node.Kind == NodeKind.Loop && node.Children.Count > 0
             ? "Remove this loop and everything in it" : "Remove");
+    }
+
+    /// <summary>A size × size button with the icon centred; the icon takes <paramref name="hoverColor"/> on hover.</summary>
+    private static bool SquareIconButton(string id, FontAwesomeIcon icon, float size, Vector4 hoverColor)
+    {
+        var pos = ImGui.GetCursorScreenPos();
+        var clicked = ImGui.InvisibleButton(id, new Vector2(size, size));
+        var hovered = ImGui.IsItemHovered();
+        var active = ImGui.IsItemActive();
+        var dl = ImGui.GetWindowDrawList();
+        var bg = active ? new Vector4(1, 1, 1, 0.16f) : hovered ? new Vector4(1, 1, 1, 0.10f) : new Vector4(1, 1, 1, 0.04f);
+        dl.AddRectFilled(pos, pos + new Vector2(size, size), ImGui.GetColorU32(bg), 4f * ImGuiHelpers.GlobalScale);
+        using (ImRaii.PushFont(UiBuilder.IconFont))
+        {
+            var text = icon.ToIconString();
+            var ts = ImGui.CalcTextSize(text);
+            dl.AddText(pos + (new Vector2(size, size) - ts) / 2f, ImGui.GetColorU32(hovered ? hoverColor : Theme.TextDim), text);
+        }
+        return clicked;
     }
 
     /// <summary>

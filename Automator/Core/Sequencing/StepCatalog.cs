@@ -33,8 +33,11 @@ public static class StepCatalog
 {
     private static readonly Vector4 Green = new(0.42f, 0.82f, 0.46f, 1f);
     private static readonly Vector4 Amber = new(0.98f, 0.70f, 0.26f, 1f);
-    private static readonly Vector4 Gold = new(0.95f, 0.82f, 0.36f, 1f);
+    private static readonly Vector4 Violet = new(0.72f, 0.56f, 1.00f, 1f);
     private static readonly Vector4 Blue = new(0.45f, 0.66f, 1.00f, 1f);
+    private static readonly Vector4 Gold = new(0.95f, 0.82f, 0.36f, 1f);
+    private static readonly Vector4 Teal = new(0.36f, 0.84f, 0.78f, 1f);
+    private static readonly Vector4 Lime = new(0.66f, 0.86f, 0.36f, 1f);
 
     public static readonly IReadOnlyList<StepDefinition> All =
     [
@@ -44,10 +47,18 @@ public static class StepCatalog
         new("craft", "Craft", "Gathering & crafting", FontAwesomeIcon.Hammer, Amber,
             "Run an Artisan crafting list until it's done.",
             StepParameter.CraftList, "Artisan"),
-        new("sell-market", "Sell on Market", "Selling", FontAwesomeIcon.Coins, Gold,
-            "List items on the market board."),
-        new("gc-turnin", "Grand Company Turn-in", "Selling", FontAwesomeIcon.Flag, Blue,
+
+        new("collectable-turnin", "Collectable Turn-in", "Turn-ins", FontAwesomeIcon.Award, Violet,
+            "Hand in collectables at the collectables appraiser for scrips."),
+        new("gc-turnin", "Grand Company Turn-in", "Turn-ins", FontAwesomeIcon.Flag, Blue,
             "Hand in items to your Grand Company for seals."),
+
+        new("sell-market", "Sell on Market", "Buying & selling", FontAwesomeIcon.Coins, Gold,
+            "List items on the market board."),
+        new("sell-npc", "Sell to NPC", "Buying & selling", FontAwesomeIcon.Store, Teal,
+            "Sell items to a vendor for gil."),
+        new("buy-npc", "Buy from NPC", "Buying & selling", FontAwesomeIcon.ShoppingCart, Lime,
+            "Buy items from a vendor."),
     ];
 
     public static StepDefinition? Get(string id) => All.FirstOrDefault(s => s.Id == id);

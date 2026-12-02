@@ -206,7 +206,7 @@ public sealed class AutomateTab : ITab
         var scale = ImGuiHelpers.GlobalScale;
         var spacing = ImGui.GetStyle().ItemSpacing.X;
         var avail = ImGui.GetContentRegionAvail();
-        var loopW = 62f * scale;
+        var loopW = 72f * scale;
         var colW = MathF.Floor((avail.X - loopW - 2 * spacing) / 2f);
         var height = Math.Max(avail.Y, 200f * scale);
 
@@ -279,8 +279,12 @@ public sealed class AutomateTab : ITab
                 iconSize = ImGui.CalcTextSize(icon.ToIconString());
                 dl.AddText(new Vector2(pos.X + (w - iconSize.X) / 2f, pos.Y + size.Y * 0.28f), ImGui.GetColorU32(color), icon.ToIconString());
             }
-            var capSize = ImGui.CalcTextSize(caption);
-            dl.AddText(new Vector2(pos.X + (w - capSize.X) / 2f, pos.Y + size.Y * 0.28f + iconSize.Y + 4f * scale), ImGui.GetColorU32(Theme.TextDim), caption);
+            // Caption a little smaller than body text so "forever" fits the tile.
+            var capFont = ImGui.GetFont();
+            var capPx = ImGui.GetFontSize() * 0.85f;
+            var capSize = ImGui.CalcTextSize(caption) * 0.85f;
+            dl.AddText(capFont, capPx, new Vector2(pos.X + (w - capSize.X) / 2f, pos.Y + size.Y * 0.28f + iconSize.Y + 4f * scale),
+                ImGui.GetColorU32(Theme.TextDim), caption);
 
             ImGui.Dummy(new Vector2(0, 2f * scale));
         }

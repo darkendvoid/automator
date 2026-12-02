@@ -71,7 +71,7 @@ Three columns:
 
 | Left (narrow) | Middle | Right |
 | --- | --- | --- |
-| Loop types: **Loop × times** and **Loop forever** | The sequence (gold): blocks run top to bottom, once | Automations: Gather, Craft, Sell on Market, Grand Company Turn-in |
+| Loop types: **Loop × times** and **Loop forever** | The sequence (gold): blocks run top to bottom, once | Automations: Gather, Craft; Collectable Turn-in, Grand Company Turn-in; Sell on Market, Sell to NPC, Buy from NPC |
 
 - Drag a loop or an automation into the sequence, into the gaps between blocks or into a loop. Clicking a loop
   type, or double-clicking an automation, adds it at the end.

@@ -35,15 +35,19 @@ public sealed class FloatingWindow : Window
         });
     }
 
-    /// <summary>Follows the setting, so the Settings checkbox and the main window's title bar button drive it.
-    /// Hidden while Automator is disabled.</summary>
-    public override void PreOpenCheck() => IsOpen = plugin.IsEnabled && plugin.Configuration.ShowFloatingWindow;
+    private bool shownLastFrame;
 
-    /// <summary>The close button: remember it as hidden. (Closing because Automator was disabled doesn't count.)</summary>
-    public override void OnClose()
+    /// <summary>
+    /// Follows the setting, so the Settings checkbox and the main window's title bar button drive it. Hidden
+    /// while Automator is disabled. The close button sets IsOpen to false between frames: that is taken as
+    /// "hide it", so the setting is unticked (otherwise the setting would simply open it again).
+    /// </summary>
+    public override void PreOpenCheck()
     {
-        if (plugin.IsEnabled && plugin.Configuration.ShowFloatingWindow)
+        if (shownLastFrame && !IsOpen && plugin.IsEnabled && plugin.Configuration.ShowFloatingWindow)
             plugin.SetFloatingWindowVisible(false);
+        IsOpen = plugin.IsEnabled && plugin.Configuration.ShowFloatingWindow;
+        shownLastFrame = IsOpen;
     }
 
     public override void PreDraw()

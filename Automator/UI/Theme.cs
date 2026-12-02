@@ -96,7 +96,10 @@ public static class Theme
         Var(ImGuiStyleVar.WindowPadding, new Vector2(10, 10));
         Var(ImGuiStyleVar.FramePadding, new Vector2(7, 4));
         Var(ImGuiStyleVar.ItemSpacing, new Vector2(7, 6));
-        Var(ImGuiStyleVar.ItemInnerSpacing, new Vector2(5, 4));
+        // Dalamud places custom title bar buttons font-size + ItemInnerSpacing.X apart, starting from the
+        // close button, which ImGui puts FramePadding.X in from the edge. ItemInnerSpacing.X must stay larger
+        // than FramePadding.X or the first custom button overlaps the close button.
+        Var(ImGuiStyleVar.ItemInnerSpacing, new Vector2(9, 4));
         Var(ImGuiStyleVar.CellPadding, new Vector2(6, 4));
         Var(ImGuiStyleVar.WindowRounding, 7f);
         Var(ImGuiStyleVar.ChildRounding, 6f);
