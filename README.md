@@ -14,11 +14,13 @@ tab, gets a scroll bar only when its content doesn't fit. The title bar button s
   update, the plugin-change event), hides the floating window, blocks Start / Pause / Stop and installs, and
   greys out the tabs. On hooks everything up again. It is remembered between sessions; `/automator on` and
   `/automator off` do the same.
-- **Dashboard**: current state, elapsed time, Start / Pause / Stop, and an activity log.
+- **Dashboard**: current state, elapsed time, Start / Pause / Stop, pickers for the **Automation** (a saved
+  sequence), **Sell list** and **Buy list** a run uses (choosing one also switches the Automate, Sell or Buy tab;
+  locked while running), and an activity log. A run logs which sequence and lists it is using.
 - **Automate**: build a sequence of loops and automations by drag and drop (see below). **Start** runs it.
   Gather, Craft, Sell and Buy run so far; the other automations are skipped.
-- **Sell**: the list the Sell automation works through (see below), and **Sell now** to run it once.
-- **Buy**: the list the Buy automation keeps topped up from NPC vendors (see below), and **Buy now**.
+- **Sell**: the Sell lists (see below), and **Sell now** to run the one in use once.
+- **Buy**: the Buy lists, items kept topped up from NPC vendors (see below), and **Buy now**.
 - **Settings**: *Show floating window*, *Lock position*, chat messages on start / pause / stop,
   *Log out on error*, *Teleport Prior To Crafting* (a checkbox and where to: FC Workshop or FC House),
   *Retainer Location* (where Sell goes to find a summoning bell: FC Workshop or FC House; FC House is `/li ws`,
@@ -79,6 +81,7 @@ main window's title bar button.
 | `Core/GameData/GameUi.cs` | driving game windows: find, fire callbacks, click buttons, advance dialogue, read menus |
 | `Core/Selling/*` | the Sell list model; retainer texts from game data, bag and retainer reading, leaving the bell |
 | `Core/Sequencing/Run/SellStepRun.cs` | the Sell automation |
+| `Core/Lists/NamedLists.cs`, `UI/ListBar.cs` | the named Buy and Sell lists, which one is in use; the bar above them (pick, New, Duplicate, Rename, Delete) |
 | `Windows/Tabs/SellTab.cs`, `UI/ItemPicker.cs` | the Sell tab; the searchable item picker it shares with the While loop and the Buy tab |
 | `Core/Buying/VendorCatalog.cs` | what NPCs sell for gil, seals and scrips, who sells it, where they stand, and every zone's aetherytes and shards (game data) |
 | `Core/Buying/Deals.cs` | which currency a Buy row pays in, given its vendor, and the price |
@@ -117,7 +120,8 @@ Three columns:
 - Drag a block by its header to move it; drop it on the automations column to remove it. Each block has duplicate
   and remove buttons. Ctrl+click *Clear* empties the sequence.
 
-The toolbar saves and loads sequences: a dropdown of saved ones, **New**, **Save**, **Save As**, and **Delete**
+The toolbar saves and loads sequences: a dropdown of saved ones, **New**, **Save**, **Save As**, **Duplicate** (save what's
+on screen as a new sequence named "… (copy)" and switch to it; the original keeps what was last saved), and **Delete**
 (Ctrl+click). Each is a JSON file in `pluginConfigs/Automator/sequences/`. Changes not yet saved are flagged, and
 loading another sequence or starting a new one asks first. The sequence on screen is kept between sessions
 whether it was saved or not.
@@ -163,6 +167,11 @@ couldn't cancel is left paused in Artisan.
 
 ## Sell tab
 
+There can be several Sell lists. The bar on top picks the one in use (also on the Dashboard), which the tab shows
+and runs use, and has **New**, **Duplicate** (a copy of the list in use, switched to), **Rename** and **Delete**
+(Ctrl+click; the last list stays). Lists are saved with the configuration as they're edited. The single Sell list
+of earlier versions becomes the first, "Sell list".
+
 A list of items, one row each: **Item** (searchable, like the While loop's item picker), **Item ID** (filled in),
 **Sell to** (NPC or Market), and for Market items an **Amount** and a **Price** (gil each). *In bags* shows how
 many you have. **Sell now** runs the Sell automation once; the **Sell** step in a sequence runs the same thing.
@@ -187,6 +196,10 @@ skipped. Pause or Stop leaves the bell in the background; Resume plans again fro
 Old sequences with *Sell on Market* or *Sell to NPC* steps load with the single **Sell** step.
 
 ## Buy tab
+
+Buy lists work like Sell lists: several of them, the one in use picked on the tab or the Dashboard, and **New**,
+**Duplicate**, **Rename** and **Delete**. The earlier single list becomes "Buy list". Collectable Turn-in spends
+scrips with the Buy list in use.
 
 A list of items to keep topped up from NPC vendors, for gil, Grand Company seals or scrips: **Item**
 (searchable, and only items some NPC sells for gil, a Grand Company quartermaster trades for seals, or a scrip

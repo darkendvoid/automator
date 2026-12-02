@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Numerics;
 using Automator.Core.Buying;
+using Automator.Core.Lists;
 using Automator.Core.Sequencing;
 using Automator.UI;
 using Dalamud.Bindings.ImGui;
@@ -17,11 +18,13 @@ namespace Automator.Windows.Tabs;
 public sealed class BuyTab : ITab
 {
     private readonly Plugin plugin;
+    private readonly ListBar<BuyListData> lists;
     private readonly Func<uint, bool> buyable;
 
     public BuyTab(Plugin plugin)
     {
         this.plugin = plugin;
+        lists = new ListBar<BuyListData>(plugin.BuyLists, "buy", m => plugin.Controller.Activity.Add(Core.LogLevel.Info, m));
         buyable = id => plugin.Vendors.IsBuyable(id);
     }
 
@@ -33,9 +36,13 @@ public sealed class BuyTab : ITab
     {
         var running = plugin.Controller.IsActive;
         using (ImRaii.Disabled(running))
+        {
+            lists.Draw();
+            ImGui.Spacing();
             DrawToolbar();
+        }
         if (running)
-            ImGui.TextColored(Theme.Accent, "Running. Stop to change the Buy list.");
+            ImGui.TextColored(Theme.Accent, "Running. Stop to change or switch the Buy list.");
         if (!plugin.Vendors.IsReady)
             ImGui.TextDisabled("Reading the vendor list...");
         ImGui.Spacing();
@@ -47,11 +54,11 @@ public sealed class BuyTab : ITab
     {
         if (Widgets.IconLabelButton(FontAwesomeIcon.Plus, "Add item", Vector2.Zero))
         {
-            Config.BuyList.Add(new BuyEntry());
+            plugin.BuyLists.Active.Items.Add(new BuyEntry());
             plugin.SaveConfig();
         }
         ImGui.SameLine();
-        var canBuy = Config.BuyList.Any(e => e.ItemId != 0) && plugin.IsEnabled && plugin.Vendors.IsReady;
+        var canBuy = plugin.BuyLists.Active.Items.Any(e => e.ItemId != 0) && plugin.IsEnabled && plugin.Vendors.IsReady;
         using (ImRaii.Disabled(!canBuy))
         {
             if (Widgets.IconLabelButton(FontAwesomeIcon.ShoppingCart, "Buy now", Vector2.Zero, ButtonKind.Accent))
@@ -83,7 +90,7 @@ public sealed class BuyTab : ITab
     private void DrawTable()
     {
         var scale = ImGuiHelpers.GlobalScale;
-        var list = Config.BuyList;
+        var list = plugin.BuyLists.Active.Items;
         if (list.Count == 0)
         {
             ImGui.TextDisabled("Nothing to buy yet. Add an item to start the list.");

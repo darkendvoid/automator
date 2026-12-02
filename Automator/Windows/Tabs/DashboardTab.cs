@@ -1,5 +1,7 @@
 using System.Numerics;
+using System;
 using Automator.Core;
+using Automator.Core.Lists;
 using Automator.UI;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
@@ -11,8 +13,11 @@ namespace Automator.Windows.Tabs;
 /// <summary>What's running, the controls, and the activity log.</summary>
 public sealed class DashboardTab : ITab
 {
+    private const string ConfirmPopup = "Unsaved changes##dashConfirm";
+
     private readonly Plugin plugin;
     private int seenRevision = -1;
+    private string? loadAfterConfirm;
     private bool followLog = true;
 
     public DashboardTab(Plugin plugin) => this.plugin = plugin;
@@ -40,7 +45,7 @@ public sealed class DashboardTab : ITab
         ImGui.PopTextWrapPos();
         ImGui.Spacing();
 
-        Widgets.KeyValue("Automation", c.Selected?.Name ?? "None");
+        Widgets.KeyValue(c.IsActive ? "Running" : "Last run", c.Selected?.Name ?? "None");
         if (plugin.Runner.Round > 0)
             Widgets.KeyValue("Round", plugin.Runner.Round.ToString());
         Widgets.KeyValue("Elapsed", Widgets.FormatElapsed(c.Elapsed));
@@ -50,9 +55,89 @@ public sealed class DashboardTab : ITab
         ControlButtons.Draw(c, 34f * ImGuiHelpers.GlobalScale);
 
         ImGui.Spacing();
+        using (ImRaii.Disabled(c.IsActive))
+            DrawChoices();
+        if (c.IsActive && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip("Stop to switch.");
+        DrawConfirmPopup();
+
+        ImGui.Spacing();
         ImGui.PushTextWrapPos(0);
-        ImGui.TextDisabled("Start runs the sequence on the Automate tab, over and over until you stop it.");
+        ImGui.TextDisabled("Start runs the chosen automation over and over until you stop it, with the chosen Sell and Buy lists. " +
+                           "Choosing here also switches the Automate, Sell and Buy tabs.");
         ImGui.PopTextWrapPos();
+    }
+
+    /// <summary>The automation (a saved sequence) and the Sell and Buy lists a run uses.</summary>
+    private void DrawChoices()
+    {
+        var scale = ImGuiHelpers.GlobalScale;
+        var labelW = 80f * scale;
+
+        Label("Automation", labelW);
+        ImGui.SetNextItemWidth(-1);
+        var cfg = plugin.Configuration;
+        var dirty = plugin.SequenceDirty;
+        var current = cfg.SequenceName is { } name ? dirty ? $"{name} (unsaved changes)" : name : "New sequence (not saved)";
+        using (var combo = ImRaii.Combo("##dashSequence", current))
+        {
+            if (combo)
+            {
+                var names = plugin.Sequences.Names;
+                if (names.Count == 0) ImGui.TextDisabled("Nothing saved yet (Automate tab).");
+                foreach (var n in names)
+                {
+                    if (!ImGui.Selectable(n, n == cfg.SequenceName) || (n == cfg.SequenceName && !dirty)) continue;
+                    if (dirty) loadAfterConfirm = n;
+                    else plugin.LoadSequence(n);
+                }
+            }
+        }
+
+        Label("Sell list", labelW);
+        ImGui.SetNextItemWidth(-1);
+        ListBar<SellListData>.Combo(plugin.SellLists, "##dashSell");
+
+        Label("Buy list", labelW);
+        ImGui.SetNextItemWidth(-1);
+        ListBar<BuyListData>.Combo(plugin.BuyLists, "##dashBuy");
+    }
+
+    private static void Label(string text, float width)
+    {
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextDisabled(text);
+        ImGui.SameLine(width);
+    }
+
+    private void DrawConfirmPopup()
+    {
+        if (loadAfterConfirm != null && !ImGui.IsPopupOpen(ConfirmPopup))
+            ImGui.OpenPopup(ConfirmPopup);
+
+        ImGui.SetNextWindowSize(new Vector2(400 * ImGuiHelpers.GlobalScale, 0));
+        using var popup = ImRaii.PopupModal(ConfirmPopup, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove);
+        if (!popup) return;
+
+        var current = plugin.Configuration.SequenceName is { } n ? $"\"{n}\"" : "the new sequence";
+        ImGui.PushTextWrapPos(0);
+        ImGui.TextUnformatted($"Load \"{loadAfterConfirm}\"? Your unsaved changes to {current} on the Automate tab will be lost.");
+        ImGui.PopTextWrapPos();
+        ImGui.Spacing();
+
+        var w = (ImGui.GetContentRegionAvail().X - ImGui.GetStyle().ItemSpacing.X) / 2f;
+        if (Widgets.DangerButton("Discard changes", new Vector2(w, 0)))
+        {
+            if (loadAfterConfirm != null) plugin.LoadSequence(loadAfterConfirm);
+            loadAfterConfirm = null;
+            ImGui.CloseCurrentPopup();
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("Cancel", new Vector2(w, 0)))
+        {
+            loadAfterConfirm = null;
+            ImGui.CloseCurrentPopup();
+        }
     }
 
     private void DrawActivity()

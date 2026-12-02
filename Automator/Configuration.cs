@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Automator.Core.Buying;
+using Automator.Core.Lists;
 using Automator.Core.Selling;
 using Automator.Core.Sequencing;
 using Automator.Core.Sequencing.Run;
@@ -45,11 +46,49 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Where the Sell step goes to find a summoning bell.</summary>
     public Destination RetainerLocation { get; set; } = Destination.FcWorkshop;
 
-    /// <summary>The Buy tab's list.</summary>
-    public List<BuyEntry> BuyList { get; set; } = new();
+    /// <summary>The Buy tab's lists, and the one in use (shown on the Buy tab, used by runs).</summary>
+    public List<BuyListData> BuyLists { get; set; } = new();
 
-    /// <summary>The Sell tab's list.</summary>
-    public List<SellEntry> SellList { get; set; } = new();
+    public Guid ActiveBuyList { get; set; }
+
+    /// <summary>The Sell tab's lists, and the one in use.</summary>
+    public List<SellListData> SellLists { get; set; } = new();
+
+    public Guid ActiveSellList { get; set; }
+
+    /// <summary>Before 0.17 there was one Buy list and one Sell list; read once into <see cref="BuyLists"/> / <see cref="SellLists"/>.</summary>
+    public List<BuyEntry>? BuyList { get; set; }
+
+    public List<SellEntry>? SellList { get; set; }
+
+    /// <summary>Moves the pre-0.17 single lists into the named lists. True when something changed.</summary>
+    public bool MigrateLists()
+    {
+        var changed = false;
+        if (BuyList != null)
+        {
+            if (BuyLists.Count == 0 && BuyList.Count > 0)
+            {
+                var list = new BuyListData { Name = "Buy list", Items = BuyList };
+                BuyLists.Add(list);
+                ActiveBuyList = list.Id;
+            }
+            BuyList = null;
+            changed = true;
+        }
+        if (SellList != null)
+        {
+            if (SellLists.Count == 0 && SellList.Count > 0)
+            {
+                var list = new SellListData { Name = "Sell list", Items = SellList };
+                SellLists.Add(list);
+                ActiveSellList = list.Id;
+            }
+            SellList = null;
+            changed = true;
+        }
+        return changed;
+    }
 
     /// <summary>When a run stops because of an error, log the character out.</summary>
     public bool LogoutOnError { get; set; }

@@ -113,6 +113,7 @@ public sealed class SequenceRunner : IAutomation
             c.Stop(problems.Count == 1 ? $"Can't start: {problems[0]}" : $"Can't start: {problems.Count} problems (see the Dashboard log)");
             return;
         }
+        LogLists(c);
         frames.Add(new Frame(nodes, null, DateTime.Now));
         round = 1;
         waitForCharacter = true;
@@ -335,7 +336,7 @@ public sealed class SequenceRunner : IAutomation
     private IStepRun SellRun(AutomationController c)
     {
         var cfg = plugin.Configuration;
-        var list = cfg.SellList.Select(e => new SellEntry
+        var list = plugin.SellLists.Active.Items.Select(e => new SellEntry
         {
             Id = e.Id, ItemId = e.ItemId, ItemName = e.ItemName, Target = e.Target, Amount = e.Amount, Price = e.Price,
         }).ToList();
@@ -347,7 +348,7 @@ public sealed class SequenceRunner : IAutomation
     /// <summary>The Buy step: the Buy tab's list as it is now.</summary>
     private IStepRun BuyRun(AutomationController c) => BuyRun(c, BuyListCopy());
 
-    private List<BuyEntry> BuyListCopy() => plugin.Configuration.BuyList.Select(e => new BuyEntry
+    private List<BuyEntry> BuyListCopy() => plugin.BuyLists.Active.Items.Select(e => new BuyEntry
     {
         Id = e.Id, ItemId = e.ItemId, ItemName = e.ItemName, Vendor = e.Vendor, Amount = e.Amount,
     }).ToList();
@@ -480,11 +481,23 @@ public sealed class SequenceRunner : IAutomation
         return problems.Distinct().ToList();
     }
 
+    /// <summary>Names the Buy and Sell lists the run will use, when it has a step that uses them.</summary>
+    private void LogLists(AutomationController c)
+    {
+        var steps = All(nodes).Select(n => n.StepType).ToHashSet();
+        var used = new List<string>();
+        if (!once && plugin.Configuration.SequenceName is { } seq) used.Add($"sequence \"{seq}\"");
+        if (steps.Contains("sell")) used.Add($"Sell list \"{plugin.SellLists.Active.Name}\"");
+        if (steps.Contains("buy") || steps.Contains("collectables-gathered") || steps.Contains("collectables-crafted"))
+            used.Add($"Buy list \"{plugin.BuyLists.Active.Name}\"");
+        if (used.Count > 0) c.Activity.Add(LogLevel.Info, $"Using {string.Join(", ", used)}");
+    }
+
     private void CheckSell(List<string> problems)
     {
         var cfg = plugin.Configuration;
-        if (!cfg.SellList.Any(e => e.ItemId != 0))
-            problems.Add("Sell: the Sell tab's list is empty.");
+        if (!plugin.SellLists.Active.Items.Any(e => e.ItemId != 0))
+            problems.Add($"Sell: the Sell list \"{plugin.SellLists.Active.Name}\" is empty.");
         if (!plugin.Dependencies.IsLoaded(LifestreamIpc.InternalName))
             problems.Add($"Sell needs Lifestream to get to the Retainer Location ({DestinationText.Name(cfg.RetainerLocation)}), and it isn't installed or enabled (Plugins tab).");
         if (!plugin.Dependencies.IsLoaded("vnavmesh"))
@@ -514,8 +527,8 @@ public sealed class SequenceRunner : IAutomation
 
     private void CheckBuy(List<string> problems)
     {
-        if (!plugin.Configuration.BuyList.Any(e => e.ItemId != 0))
-            problems.Add("Buy: the Buy tab's list is empty.");
+        if (!plugin.BuyLists.Active.Items.Any(e => e.ItemId != 0))
+            problems.Add($"Buy: the Buy list \"{plugin.BuyLists.Active.Name}\" is empty.");
         if (!plugin.Dependencies.IsLoaded(LifestreamIpc.InternalName))
             problems.Add("Buy needs Lifestream to travel to vendors, and it isn't installed or enabled (Plugins tab).");
         if (!plugin.Dependencies.IsLoaded("vnavmesh"))

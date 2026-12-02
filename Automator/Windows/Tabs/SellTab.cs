@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Numerics;
 using Automator.Core.Selling;
+using Automator.Core.Lists;
 using Automator.Core.Sequencing;
 using Automator.Core.Sequencing.Run;
 using Automator.UI;
@@ -19,8 +20,13 @@ namespace Automator.Windows.Tabs;
 public sealed class SellTab : ITab
 {
     private readonly Plugin plugin;
+    private readonly ListBar<SellListData> lists;
 
-    public SellTab(Plugin plugin) => this.plugin = plugin;
+    public SellTab(Plugin plugin)
+    {
+        this.plugin = plugin;
+        lists = new ListBar<SellListData>(plugin.SellLists, "sell", m => plugin.Controller.Activity.Add(Core.LogLevel.Info, m));
+    }
 
     public string Title => "Sell";
 
@@ -30,9 +36,13 @@ public sealed class SellTab : ITab
     {
         var running = plugin.Controller.IsActive;
         using (ImRaii.Disabled(running))
+        {
+            lists.Draw();
+            ImGui.Spacing();
             DrawToolbar();
+        }
         if (running)
-            ImGui.TextColored(Theme.Accent, "Running. Stop to change the Sell list.");
+            ImGui.TextColored(Theme.Accent, "Running. Stop to change or switch the Sell list.");
         ImGui.Spacing();
         using (ImRaii.Disabled(running))
             DrawTable();
@@ -42,11 +52,11 @@ public sealed class SellTab : ITab
     {
         if (Widgets.IconLabelButton(FontAwesomeIcon.Plus, "Add item", new Vector2(0, 0)))
         {
-            Config.SellList.Add(new SellEntry());
+            plugin.SellLists.Active.Items.Add(new SellEntry());
             plugin.SaveConfig();
         }
         ImGui.SameLine();
-        var canSell = Config.SellList.Any(e => e.ItemId != 0) && plugin.IsEnabled;
+        var canSell = plugin.SellLists.Active.Items.Any(e => e.ItemId != 0) && plugin.IsEnabled;
         using (ImRaii.Disabled(!canSell))
         {
             if (Widgets.IconLabelButton(FontAwesomeIcon.Coins, "Sell now", new Vector2(0, 0), ButtonKind.Accent))
@@ -68,7 +78,7 @@ public sealed class SellTab : ITab
     private void DrawTable()
     {
         var scale = ImGuiHelpers.GlobalScale;
-        var list = Config.SellList;
+        var list = plugin.SellLists.Active.Items;
         if (list.Count == 0)
         {
             ImGui.TextDisabled("Nothing to sell yet. Add an item to start the list.");

@@ -4,6 +4,7 @@ using Automator.Core.Dependencies;
 using Automator.Core.Buying;
 using Automator.Core.Collectables;
 using Automator.Core.GameData;
+using Automator.Core.Lists;
 using Automator.Core.Selling;
 using Automator.Core.Sequencing;
 using Automator.Core.Sequencing.Run;
@@ -42,6 +43,8 @@ public sealed class Plugin : IDalamudPlugin
     public DependencyService Dependencies { get; }
     public AutoRetainerIntegration AutoRetainer { get; }
     public SequenceLibrary Sequences { get; }
+    public ListBook<BuyListData> BuyLists { get; }
+    public ListBook<SellListData> SellLists { get; }
     public GatherListSource GatherLists { get; }
     public ArtisanIpc Artisan { get; }
     public GatherBuddyIpc GatherBuddy { get; }
@@ -77,6 +80,11 @@ public sealed class Plugin : IDalamudPlugin
         Controller.StateChanged += OnStateChanged;
         Dependencies = new DependencyService(PluginInterface, Log);
         Sequences = new SequenceLibrary(PluginInterface.ConfigDirectory, Log);
+        if (Configuration.MigrateLists()) SaveConfig();
+        BuyLists = new ListBook<BuyListData>("Buy list", () => Configuration.BuyLists, () => Configuration.ActiveBuyList,
+            id => Configuration.ActiveBuyList = id, name => new BuyListData { Name = name }, (l, name) => l.CopyAs(name), SaveConfig);
+        SellLists = new ListBook<SellListData>("Sell list", () => Configuration.SellLists, () => Configuration.ActiveSellList,
+            id => Configuration.ActiveSellList = id, name => new SellListData { Name = name }, (l, name) => l.CopyAs(name), SaveConfig);
         GatherLists = new GatherListSource(PluginInterface.ConfigDirectory.Parent!, Log);
         Artisan = new ArtisanIpc(PluginInterface, Log);
         Items = new ItemCatalog(DataManager, Log);
@@ -127,6 +135,26 @@ public sealed class Plugin : IDalamudPlugin
     }
 
     public void SaveConfig() => PluginInterface.SavePluginConfig(Configuration);
+
+    /// <summary>True when the sequence on the Automate tab differs from what was last saved or loaded.</summary>
+    public bool SequenceDirty
+        => SequenceLibrary.Snapshot(Configuration.Sequence) != (Configuration.SequenceSnapshot ?? SequenceLibrary.Snapshot(new Sequence()));
+
+    /// <summary>Loads a saved sequence onto the Automate tab (what Start runs). False, logged, when it can't be read.</summary>
+    public bool LoadSequence(string name)
+    {
+        var loaded = Sequences.Load(name);
+        if (loaded == null)
+        {
+            Controller.Activity.Add(LogLevel.Error, $"Couldn't load \"{name}\" (see /xllog)");
+            return false;
+        }
+        Configuration.Sequence = loaded;
+        Configuration.SequenceName = name;
+        Configuration.SequenceSnapshot = SequenceLibrary.Snapshot(loaded);
+        SaveConfig();
+        return true;
+    }
 
     public void OpenMainWindow()
     {

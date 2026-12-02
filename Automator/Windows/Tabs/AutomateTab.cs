@@ -52,7 +52,7 @@ public sealed class AutomateTab : ITab
     private SequenceLibrary Library => plugin.Sequences;
 
     /// <summary>True when the sequence differs from what was last saved or loaded.</summary>
-    private bool Dirty => SequenceLibrary.Snapshot(Config.Sequence) != (Config.SequenceSnapshot ?? SequenceLibrary.Snapshot(new Sequence()));
+    private bool Dirty => plugin.SequenceDirty;
 
     public void Draw()
     {
@@ -126,6 +126,15 @@ public sealed class AutomateTab : ITab
         Tip("Save under a new name.");
 
         ImGui.SameLine();
+        if (Widgets.IconLabelButton(FontAwesomeIcon.Clone, "Duplicate##seqDup", new Vector2(100f * scale, 0)))
+            PromptForName(UniqueCopyName(name ?? "New sequence"));
+        Tip(name == null
+            ? "Save what's on screen as a new sequence."
+            : dirty
+                ? $"Save what's on screen (with its unsaved changes) as a new sequence and switch to it.\n\"{name}\" keeps what was last saved."
+                : $"Copy \"{name}\" to a new sequence and switch to it.");
+
+        ImGui.SameLine();
         using (ImRaii.Disabled(name == null || !ImGui.GetIO().KeyCtrl))
         {
             if (Widgets.IconLabelButton(FontAwesomeIcon.Trash, "Delete##seqDelete", new Vector2(80f * scale, 0), ButtonKind.Danger) && name != null)
@@ -150,6 +159,15 @@ public sealed class AutomateTab : ITab
         }
     }
 
+    /// <summary>"Name (copy)", or "Name (copy 2)"... when that's saved already.</summary>
+    private string UniqueCopyName(string name)
+    {
+        var copy = SequenceLibrary.CleanName($"{name} (copy)");
+        for (var n = 2; Library.Exists(copy); n++)
+            copy = SequenceLibrary.CleanName($"{name} (copy {n})");
+        return copy;
+    }
+
     private string Describe() => Config.SequenceName is { } n ? $" to \"{n}\"" : " to the new sequence";
 
     /// <summary>Runs <paramref name="action"/> now, or after a confirmation when there's unsaved work.</summary>
@@ -164,19 +182,7 @@ public sealed class AutomateTab : ITab
         confirmAction = action;
     }
 
-    private void Load(string name)
-    {
-        var loaded = Library.Load(name);
-        if (loaded == null)
-        {
-            plugin.Controller.Activity.Add(Core.LogLevel.Error, $"Couldn't load \"{name}\" (see /xllog)");
-            return;
-        }
-        Config.Sequence = loaded;
-        Config.SequenceName = name;
-        Config.SequenceSnapshot = SequenceLibrary.Snapshot(loaded);
-        plugin.SaveConfig();
-    }
+    private void Load(string name) => plugin.LoadSequence(name);
 
     private void NewSequence()
     {
