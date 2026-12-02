@@ -4,6 +4,7 @@ using System.Linq;
 using Automator.Core.GameData;
 using Automator.Integrations.Artisan;
 using Automator.Integrations.GatherBuddy;
+using Automator.Integrations.Lifestream;
 
 namespace Automator.Core.Sequencing.Run;
 
@@ -241,10 +242,20 @@ public sealed class SequenceRunner : IAutomation
     {
         "gather" when node.Parameter is { } list
             => new GatherStepRun(plugin.GatherBuddy, plugin.GatherLists, list, m => c.Activity.Add(LogLevel.Warning, m)),
-        "craft" when int.TryParse(node.Parameter, out var id)
-            => new CraftStepRun(plugin.Artisan, id, node.ParameterLabel ?? $"list {id}"),
+        "craft" when int.TryParse(node.Parameter, out var id) => CraftRun(c, id, node.ParameterLabel ?? $"list {id}"),
         _ => null,
     };
+
+    /// <summary>The Craft step, with the trip from Settings' "Teleport Prior To Crafting" first when it's on.</summary>
+    private IStepRun CraftRun(AutomationController c, int listId, string listName)
+    {
+        var craft = new CraftStepRun(plugin.Artisan, listId, listName);
+        var cfg = plugin.Configuration;
+        if (!cfg.TeleportBeforeCrafting) return craft;
+        var travel = new TravelStepRun(plugin.Lifestream, Plugin.ClientState, Plugin.Condition, cfg.TeleportBeforeCraftingTo);
+        return new ChainRun([travel, craft], (outcome, message)
+            => c.Activity.Add(outcome == StepOutcome.Done ? LogLevel.Success : LogLevel.Warning, message));
+    }
 
     private void EndStep(AutomationController c, StepOutcome outcome)
     {
@@ -300,6 +311,8 @@ public sealed class SequenceRunner : IAutomation
                     if (!int.TryParse(node.Parameter, out _)) problems.Add("A Craft step has no crafting list chosen.");
                     if (!plugin.Dependencies.IsLoaded(ArtisanIpc.InternalName))
                         problems.Add("Craft needs Artisan, which isn't installed or enabled (Plugins tab).");
+                    if (plugin.Configuration.TeleportBeforeCrafting && !plugin.Dependencies.IsLoaded(LifestreamIpc.InternalName))
+                        problems.Add("Teleport Prior To Crafting needs Lifestream, which isn't installed or enabled (Plugins tab).");
                     break;
                 default:
                     unsupported.Add(StepName(node));

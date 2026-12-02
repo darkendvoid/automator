@@ -1,5 +1,6 @@
 using System;
 using Automator.Core.Sequencing;
+using Automator.Core.Sequencing.Run;
 using Dalamud.Configuration;
 
 namespace Automator;
@@ -32,6 +33,11 @@ public sealed class Configuration : IPluginConfiguration
 
     /// <summary>The sequence as it was when last loaded or saved, to tell whether it has unsaved changes.</summary>
     public string? SequenceSnapshot { get; set; }
+
+    /// <summary>Before each Craft step, travel with Lifestream to <see cref="TeleportBeforeCraftingTo"/>.</summary>
+    public bool TeleportBeforeCrafting { get; set; }
+
+    public CraftTeleport TeleportBeforeCraftingTo { get; set; } = CraftTeleport.FcWorkshop;
 
     /// <summary>Print start, pause and stop messages to chat.</summary>
     public bool ChatNotifications { get; set; } = true;

@@ -1,5 +1,10 @@
+using System;
+using Automator.Core.Sequencing.Run;
+using Automator.Integrations.Lifestream;
 using Automator.UI;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility;
+using Dalamud.Interface.Utility.Raii;
 
 namespace Automator.Windows.Tabs;
 
@@ -73,5 +78,34 @@ public sealed class SettingsTab : ITab
             cfg.ChatNotifications = chat;
             plugin.SaveConfig();
         }
+
+        ImGui.Spacing();
+        var teleport = cfg.TeleportBeforeCrafting;
+        if (ImGui.Checkbox("Teleport Prior To Crafting", ref teleport))
+        {
+            cfg.TeleportBeforeCrafting = teleport;
+            plugin.SaveConfig();
+        }
+        Widgets.HelpMarker(
+            "Before each Craft step, travel there with Lifestream and wait until the character has arrived, " +
+            "then start the Artisan list. Nothing happens if the character is already there.\n" +
+            "FC Workshop: Lifestream's \"/li ws\" (the Free Company house, then into the workshop).");
+
+        using (ImRaii.Disabled(!cfg.TeleportBeforeCrafting))
+        {
+            ImGui.SetNextItemWidth(Math.Min(220f * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X));
+            using var combo = ImRaii.Combo("##teleportTo", CraftTeleportText.Name(cfg.TeleportBeforeCraftingTo));
+            if (combo)
+            {
+                foreach (var t in Enum.GetValues<CraftTeleport>())
+                {
+                    if (!ImGui.Selectable(CraftTeleportText.Name(t), cfg.TeleportBeforeCraftingTo == t)) continue;
+                    cfg.TeleportBeforeCraftingTo = t;
+                    plugin.SaveConfig();
+                }
+            }
+        }
+        if (cfg.TeleportBeforeCrafting && !plugin.Dependencies.IsLoaded(LifestreamIpc.InternalName))
+            ImGui.TextColored(Theme.Orange, "Needs Lifestream (Plugins tab)");
     }
 }

@@ -7,6 +7,7 @@ using Automator.Core.Sequencing.Run;
 using Automator.Integrations.Artisan;
 using Automator.Integrations.AutoRetainer;
 using Automator.Integrations.GatherBuddy;
+using Automator.Integrations.Lifestream;
 using Automator.Windows;
 using Dalamud.Game.Command;
 using Dalamud.Interface.Windowing;
@@ -28,6 +29,7 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static IObjectTable ObjectTable { get; private set; } = null!;
     [PluginService] internal static IPlayerState PlayerState { get; private set; } = null!;
     [PluginService] internal static IDataManager DataManager { get; private set; } = null!;
+    [PluginService] internal static IClientState ClientState { get; private set; } = null!;
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
 
     public Configuration Configuration { get; }
@@ -38,6 +40,7 @@ public sealed class Plugin : IDalamudPlugin
     public GatherListSource GatherLists { get; }
     public ArtisanIpc Artisan { get; }
     public GatherBuddyIpc GatherBuddy { get; }
+    public LifestreamIpc Lifestream { get; }
     public SequenceRunner Runner { get; }
     public ItemCatalog Items { get; }
     public string Version { get; }
@@ -62,6 +65,7 @@ public sealed class Plugin : IDalamudPlugin
         Artisan = new ArtisanIpc(PluginInterface, Log);
         Items = new ItemCatalog(DataManager, Log);
         GatherBuddy = new GatherBuddyIpc(PluginInterface, Log);
+        Lifestream = new LifestreamIpc(PluginInterface, Log);
         Runner = new SequenceRunner(this);
         Controller.Select(Runner);
         AutoRetainer = new AutoRetainerIntegration(PluginInterface, Configuration, Controller, Dependencies,
