@@ -24,7 +24,7 @@ tab, gets a scroll bar only when its content doesn't fit. The title bar button s
 - **Buy**: the Buy lists, items kept topped up from NPC vendors and the market board (see below), and **Buy now**.
 - **Settings**, in three panes:
   - *General*: *Chat messages on start, pause and stop*, *Log out on error*, *At the scrip cap, keep collectables
-    and carry on*, *Collectable turn-in location* (Nearest, or a named appraiser), *Debug Logging* (also write the Activity stream to the Dalamud log, marked `[Activity]`),
+    and carry on*, *Collectable turn-in location* (Nearest, or a named appraiser; also where scrips are spent), *Debug Logging* (also write the Activity stream to the Dalamud log, marked `[Activity]`),
     *Wait for timed nodes up to* (minutes, for Gather), *Teleport Prior To Crafting* (a checkbox and where to: FC
     Workshop or FC House), and under a *Floating window* heading, *Show floating window* and *Lock position*.
   - *Retainers*: *Enable AutoRetainer integration* (see below) with its live status; *Retainer Location For
@@ -264,7 +264,9 @@ in a sequence does the same.
 - **Grand Company (seals)**: your Grand Company's quartermaster (storm, serpent or flame). Only items your own
   Grand Company trades; items above your rank are skipped with a note.
 - **Scrip exchange (nearest)**, or **Scrip exchange: *name (zone)***: a scrip exchange, for the purple and orange
-  crafters' and gatherers' scrips (the ones collectables are turned in for). The exchange window only lists the
+  crafters' and gatherers' scrips (the ones collectables are turned in for). "Nearest" (and Auto) means the exchange
+  beside the appraiser picked in Settings (*Collectable turn-in location*) when that one trades the item, otherwise
+  the one in this zone, otherwise the one nearest an attuned aetheryte. The exchange window only lists the
   categories and shops a character has unlocked, so the item is found by its category and shop *names*; when it
   isn't there, every shop of that category and then the others are looked through, and where it was found is
   remembered for the session.

@@ -266,7 +266,9 @@ public sealed class SettingsTab : ITab
         ImGui.AlignTextToFramePadding();
         ImGui.TextUnformatted("Collectable turn-in location");
         Widgets.HelpMarker(
-            "Which collectable appraiser the Turn In Collectables steps go to.\n" +
+            "Which collectable appraiser the Turn In Collectables steps go to, and the scrip exchange beside it for " +
+            "Buy rows bought with scrips (on Auto or the nearest scrip exchange; a row pinned to a named exchange keeps " +
+            "it, and an item that exchange doesn't trade is bought at the nearest one).\n" +
             "Nearest: the one this character has unlocked that's closest to an attuned aetheryte, or the one in the zone " +
             "you're in.\nA named one: always that one. If the character hasn't unlocked it (its quest isn't done) or " +
             "can't reach it, the step says so and goes to the nearest instead.");

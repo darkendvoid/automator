@@ -363,7 +363,8 @@ public sealed class SequenceRunner : IAutomation
     private IStepRun BuyRun(AutomationController c, IReadOnlyList<BuyEntry> list)
     {
         var npc = new BuyStepRun(list, plugin.Vendors, plugin.Deals, plugin.Shops, plugin.ShopExit, plugin.Lifestream, plugin.Vnavmesh,
-            Plugin.ObjectTable, Plugin.ClientState, trip => Travel(c, trip), () => GoTo(c, Destination.FcHouse), c.Activity.Add);
+            Plugin.ObjectTable, Plugin.ClientState, trip => Travel(c, trip), () => GoTo(c, Destination.FcHouse), PickedAppraiser,
+            c.Activity.Add);
 
         // Rows bought on the market board: after the NPC vendors.
         var market = new List<MarketStepRun.Row>();
@@ -433,6 +434,18 @@ public sealed class SequenceRunner : IAutomation
             return new FailedRun($"No summoning bell found in {Cities.Name(city)} (or no attuned aetheryte there).");
         return new VisitNpcRun(bell, () => plugin.GameUi.IsReady("RetainerList"), plugin.Vendors, plugin.Shops, plugin.Lifestream,
             plugin.Vnavmesh, Plugin.ObjectTable, Plugin.ClientState, trip => Travel(c, trip), m => c.Activity.Add(LogLevel.Info, m));
+    }
+
+    /// <summary>
+    /// The collectable appraiser picked in Settings, when this character can use it: scrips are spent at the
+    /// exchange beside it too. Null for Nearest.
+    /// </summary>
+    private VendorSpot? PickedAppraiser()
+    {
+        var key = plugin.Configuration.CollectableAppraiser;
+        if (key.Length == 0) return null;
+        var picked = plugin.Vendors.Appraisers.FirstOrDefault(a => a.Spot.Key == key);
+        return picked != null && Appraisers.Unlocked(picked) && Appraisers.Reachable(picked) ? picked.Spot : null;
     }
 
     /// <summary>A trip with Lifestream, with the usual retries.</summary>

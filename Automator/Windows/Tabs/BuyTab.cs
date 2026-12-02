@@ -314,7 +314,8 @@ public sealed class BuyTab : ITab
                     offer == null ? Capitalise(whyNot ?? "") + "." : $"Your Grand Company's quartermaster. Needs rank {offer.Rank} (you're {Currencies.GrandCompanyRank()}).");
         }
         if (item.ForScrips)
-            Option(BuyEntry.ScripVendor, "Scrip exchange (nearest)", "The scrip exchange in this zone, else the one nearest an attuned aetheryte.");
+            Option(BuyEntry.ScripVendor, "Scrip exchange (nearest)", "The scrip exchange beside the collectable appraiser picked in Settings (Collectable turn-in location); " +
+                "with Nearest there, the scrip exchange in this zone, else the one nearest an attuned aetheryte.");
 
         if (item.ForGil && item.Spots.Count > 0)
         {

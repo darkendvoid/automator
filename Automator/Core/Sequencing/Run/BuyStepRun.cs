@@ -96,8 +96,9 @@ public sealed unsafe class BuyStepRun : IStepRun
 
     public BuyStepRun(IReadOnlyList<BuyEntry> list, VendorCatalog catalog, Deals deals, ShopScreens shops, ShopExit exit,
         LifestreamIpc lifestream, VnavmeshIpc vnavmesh, IObjectTable objects, IClientState clientState,
-        Func<Trip, IStepRun> travelTo, Func<IStepRun> toFcHouse, Action<LogLevel, string> log)
+        Func<Trip, IStepRun> travelTo, Func<IStepRun> toFcHouse, Func<VendorSpot?> scripNear, Action<LogLevel, string> log)
     {
+        this.scripNear = scripNear;
         this.list = list;
         this.catalog = catalog;
         this.deals = deals;
@@ -230,6 +231,12 @@ public sealed unsafe class BuyStepRun : IStepRun
         }
     }
 
+    /// <summary>
+    /// Where scrip rows on the nearest exchange go instead: the exchange beside this spot (the collectable appraiser
+    /// picked in Settings), when one there trades the item. Null for the nearest.
+    /// </summary>
+    private readonly Func<VendorSpot?> scripNear;
+
     /// <summary>The vendor for a row: (visit key, spot or null for the FC house, label), or (null, null, why not).</summary>
     private (string? Key, VendorSpot? Spot, string Label) Choose(BuyEntry entry, BuyableItem item, VendorKind kind)
     {
@@ -248,7 +255,7 @@ public sealed unsafe class BuyStepRun : IStepRun
                 var picked = item.ScripSpots.FirstOrDefault(s => s.Key == entry.Vendor);
                 return picked != null ? (picked.Key, picked, picked.Label) : (null, null, "the chosen scrip exchange no longer trades it (pick another)");
             }
-            var exchange = Nearest(item.ScripSpots);
+            var exchange = BesideAppraiser(item.ScripSpots) ?? Nearest(item.ScripSpots);
             return exchange != null
                 ? (exchange.Key, exchange, exchange.Label)
                 : (null, null, "none of the scrip exchanges that trade it is near an aetheryte this character has attuned to");
@@ -270,6 +277,16 @@ public sealed unsafe class BuyStepRun : IStepRun
         return best != null
             ? (best.Key, best, best.Label)
             : (null, null, "none of its vendors is near an aetheryte this character has attuned to");
+    }
+
+    /// <summary>The exchange in the zone of the appraiser picked in Settings (the closest to it), or null.</summary>
+    private VendorSpot? BesideAppraiser(IReadOnlyList<VendorSpot> spots)
+    {
+        var appraiser = scripNear();
+        return appraiser == null
+            ? null
+            : spots.Where(s => s.Territory == appraiser.Territory)
+                .OrderBy(s => Vector3.Distance(s.Position, appraiser.Position)).FirstOrDefault();
     }
 
     /// <summary>One in the zone the character is in (the closest), else the one nearest an attuned aetheryte or shard.</summary>
