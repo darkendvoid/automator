@@ -32,8 +32,10 @@ public sealed class AboutTab : ITab
             Bullet("GatherBuddy Reborn: gathering, from its auto-gather lists.");
             Bullet("Artisan: crafting, from its crafting lists.");
             Bullet("Lifestream: teleports, the aethernet, world changes, going home.");
-            Bullet("vnavmesh: walking to NPCs and market boards.");
-            Bullet("AutoRetainer: retainer ventures, Grand Company delivery, and selling through retainers.");
+            Bullet("vnavmesh: walking to vendors, appraisers, summoning bells and market boards.");
+            Bullet("AutoRetainer: retainer ventures (with the integration on) and Grand Company delivery.");
+            Para("Selling and withdrawing gil at a summoning bell, NPC shops, collectable appraisers and the market " +
+                 "board are Automator's own: it drives the game's windows itself.");
             Para("The Plugins tab shows which of these are installed and which steps need them.");
         });
 
@@ -57,9 +59,10 @@ public sealed class AboutTab : ITab
             Bullet("While loop: runs the blocks inside it again and again for as long as its condition holds: gil, " +
                    "Grand Company seals, one kind of scrip, or how many of an item are in your bags (\"While Condensed Solution < 4\"). " +
                    "It checks before each pass, so it may not run at all.");
-            Bullet("Drag a block by its grip to move it, also into and out of loops. The copy button duplicates a " +
-                   "block; the X removes it.");
-            Bullet("Save, Save As, Duplicate and Delete manage saved sequences. The Dashboard's Automation dropdown " +
+            Bullet("Drag a block by its header to move it, also into and out of loops; drop it back on the " +
+                   "Automations list to remove it. The copy button duplicates a block; the X removes it. " +
+                   "Ctrl+click Clear empties the sequence.");
+            Bullet("New, Save, Save As, Duplicate and Delete manage saved sequences. The Dashboard's Automation dropdown " +
                    "loads one; a sequence with unsaved changes asks first.");
             Para("While a run is going the sequence is locked: Stop to change it. The block being run is outlined.");
         });
@@ -120,19 +123,24 @@ public sealed class AboutTab : ITab
 
         Section("Settings", false, () =>
         {
-            Term("General", "Log out on error, chat messages, how long Gather waits for timed nodes, Artisan's " +
-                            "teleport before crafting.");
+            Term("General", "Chat messages, Log out on error, keeping collectables at the scrip cap, Debug Logging " +
+                            "(the Activity log also goes to the Dalamud log), how long Gather waits for timed " +
+                            "nodes, Teleport Prior To Crafting, the Retainer Location (where Sell and Withdraw Gil " +
+                            "find a summoning bell) and the gil to leave on each retainer.");
             Term("AutoRetainer", "With the integration on, a run pauses when retainers are ready, lets AutoRetainer " +
                                  "handle them, then carries on.");
-            Term("Retainers", "The Retainer Location (where Sell and Withdraw Gil go to a summoning bell) and the " +
-                              "gil to leave on each retainer.");
             Term("Market board", "The city, home world or cross-world, the minimum saving worth a trip, and the " +
                                  "average multiple for rows with no max price.");
-            Term("Floating window", "A small always-on-top window with the run controls.");
+            Term("Floating window", "A small window with the state, the current step and Start / Pause / Stop. Esc " +
+                                    "doesn't close it; Lock position stops it being dragged.");
         });
 
         Section("When something goes wrong", false, () =>
         {
+            Para("Before a run starts, the whole sequence is checked (lists chosen and not deleted, the plugins each " +
+                 "step needs loaded); anything wrong is listed and the run doesn't start. A loop or round of the " +
+                 "sequence that goes round 3 times in a row in under 30 seconds each is stopped as spinning: its " +
+                 "steps are finishing without doing anything.");
             Para("A step that fails stops the run and says why in the Activity log (with Log out on error, it also " +
                  "logs out). Steps that end short, such as an item that couldn't be bought, carry on with a warning. " +
                  "Pause keeps the run where it is; Resume picks it up again and re-reads your bags. More detail goes " +

@@ -1,7 +1,9 @@
 # Automator
 
-Dalamud plugin (API 15): a framework for in-game automations, with a tabbed main window and a floating
-Start / Pause / Stop panel. No automations are in it yet; this is the base they will plug into.
+Dalamud plugin (API 15) that chains other plugins into one long-running routine. A sequence of steps and loops
+(gather, craft, turn in collectables, Grand Company delivery, buy, sell, withdraw gil) runs top to bottom, over and
+over, until stopped. It works with GatherBuddy Reborn, Artisan, Lifestream, vnavmesh and AutoRetainer, and has a
+tabbed main window and a floating Start / Pause / Stop panel.
 
 ## Windows
 
@@ -18,20 +20,25 @@ tab, gets a scroll bar only when its content doesn't fit. The title bar button s
   sequence; choosing one loads it onto the Automate tab, asking first if that has unsaved changes; locked while
   running), and an activity log.
 - **Automate**: build a sequence of loops and automations by drag and drop (see below). **Start** runs it.
-  Gather, Craft, Sell and Buy run so far; the other automations are skipped.
 - **Sell**: the Sell lists (see below), and **Sell now** to run the one in use once.
-- **Buy**: the Buy lists, items kept topped up from NPC vendors (see below), and **Buy now**.
-- **Settings**: *Show floating window*, *Lock position*, chat messages on start / pause / stop,
-  *Log out on error*, *At the scrip cap, keep collectables and carry on*, *Debug Logging* (also write the Activity stream to the Dalamud log, marked `[Activity]`),
-  *Teleport Prior To Crafting* (a checkbox and where to: FC Workshop or FC House),
-  *Retainer Location* (where Sell goes to find a summoning bell: FC Workshop or FC House; FC House is `/li ws`,
-  then out through the workshop exit into the house), *Gil to leave on each retainer* (for Withdraw Gil), and
-  *Enable AutoRetainer integration* (see below) with its live status.
+- **Buy**: the Buy lists, items kept topped up from NPC vendors and the market board (see below), and **Buy now**.
+- **Settings**, in four panes:
+  - *Floating window*: *Show floating window*, *Lock position*.
+  - *General*: *Chat messages on start, pause and stop*, *Log out on error*, *At the scrip cap, keep collectables
+    and carry on*, *Debug Logging* (also write the Activity stream to the Dalamud log, marked `[Activity]`),
+    *Wait for timed nodes up to* (minutes, for Gather), *Teleport Prior To Crafting* (a checkbox and where to: FC
+    Workshop or FC House), *Retainer Location* (where Sell and Withdraw Gil find a summoning bell: FC Workshop or
+    FC House; FC House is `/li ws`, then out through the workshop exit into the house) and *Gil to leave on each
+    retainer* (for Withdraw Gil).
+  - *AutoRetainer*: *Enable AutoRetainer integration* (see below) with its live status.
+  - *Market board*: the city (Limsa Lominsa, Gridania or Ul'dah), *Home world only* or *Cheapest world in my data
+    center*, *Only travel to save at least* (gil) and, for rows with no max price, the multiple of the Universalis
+    average to pay up to.
 - **Plugins**: AutoRetainer, GatherBuddy Reborn, Artisan, vnavmesh and Lifestream as cards. The name button is **green** when the
   plugin is installed and loaded (click it to open that plugin's window) and **orange** when it isn't, with a
   separate **Install** button under it (or *Enable in /xlplugins* when it is installed but switched off).
   **Install All Missing** installs every plugin that isn't installed, one after another.
-- **About**: version and commands.
+- **About**: a guide to how Automator works and how to set it up (collapsible sections), with the version and commands.
 
 **Floating window**: state, elapsed time, the current step and Start / Pause (Resume) / Stop. The cog opens the
 main window. The close button hides it and unticks *Show floating window*; tick it again in Settings or use the
@@ -65,7 +72,9 @@ main window's title bar button.
 | `Core/Sequencing/Run/CollectableTurnInStepRun.cs` | Turn In Gathered / Crafted Collectables: the appraiser, each hand-in, spending scrips before the cap |
 | `Core/Sequencing/Run/VisitNpcRun.cs` | to an NPC at a known spot (teleport, aethernet, walk) and into their window |
 | `Core/Collectables/CollectableScreens.cs` | the collectable appraiser's window (job tabs, the list, Trade) and the collectables in the bags |
+| `Plugin.cs`, `Configuration.cs` | the plugin entry point (services, windows, the command) and the saved settings |
 | `Core/Sequencing/SequenceNode.cs` | the sequence model: loops (with children) and steps |
+| `Core/Sequencing/Run/IStepRun.cs` | what a running step implements: `Start`, `Tick`, `Pause`, `Resume`, `Stop`, `Status`, `Message` |
 | `Core/Sequencing/StepCatalog.cs` | the automations offered in the palette |
 | `Core/GameData/ItemCatalog.cs` | item names from the game data, for item pickers |
 | `Core/Sequencing/SequenceLibrary.cs` | saving and loading sequences as JSON files |
@@ -89,10 +98,12 @@ main window's title bar button.
 | `Core/Buying/Deals.cs` | which currency a Buy row pays in, given its vendor, and the price |
 | `Core/Buying/Currencies.cs` | scrips (and their cap), seals, Grand Company and rank, read from the game |
 | `Core/Buying/VendorRoutes.cs` | the nearest attuned aetheryte or shard to a vendor, and the trips there |
+| `Core/Buying/ScripSearch.cs` | finds an item in the scrip exchange window by category and shop name, looking through the others when it isn't where expected |
 | `Core/Buying/ShopScreens.cs` | the Buy row model; NPC menus, the Shop window, the Grand Company and scrip exchanges, bags and gil; leaving a vendor |
 | `Core/Sequencing/Run/BuyStepRun.cs`, `Windows/Tabs/BuyTab.cs` | the Buy automation; the Buy tab |
 | `Core/Sequencing/Run/MarketStepRun.cs` | Buy's market board rows: prices, the world plan, world changes, buying listings |
 | `Core/Market/MarketScreens.cs`, `Core/Market/Universalis.cs`, `Core/Market/MarketCity.cs` | the market board's windows; Universalis prices; the market cities |
+| `Core/Market/MarketMath.cs` | which listings to buy: the least gil in total for the amount, or bulk up to Max stack |
 | `Core/Sequencing/Run/LeaveWorkshopRun.cs` | from the FC workshop into the house, through the workshop exit |
 | `Integrations/Lifestream/LifestreamIpc.cs` | Lifestream's travel commands, busy state and abort |
 | `Core/Sequencing/Run/TravelStepRun.cs`, `ChainRun.cs` | travel before crafting; running parts of a step one after another |
@@ -100,6 +111,8 @@ main window's title bar button.
 | `UI/Theme.cs` | colours and style (dark slate with a teal accent), pushed around Automator's windows only |
 | `UI/Layout.cs` | `Layout.Panes` (responsive panes) and `Layout.ScrollRegion` |
 | `UI/Widgets.cs` | section headers, accent / danger / icon buttons, status dot, key-value rows |
+| `UI/RowReorder.cs` | dragging Buy and Sell rows by their grip to reorder them |
+| `Windows/ControlButtons.cs` | the Start / Pause / Stop buttons shared by the Dashboard and the floating window |
 | `Windows/MainWindow.cs`, `Windows/Tabs/*` | the main window; add a tab by implementing `ITab` and adding it to the list |
 | `Windows/FloatingWindow.cs` | the floating panel |
 
@@ -144,8 +157,12 @@ bottom, each loop as its footer says, then the whole sequence again, until **Sto
 is locked; the running step has a teal outline and each loop shows which pass it's on. The Dashboard log says what
 happened at each step and each loop check.
 
-Before starting it checks that every Gather and Craft step has a list chosen and that GatherBuddy Reborn and
-Artisan (and Lifestream, when *Teleport Prior To Crafting* is on) are loaded. A Free Company with no house stops
+Before starting it checks the whole sequence and refuses to start, listing what's wrong: a Gather or Craft step
+with no list, a Sell, Buy or Collectable Turn-in step whose list was deleted (or an empty Sell or Buy list), a While
+loop with no item or scrip chosen, a Grand Company Turn-in for a character in no Grand Company, the game data still
+loading, and any plugin a step needs that isn't loaded (GatherBuddy Reborn for Gather; Artisan for Craft, plus
+Lifestream with *Teleport Prior To Crafting*; Lifestream and vnavmesh for Sell, Buy, Withdraw Gil and the
+collectable turn-ins; AutoRetainer and Lifestream for Grand Company Turn-in). A Free Company with no house stops
 the run. Between steps, and before an AutoRetainer handover, a crafting log or gathering window left open is
 closed. The game's crafting / gathering state decides whether one is really open, and closing gives up after
 15 seconds; the wait between steps gives up after 60 seconds and logs what it was waiting on.
@@ -158,6 +175,9 @@ moving).
 | **Turn In Gathered Collectables** / **Turn In Crafted Collectables** | Hands the collectables in the bags (gathered: Miner, Botanist, Fisher; crafted: the eight crafters) to the collectable appraiser: the one this character has unlocked (*Inscrutable Tastes*, and later quests for Idyllshire, Rhalgr's Reach, Eulmore, Radz-at-Han and Solution Nine) that's closest to an attuned aetheryte, or one in the zone you're in. Travels and walks there like Buy, opens the appraiser's window, then for each collectable picks its job tab and the item and trades it, logging the scrips it earned. Collectables below the appraiser's lowest collectability stay in the bags (logged at the start). Before a hand-in that would take a scrip over its cap (or when the appraiser warns that it would), it answers No, leaves, runs the rows of the step's Buy list priced in that scrip at a scrip exchange, and comes back. If there are no such rows, or buying them didn't make room, it keeps those collectables, turns in the rest and ends with a warning (Settings: *At the scrip cap, keep collectables and carry on*, on by default; off, it stops with an error). Either way no scrips are lost | No collectables of its kind the appraiser takes are left in the bags. The summary gives the scrips earned |
 | **Grand Company Turn-in** | Sends `/autoretainer deliver`: AutoRetainer travels to your Grand Company with Lifestream (`/li gc`), spends seals at the quartermaster by its exchange plan and hands in Expert Delivery items at the personnel officer, repeating until nothing is left. Needs AutoRetainer and Lifestream, a Grand Company, and the character's GC delivery mode in AutoRetainer not *Disabled*. Pause and Stop call `AutoRetainer.PluginState.AbortAllTasks`, stop Lifestream and vnavmesh and close the delivery windows; Resume asks again | AutoRetainer (`PluginState.IsBusy`) has been idle for 5 seconds. Fails if it hasn't started within 20 seconds (it says why in chat), or after 30 minutes |
 | **Craft** | With *Teleport Prior To Crafting* on (Settings → General), first travels with Lifestream and waits until the character has arrived (FC Workshop: `/li ws` through `Lifestream.ExecuteCommand`; skipped when already in a workshop). Before each try it closes crafting and gathering windows and stops movement (Lifestream abort, vnavmesh stop). A try has failed only when the trip has gone completely quiet outside the workshop for 10 seconds (Lifestream idle, no vnavmesh path, no zone change, the character still and not casting), since Lifestream reports itself idle for moments between its own tasks; or after 3 minutes. After 3 failed tries the run stops with an error. Then starts the chosen Artisan list (`Artisan.StartListById`) | Artisan has finished the list. If Artisan pauses the list on its own for 30 seconds (usually out of materials), the list is cancelled and the sequence moves on |
+
+**Sell**, **Buy** and **Withdraw Gil** are described with their tabs below ([Sell tab](#sell-tab),
+[Withdraw Gil](#withdraw-gil), [Buy tab](#buy-tab)).
 
 A While loop checks its condition before each pass (gil, the seals of your current Grand Company, the
 chosen scrip's balance, or the item's NQ + HQ count). A loop pass in which no step ran ends the loop, and a round of the sequence in which no step ran
@@ -189,8 +209,8 @@ many you have. **Sell now** runs the Sell automation once; the **Sell** step in 
 
 What Sell does:
 
-1. Travels to the *Retainer Location* (Settings; FC Workshop for now, through Lifestream, with the same retries
-   as Teleport Prior To Crafting), finds the nearest summoning bell and walks to it with vnavmesh.
+1. Travels to the *Retainer Location* (Settings: FC Workshop or FC House, through Lifestream, with the same
+   retries as Teleport Prior To Crafting), finds the nearest summoning bell and walks to it with vnavmesh.
 2. **NPC items first**: opens the first retainer's "Sell items in your inventory on the market." and, for every
    stack of each NPC item in the bags, picks *Have Retainer Sell Items* from the item's menu (answering a
    confirmation if one comes up).
@@ -221,11 +241,13 @@ Buy lists work like Sell lists: several of them, the one shown picked on the tab
 **Duplicate**, **Rename** and **Delete**. The earlier single list becomes "Buy list". Each Buy and Collectable Turn-in
 step in a sequence picks its own Buy list.
 
-A list of items to keep topped up from NPC vendors, for gil, Grand Company seals or scrips: **Item**
-(searchable, and only items some NPC sells for gil, a Grand Company quartermaster trades for seals, or a scrip
-exchange trades for crafters' or gatherers' scrips), **Item ID**, **Vendor**, **Amount** (top up to this many:
-Buy only buys what's missing, so it's safe in a loop), the **Price** each in its currency (hover: how much you
-have, and the scrip cap) and how many are *In bags*. **Buy now** runs the Buy automation once; the **Buy** step
+A list of items to keep topped up from NPC vendors (for gil, Grand Company seals or scrips) and the market board:
+**Item** (searchable: items some NPC sells for gil, a Grand Company quartermaster trades for seals, or a scrip
+exchange trades for crafters' or gatherers' scrips, and anything that can be traded on the market board),
+**Item ID**, **Vendor**, **Amount** (top up to this many: Buy only buys what's missing, so it's safe in a loop),
+**Price (each)** (from a vendor: its price in its currency, hover for how much you have and the scrip cap; on the
+market board: the max price, see below), **Max stack** (market board rows only, see below) and how many are
+*In bags*. Rows can be dragged by their grip to reorder them. **Buy now** runs the Buy automation once; the **Buy** step
 in a sequence does the same.
 
 **Vendor** is one of:
@@ -252,7 +274,8 @@ the shop that sells the item from their menus (by the shop's own name, in the cl
 to 99 at a time, answering the purchase confirmation. It stops buying an item, with a note in the log, if the
 gil, seals, scrips or bag space run out. At the quartermaster it shows the item's rank and category tab
 (looking through the others if it isn't there) and fills in the quantity dialog for stackable items. At a scrip
-exchange it picks the item's category and shop in the two drop-downs, as the game data lays them out. If an
+exchange it picks the item's category and shop in the two drop-downs by their names, looking through the others
+when the item isn't there (see above). If an
 exchange window doesn't look as expected, its values go to the Dalamud log (`/xllog`). The summary says what was
 spent in each currency.
 
