@@ -20,6 +20,7 @@ public sealed class AutoRetainerIpc : IDisposable
     private readonly ICallGateSubscriber<bool> multiModeEnabled;
     private readonly ICallGateSubscriber<int?, object> enableSingleMultiMode;
     private readonly ICallGateSubscriber<object> singleMultiModeFinished;
+    private readonly ICallGateSubscriber<object> abortAllTasks;
     private Action? finishedHandler;
 
     public AutoRetainerIpc(IDalamudPluginInterface pi, IPluginLog log)
@@ -32,6 +33,7 @@ public sealed class AutoRetainerIpc : IDisposable
         // AutoRetainer's parameter is its MultiModeType?; null means "use AutoRetainer's own setting".
         enableSingleMultiMode = pi.GetIpcSubscriber<int?, object>(PluginState + "EnableSingleMultiMode");
         singleMultiModeFinished = pi.GetIpcSubscriber<object>(PluginState + "OnSingleMultiModeFinished");
+        abortAllTasks = pi.GetIpcSubscriber<object>(PluginState + "AbortAllTasks");
     }
 
     /// <summary>Any of this character's enabled retainers back from their venture.</summary>
@@ -42,6 +44,19 @@ public sealed class AutoRetainerIpc : IDisposable
 
     /// <summary>AutoRetainer has work queued or under way.</summary>
     public bool? IsBusy() => Call(() => isBusy.InvokeFunc());
+
+    /// <summary>Stops whatever AutoRetainer has queued (a Grand Company delivery, say).</summary>
+    public void AbortAllTasks()
+    {
+        try
+        {
+            abortAllTasks.InvokeAction();
+        }
+        catch (Exception ex)
+        {
+            log.Verbose("AutoRetainer AbortAllTasks failed: {Message}", ex.Message);
+        }
+    }
 
     /// <summary>The Multi Mode box in AutoRetainer.</summary>
     public bool? MultiModeEnabled() => Call(() => multiModeEnabled.InvokeFunc());

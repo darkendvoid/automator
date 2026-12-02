@@ -88,6 +88,9 @@ public sealed class AutoRetainerIntegration : ISwitchable, IDisposable
 
     public bool AutoRetainerLoaded => deps.IsLoaded(PluginName);
 
+    /// <summary>AutoRetainer's IPC, for steps that ask it for work (a Grand Company delivery).</summary>
+    public AutoRetainerIpc Ipc => ipc;
+
     /// <summary>One line for the Settings tab.</summary>
     public string Status
     {
@@ -182,6 +185,8 @@ public sealed class AutoRetainerIntegration : ISwitchable, IDisposable
         var retainers = ipc.RetainersReady() == true;
         var deployables = ipc.DeployablesReady(player.ContentId) == true;
         if (!retainers && !deployables) return;
+        // AutoRetainer is already at work (a Grand Company delivery the run asked for, say): not now.
+        if (ipc.IsBusy() == true) return;
 
         what = retainers && deployables ? "retainers and deployables" : retainers ? "retainers" : "deployables";
         if (!controller.Hold($"Waiting for AutoRetainer ({what} ready)")) return;

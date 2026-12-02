@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Automator.Core.GameData;
 using Automator.Integrations.Artisan;
+using Automator.Integrations.AutoRetainer;
 using Automator.Integrations.GatherBuddy;
 using Automator.Core.Buying;
 using Automator.Core.Selling;
@@ -322,6 +323,7 @@ public sealed class SequenceRunner : IAutomation
         "craft" when int.TryParse(node.Parameter, out var id) => CraftRun(c, id, node.ParameterLabel ?? $"list {id}"),
         "sell" => SellRun(c),
         "buy" => BuyRun(c),
+        "gc-turnin" => new GcTurnInStepRun(plugin.AutoRetainer.Ipc, plugin.Lifestream, plugin.Vnavmesh, plugin.GameUi, Plugin.CommandManager),
         _ => null,
     };
 
@@ -442,6 +444,10 @@ public sealed class SequenceRunner : IAutomation
                     runnable++;
                     CheckBuy(problems);
                     break;
+                case "gc-turnin":
+                    runnable++;
+                    CheckGcTurnIn(problems);
+                    break;
                 default:
                     unsupported.Add(StepName(node));
                     break;
@@ -449,7 +455,7 @@ public sealed class SequenceRunner : IAutomation
         }
 
         if (runnable == 0)
-            problems.Add("Nothing in the sequence can run yet: only Gather, Craft, Buy and Sell work so far.");
+            problems.Add("Nothing in the sequence can run yet: only Gather, Craft, Buy, Sell and Grand Company Turn-in work so far.");
         else if (unsupported.Count > 0)
             c.Activity.Add(LogLevel.Warning, $"Not working yet, will be skipped: {string.Join(", ", unsupported)}");
         return problems.Distinct().ToList();
@@ -464,6 +470,17 @@ public sealed class SequenceRunner : IAutomation
             problems.Add($"Sell needs Lifestream to get to the Retainer Location ({DestinationText.Name(cfg.RetainerLocation)}), and it isn't installed or enabled (Plugins tab).");
         if (!plugin.Dependencies.IsLoaded("vnavmesh"))
             problems.Add("Sell needs vnavmesh to walk to the summoning bell, and it isn't installed or enabled (Plugins tab).");
+    }
+
+    private unsafe void CheckGcTurnIn(List<string> problems)
+    {
+        if (!plugin.Dependencies.IsLoaded(AutoRetainerIntegration.PluginName))
+            problems.Add("Grand Company Turn-in is done by AutoRetainer, and it isn't installed or enabled (Plugins tab).");
+        if (!plugin.Dependencies.IsLoaded(LifestreamIpc.InternalName))
+            problems.Add("Grand Company Turn-in needs Lifestream (AutoRetainer travels with it), and it isn't installed or enabled (Plugins tab).");
+        var ps = FFXIVClientStructs.FFXIV.Client.Game.UI.PlayerState.Instance();
+        if (ps != null && ps->IsLoaded && ps->GrandCompany == 0)
+            problems.Add("Grand Company Turn-in: this character isn't in a Grand Company.");
     }
 
     private void CheckBuy(List<string> problems)

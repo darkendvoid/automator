@@ -50,7 +50,7 @@ public static class StepCatalog
         new("collectable-turnin", "Collectable Turn-in", "Turn-ins", FontAwesomeIcon.Award, Violet,
             "Hand in collectables at the collectables appraiser for scrips."),
         new("gc-turnin", "Grand Company Turn-in", "Turn-ins", FontAwesomeIcon.Flag, Blue,
-            "Hand in items to your Grand Company for seals."),
+            "AutoRetainer's Grand Company delivery: Expert Delivery hand-ins and its seal exchange plan."),
 
         new("sell", "Sell", "Buying & selling", FontAwesomeIcon.Coins, Gold,
             "Sell the Sell tab's list through your retainers: NPC items to a vendor first, then Market items listed."),
