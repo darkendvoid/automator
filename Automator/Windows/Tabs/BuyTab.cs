@@ -62,14 +62,19 @@ public sealed class BuyTab : ITab
 
         ImGui.SameLine();
         ImGui.AlignTextToFramePadding();
-        ImGui.TextDisabled("Tops each item up to its amount from an NPC vendor");
+        ImGui.TextDisabled("Tops each item up to its amount from an NPC vendor, for gil, seals or scrips");
         Widgets.HelpMarker(
-            "Only items an NPC sells for gil can be picked. For each one, Buy buys only what's missing to reach " +
-            "Amount.\n\nVendor: who to buy from.\n" +
-            "  Auto: the FC house's staff (a junkmonger, say) if one of them sells it; otherwise a vendor in the " +
-            "zone you're in; otherwise the vendor closest to an aetheryte or aethernet shard you've attuned to.\n" +
+            "Items an NPC sells for gil, your Grand Company's quartermaster trades for seals, or a scrip " +
+            "exchange trades for crafters' or gatherers' scrips can be picked. For each one, Buy buys only what's " +
+            "missing to reach Amount.\n\nVendor: who to buy from.\n" +
+            "  Auto: for gil if any NPC sells it so: the FC house's staff (a junkmonger, say) if one of them " +
+            "sells it, otherwise a vendor in the zone you're in, otherwise the vendor closest to an aetheryte or " +
+            "aethernet shard you've attuned to. Otherwise for seals at your Grand Company, otherwise for scrips " +
+            "at the nearest scrip exchange.\n" +
             "  FC House: to the FC workshop with Lifestream (\"/li ws\"), out through the workshop exit into the " +
             "house, then to whichever of the staff sells it.\n" +
+            "  Grand Company (seals): your Grand Company's quartermaster. The item's rank has to be reached.\n" +
+            "  Scrip exchange: the nearest one, or the one picked.\n" +
             "  A named vendor: teleports to the attuned aetheryte nearest them, takes the aethernet to the " +
             "nearest shard if that's closer, then walks there with vnavmesh.\n\n" +
             "Each vendor is visited once, buying everything on the list that's going to them, 99 at a time.");
@@ -95,7 +100,7 @@ public sealed class BuyTab : ITab
         ImGui.TableSetupColumn("Item ID", ImGuiTableColumnFlags.WidthFixed, 64f * scale);
         ImGui.TableSetupColumn("Vendor", ImGuiTableColumnFlags.WidthStretch, 1f);
         ImGui.TableSetupColumn("Amount", ImGuiTableColumnFlags.WidthFixed, 110f * scale);
-        ImGui.TableSetupColumn("Price (each)", ImGuiTableColumnFlags.WidthFixed, 80f * scale);
+        ImGui.TableSetupColumn("Price (each)", ImGuiTableColumnFlags.WidthFixed, 130f * scale);
         ImGui.TableSetupColumn("In bags", ImGuiTableColumnFlags.WidthFixed, 60f * scale);
         ImGui.TableSetupColumn("", ImGuiTableColumnFlags.WidthFixed, ImGui.GetFrameHeight());
         ImGui.TableHeadersRow();
@@ -105,12 +110,14 @@ public sealed class BuyTab : ITab
         {
             var e = list[i];
             var item = e.ItemId == 0 ? null : plugin.Vendors.Get(e.ItemId);
+            string? whyNot = null;
+            var deal = item == null ? null : plugin.Deals.For(e, item, out whyNot);
             using var id = ImRaii.PushId(e.Id.ToString());
             ImGui.TableNextRow();
 
             ImGui.TableNextColumn();
             if (ItemPicker.Draw("##item", plugin.Items, e.ItemId, e.ItemName, ImGui.GetContentRegionAvail().X, out var picked,
-                    buyable, plugin.Vendors.IsReady ? "No item an NPC sells matches." : "Still reading the vendor list..."))
+                    buyable, plugin.Vendors.IsReady ? "No item an NPC sells (for gil, seals or scrips) matches." : "Still reading the vendor list..."))
             {
                 e.ItemId = picked.Id;
                 e.ItemName = picked.Name;
@@ -138,8 +145,21 @@ public sealed class BuyTab : ITab
 
             ImGui.TableNextColumn();
             ImGui.AlignTextToFramePadding();
-            if (item == null) ImGui.TextDisabled("-");
-            else ImGui.TextUnformatted($"{item.Price:N0}");
+            if (item == null)
+            {
+                ImGui.TextDisabled("-");
+            }
+            else if (deal == null)
+            {
+                ImGui.TextColored(Theme.Danger, "can't buy");
+                if (ImGui.IsItemHovered() && whyNot != null) ImGui.SetTooltip(Capitalise(whyNot) + ".");
+            }
+            else
+            {
+                ImGui.TextUnformatted(deal.Format(deal.Each));
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip(PriceTip(item, deal));
+            }
 
             ImGui.TableNextColumn();
             ImGui.AlignTextToFramePadding();
@@ -153,9 +173,13 @@ public sealed class BuyTab : ITab
                 var enough = have >= e.Amount;
                 ImGui.TextColored(enough ? Theme.TextDim : Theme.Text, have.ToString("N0"));
                 if (ImGui.IsItemHovered())
+                {
+                    var missing = e.Amount - have;
+                    var purchases = deal == null ? 0 : (missing + deal.PerPurchase - 1) / deal.PerPurchase;
                     ImGui.SetTooltip(enough
                         ? "Already enough: nothing to buy."
-                        : $"{e.Amount - have:N0} to buy ({(long)(e.Amount - have) * (item?.Price ?? 0):N0} gil).");
+                        : deal == null ? $"{missing:N0} to buy." : $"{missing:N0} to buy ({deal.Format(purchases * deal.Each)}).");
+                }
             }
 
             ImGui.TableNextColumn();
@@ -188,12 +212,14 @@ public sealed class BuyTab : ITab
             return;
         }
 
-        var spot = item.Spots.FirstOrDefault(s => s.Key == e.Vendor);
+        var spot = item.Spots.Concat(item.ScripSpots).FirstOrDefault(s => s.Key == e.Vendor);
         var preview = e.Vendor switch
         {
             BuyEntry.AutoVendor => "Auto",
             BuyEntry.HouseVendor => "FC House",
-            _ => spot?.Label ?? "(vendor gone: pick again)",
+            BuyEntry.GcVendor => "Grand Company (seals)",
+            BuyEntry.ScripVendor => "Scrip exchange (nearest)",
+            _ => spot == null ? "(vendor gone: pick again)" : spot.Kind == VendorKind.Scrip ? $"Scrip exchange: {spot.Label}" : spot.Label,
         };
         using var combo = ImRaii.Combo("##vendor", preview, ImGuiComboFlags.HeightLarge);
         if (!combo) return;
@@ -208,18 +234,58 @@ public sealed class BuyTab : ITab
             if (tip != null && ImGui.IsItemHovered()) ImGui.SetTooltip(tip);
         }
 
-        Option(BuyEntry.AutoVendor, "Auto", "The FC house's staff if they sell it, else a vendor in this zone, else the one nearest an attuned aetheryte.");
+        Option(BuyEntry.AutoVendor, "Auto",
+            "For gil if an NPC sells it so (the FC house's staff, else a vendor in this zone, else the one nearest an attuned aetheryte); " +
+            "else for seals at your Grand Company; else for scrips at the nearest scrip exchange.");
         if (item.AtHouse)
             Option(BuyEntry.HouseVendor, "FC House", "House staff (a junkmonger, say) sell it: Buy goes into the FC house.");
-        if (item.Spots.Count > 0) ImGui.Separator();
-        foreach (var s in item.Spots)
+        if (item.Seals.Count > 0)
+        {
+            var offer = Deals.SealOffer(item, out var whyNot);
+            using (ImRaii.PushColor(ImGuiCol.Text, Theme.TextDim, offer == null))
+                Option(BuyEntry.GcVendor, offer == null ? "Grand Company (seals)  (not yours)" : $"Grand Company ({offer.Seals:N0} seals)",
+                    offer == null ? Capitalise(whyNot ?? "") + "." : $"Your Grand Company's quartermaster. Needs rank {offer.Rank} (you're {Currencies.GrandCompanyRank()}).");
+        }
+        if (item.ForScrips)
+            Option(BuyEntry.ScripVendor, "Scrip exchange (nearest)", "The scrip exchange in this zone, else the one nearest an attuned aetheryte.");
+
+        if (item.ForGil && item.Spots.Count > 0)
+        {
+            ImGui.Separator();
+            foreach (var s in item.Spots) SpotOption(s, s.Label);
+        }
+        if (item.ForScrips)
+        {
+            ImGui.Separator();
+            foreach (var s in item.ScripSpots) SpotOption(s, $"Scrip exchange: {s.Label}");
+        }
+
+        void SpotOption(VendorSpot s, string text)
         {
             var point = VendorRoutes.Best(s, out var distance);
-            var label = point == null ? $"{s.Label}  (no attuned aetheryte)" : s.Label;
+            var label = point == null ? $"{text}  (no attuned aetheryte)" : text;
             using (ImRaii.PushColor(ImGuiCol.Text, Theme.TextDim, point == null))
                 Option(s.Key, $"{label}##{s.Key}", point == null
                     ? "You haven't attuned to an aetheryte in this zone."
                     : $"Arrives at {point.Name} ({(point.IsMain ? "aetheryte" : "aethernet")}), {distance:0} y from the vendor.");
         }
     }
+
+    /// <summary>What the price is in, what the character has of it, and the cap for scrips.</summary>
+    private static string PriceTip(BuyableItem item, Deal deal)
+    {
+        var have = deal.Have();
+        var tip = deal.Kind switch
+        {
+            VendorKind.Seals => $"{Currencies.GrandCompanyName(Currencies.GrandCompany())} seals. You have {have:N0}.",
+            VendorKind.Scrip => $"{deal.Currency}. You have {have:N0}" + (Currencies.Max(deal.CurrencyItem) is > 0 and var max ? $" of {max:N0}." : "."),
+            _ => $"Gil. You have {have:N0}.",
+        };
+        if (deal.PerPurchase > 1) tip += $"\nEach purchase gives {deal.PerPurchase}.";
+        if (deal.Kind == VendorKind.Gil && (item.Seals.Count > 0 || item.ForScrips))
+            tip += "\nAlso traded for " + (item.Seals.Count > 0 ? "seals" : "scrips") + ": pick that in Vendor.";
+        return tip;
+    }
+
+    private static string Capitalise(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
 }

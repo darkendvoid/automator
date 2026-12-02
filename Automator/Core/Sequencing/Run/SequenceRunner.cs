@@ -347,7 +347,7 @@ public sealed class SequenceRunner : IAutomation
         {
             Id = e.Id, ItemId = e.ItemId, ItemName = e.ItemName, Vendor = e.Vendor, Amount = e.Amount,
         }).ToList();
-        return new BuyStepRun(list, plugin.Vendors, plugin.Shops, plugin.ShopExit, plugin.Lifestream, plugin.Vnavmesh,
+        return new BuyStepRun(list, plugin.Vendors, plugin.Deals, plugin.Shops, plugin.ShopExit, plugin.Lifestream, plugin.Vnavmesh,
             Plugin.ObjectTable, Plugin.ClientState, trip => Travel(c, trip), () => GoTo(c, Destination.FcHouse), c.Activity.Add);
     }
 

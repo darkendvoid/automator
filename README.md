@@ -77,9 +77,11 @@ main window's title bar button.
 | `Core/Selling/*` | the Sell list model; retainer texts from game data, bag and retainer reading, leaving the bell |
 | `Core/Sequencing/Run/SellStepRun.cs` | the Sell automation |
 | `Windows/Tabs/SellTab.cs`, `UI/ItemPicker.cs` | the Sell tab; the searchable item picker it shares with the While loop and the Buy tab |
-| `Core/Buying/VendorCatalog.cs` | what NPCs sell for gil, who sells it, where they stand, and every zone's aetherytes and shards (game data) |
+| `Core/Buying/VendorCatalog.cs` | what NPCs sell for gil, seals and scrips, who sells it, where they stand, and every zone's aetherytes and shards (game data) |
+| `Core/Buying/Deals.cs` | which currency a Buy row pays in, given its vendor, and the price |
+| `Core/Buying/Currencies.cs` | scrips (and their cap), seals, Grand Company and rank, read from the game |
 | `Core/Buying/VendorRoutes.cs` | the nearest attuned aetheryte or shard to a vendor, and the trips there |
-| `Core/Buying/ShopScreens.cs` | the Buy row model; NPC menus, the Shop window, bags and gil; leaving a vendor |
+| `Core/Buying/ShopScreens.cs` | the Buy row model; NPC menus, the Shop window, the Grand Company and scrip exchanges, bags and gil; leaving a vendor |
 | `Core/Sequencing/Run/BuyStepRun.cs`, `Windows/Tabs/BuyTab.cs` | the Buy automation; the Buy tab |
 | `Core/Sequencing/Run/LeaveWorkshopRun.cs` | from the FC workshop into the house, through the workshop exit |
 | `Integrations/Lifestream/LifestreamIpc.cs` | Lifestream's travel commands, busy state and abort |
@@ -182,18 +184,25 @@ Old sequences with *Sell on Market* or *Sell to NPC* steps load with the single 
 
 ## Buy tab
 
-A list of items to keep topped up from NPC vendors: **Item** (searchable, and only items some NPC sells for
-gil), **Item ID**, **Vendor**, **Amount** (top up to this many: Buy only buys what's missing, so it's safe in a
-loop), the **Price** each and how many are *In bags*. **Buy now** runs the Buy automation once; the **Buy**
-step in a sequence does the same.
+A list of items to keep topped up from NPC vendors, for gil, Grand Company seals or scrips: **Item**
+(searchable, and only items some NPC sells for gil, a Grand Company quartermaster trades for seals, or a scrip
+exchange trades for crafters' or gatherers' scrips), **Item ID**, **Vendor**, **Amount** (top up to this many:
+Buy only buys what's missing, so it's safe in a loop), the **Price** each in its currency (hover: how much you
+have, and the scrip cap) and how many are *In bags*. **Buy now** runs the Buy automation once; the **Buy** step
+in a sequence does the same.
 
 **Vendor** is one of:
 
-- **Auto** (the default): the FC house's staff if one of them sells it (a junkmonger sells Grade 6 Dark
-  Matter, for instance), otherwise a vendor in the zone you're in, otherwise the vendor closest to an aetheryte
-  or aethernet shard you've attuned to.
+- **Auto** (the default): for gil if any NPC sells it so: the FC house's staff if one of them sells it (a
+  junkmonger sells Grade 6 Dark Matter, for instance), otherwise a vendor in the zone you're in, otherwise the
+  vendor closest to an aetheryte or aethernet shard you've attuned to. Otherwise for seals at your Grand Company,
+  otherwise for scrips at the nearest scrip exchange.
 - **FC House**: to the FC workshop with Lifestream (`/li ws`), out through the workshop exit into the house
   (answering *Leave the company workshop?* with Yes), then to whichever of the house's staff sells it.
+- **Grand Company (seals)**: your Grand Company's quartermaster (storm, serpent or flame). Only items your own
+  Grand Company trades; items above your rank are skipped with a note.
+- **Scrip exchange (nearest)**, or **Scrip exchange: *name (zone)***: a scrip exchange, for the purple and orange
+  crafters' and gatherers' scrips (the ones collectables are turned in for).
 - **A named vendor** (*name (zone)*): teleports with Lifestream to the attuned aetheryte nearest them, takes the
   aethernet to the shard nearest them when that's closer, then walks there with vnavmesh. Already in their zone,
   it just walks unless an aetheryte is much closer. Vendors in zones without an attuned aetheryte are greyed out.
@@ -201,9 +210,14 @@ step in a sequence does the same.
 Each vendor is visited once, buying everything on the list that's going to them: it talks to the NPC, picks
 the shop that sells the item from their menus (by the shop's own name, in the client's language), and buys up
 to 99 at a time, answering the purchase confirmation. It stops buying an item, with a note in the log, if the
-gil or bag space runs out.
+gil, seals, scrips or bag space run out. At the quartermaster it shows the item's rank and category tab
+(looking through the others if it isn't there) and fills in the quantity dialog for stackable items. At a scrip
+exchange it picks the item's category and shop in the two drop-downs, as the game data lays them out. If an
+exchange window doesn't look as expected, its values go to the Dalamud log (`/xllog`). The summary says what was
+spent in each currency.
 
-Where vendors are comes from the game data: the gil shops and who opens them, each NPC's position (the Level
+Where vendors are comes from the game data: the gil shops and who opens them, the quartermasters' seal
+exchanges (GCScripShopItem), the scrip exchanges (InclusionShop and the shops under it), each NPC's position (the Level
 sheet and every zone's event layout) and every zone's aetherytes and shards (map markers). Pause or Stop leaves
 the vendor's windows; Resume plans again from the bags. Old sequences with *Buy from NPC* load with **Buy**.
 

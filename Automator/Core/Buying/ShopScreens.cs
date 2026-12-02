@@ -4,6 +4,7 @@ using Automator.Core.GameData;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game;
+using Lumina.Excel.Sheets;
 using FFXIVClientStructs.FFXIV.Client.Game.Event;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Component.GUI;
@@ -18,13 +19,20 @@ public sealed class BuyEntry
     public const string AutoVendor = "auto";
     public const string HouseVendor = "fc";
 
+    /// <summary>The quartermaster of the character's own Grand Company, for seals.</summary>
+    public const string GcVendor = "gc";
+
+    /// <summary>The nearest scrip exchange, for scrips.</summary>
+    public const string ScripVendor = "scrip";
+
     public Guid Id { get; set; } = Guid.NewGuid();
     public uint ItemId { get; set; }
     public string? ItemName { get; set; }
 
     /// <summary>
-    /// Who to buy from: <see cref="AutoVendor"/>, <see cref="HouseVendor"/> (staff in the FC house), or a
-    /// <see cref="VendorSpot.Key"/>.
+    /// Who to buy from: <see cref="AutoVendor"/>, <see cref="HouseVendor"/> (staff in the FC house),
+    /// <see cref="GcVendor"/>, <see cref="ScripVendor"/>, or a <see cref="VendorSpot.Key"/> (a gil vendor, or a
+    /// scrip exchange).
     /// </summary>
     public string Vendor { get; set; } = AutoVendor;
 
@@ -32,22 +40,248 @@ public sealed class BuyEntry
     public int Amount { get; set; } = 99;
 }
 
-/// <summary>Reading and driving an NPC's menus and the Shop window, the bags and the gil.</summary>
+/// <summary>A row of the Grand Company exchange window's list.</summary>
+public readonly record struct SealRow(int Index, uint ItemId, uint Seals, uint Icon, uint Rank, bool Stackable, bool OpensDialog);
+
+/// <summary>
+/// Reading and driving an NPC's menus and its trade windows (the Shop for gil, the Grand Company exchange for
+/// seals, the scrip exchange), the bags and the gil.
+/// </summary>
 public sealed unsafe class ShopScreens
 {
     /// <summary>Most a gil shop sells in one purchase.</summary>
     public const int MaxPerPurchase = 99;
 
+    public const string SealWindow = "GrandCompanyExchange";
+    public const string ScripWindow = "InclusionShop";
+
+    /// <summary>The quantity dialog some exchanges open before trading (stackable seal items).</summary>
+    public const string QuantityDialog = "ShopExchangeCurrencyDialog";
+
+    public const string ItemDialog = "ShopExchangeItemDialog";
+
+    /// <summary>
+    /// Node ids of the Grand Company exchange's tabs: the rank tabs (one per tier) and the category tabs, which
+    /// run Weapons, Armor, Materiel, Materials (GCScripShopCategory's SubCategory 2, 3, 1, 4).
+    /// </summary>
+    private const uint SealRankTab = 37, SealCategoryTab = 44;
+
+    private static readonly int[] SealCategoryOrder = [2, 3, 1, 4];
+
     private static readonly TimeSpan Throttle = TimeSpan.FromMilliseconds(400);
 
     private readonly GameUi ui;
     private readonly ICondition condition;
+    private readonly IPluginLog log;
+    private readonly string[] exchangeWarnings;
     private DateTime lastAction = DateTime.MinValue;
 
-    public ShopScreens(GameUi ui, ICondition condition)
+    public ShopScreens(GameUi ui, ICondition condition, IDataManager data, IPluginLog log)
     {
         this.ui = ui;
         this.condition = condition;
+        this.log = log;
+        // Questions trading gear can ask besides "exchange?": the character can't equip it (yet), and so on.
+        var addon = data.GetExcelSheet<Addon>();
+        var warnings = new List<string>();
+        foreach (var row in (uint[])[2436, 11502])
+        {
+            var text = addon.GetRowOrDefault(row)?.Text.ExtractText();
+            if (!string.IsNullOrWhiteSpace(text)) warnings.Add(Clean(text));
+        }
+        exchangeWarnings = warnings.ToArray();
+    }
+
+    /// <summary>True for the questions an exchange asks about gear the character can't use yet.</summary>
+    public bool IsExchangeWarning(string prompt)
+    {
+        foreach (var w in exchangeWarnings)
+            if (GameUi.SameText(prompt, w)) return true;
+        return false;
+    }
+
+    // ------------------------------------------------------------ Grand Company exchange (seals)
+
+    public AtkUnitBase* SealExchange() => ui.Ready(SealWindow);
+
+    /// <summary>The tab (rank index, category index) an item of this tier and sub-category is listed under.</summary>
+    public static (int Rank, int Category) SealTab(int tier, int subCategory)
+        => (Math.Max(0, tier - 1), Math.Max(0, Array.IndexOf(SealCategoryOrder, subCategory)));
+
+    public const int SealRankTabs = 3, SealCategoryTabs = 4;
+
+    /// <summary>Clicks the rank and category tab, if they aren't selected yet. True when both already were.</summary>
+    public static bool ShowSealTab(AtkUnitBase* addon, int rank, int category)
+    {
+        var a = ClickRadio(addon, SealRankTab + (uint)rank);
+        var b = ClickRadio(addon, SealCategoryTab + (uint)category);
+        return a && b;
+    }
+
+    /// <summary>The list as the window shows it (for the selected tabs).</summary>
+    public static List<SealRow> SealRows(AtkUnitBase* addon)
+    {
+        var rows = new List<SealRow>();
+        var count = (int)Num(addon, 1);
+        for (var i = 0; i < count && i < 50; i++)
+        {
+            rows.Add(new SealRow(i, (uint)Num(addon, 317 + i), (uint)Num(addon, 67 + i), (uint)Num(addon, 167 + i),
+                (uint)Num(addon, 417 + i), Num(addon, 267 + i) != 0, Num(addon, 467 + i) != 0));
+        }
+        return rows;
+    }
+
+    /// <summary>
+    /// Trades for a row. Items that open the quantity dialog are asked for one here and the dialog gets the
+    /// amount (<see cref="SetQuantity"/>); the others go straight to the question (stackable ones for
+    /// <paramref name="quantity"/>).
+    /// </summary>
+    public static void BuySeals(AtkUnitBase* addon, SealRow row, int quantity)
+    {
+        if (row.OpensDialog)
+        {
+            GameUi.Fire(addon,
+            [
+                new AtkValue { Type = AtkValueType.Int, Int = 0 },
+                new AtkValue { Type = AtkValueType.Int, Int = row.Index },
+                new AtkValue { Type = AtkValueType.Int, Int = 1 },
+                new AtkValue { Type = AtkValueType.Undefined },
+                new AtkValue { Type = AtkValueType.Bool, Byte = 1 },
+                new AtkValue { Type = AtkValueType.Bool, Byte = 1 },
+                new AtkValue { Type = AtkValueType.UInt, UInt = row.ItemId },
+                new AtkValue { Type = AtkValueType.UInt, UInt = row.Icon },
+                new AtkValue { Type = AtkValueType.UInt, UInt = row.Seals },
+            ]);
+            return;
+        }
+        GameUi.Fire(addon,
+        [
+            new AtkValue { Type = AtkValueType.Int, Int = 0 },
+            new AtkValue { Type = AtkValueType.Int, Int = row.Index },
+            new AtkValue { Type = AtkValueType.Int, Int = row.Stackable ? quantity : 1 },
+            new AtkValue { Type = AtkValueType.Undefined },
+            new AtkValue { Type = AtkValueType.Bool, Byte = 1 },
+            new AtkValue { Type = AtkValueType.Bool, Byte = 0 },
+            new AtkValue { Type = AtkValueType.Int, Int = 0 },
+            new AtkValue { Type = AtkValueType.Int, Int = 0 },
+            new AtkValue { Type = AtkValueType.Int, Int = 0 },
+        ]);
+    }
+
+    // ------------------------------------------------------------ scrip exchange
+
+    public AtkUnitBase* ScripExchange() => ui.Ready(ScripWindow);
+
+    /// <summary>Shows a category of the scrip exchange (its first drop-down).</summary>
+    public static void ScripPage(AtkUnitBase* addon, int page)
+        => GameUi.Fire(addon, [new AtkValue { Type = AtkValueType.Int, Int = 12 }, new AtkValue { Type = AtkValueType.UInt, UInt = (uint)page }]);
+
+    /// <summary>Shows a shop of the category (its second drop-down; counted from 1).</summary>
+    public static void ScripSubPage(AtkUnitBase* addon, int subPage)
+        => GameUi.Fire(addon, [new AtkValue { Type = AtkValueType.Int, Int = 13 }, new AtkValue { Type = AtkValueType.UInt, UInt = (uint)subPage }]);
+
+    /// <summary>The item ids of the scrip exchange's list, as shown.</summary>
+    public static List<uint> ScripRows(AtkUnitBase* addon)
+    {
+        var rows = new List<uint>();
+        var count = (int)Num(addon, 298);
+        for (var i = 0; i < count && i < 100; i++) rows.Add((uint)Num(addon, 300 + i * 18));
+        return rows;
+    }
+
+    public static void BuyScrips(AtkUnitBase* addon, int row, int quantity)
+        => GameUi.Fire(addon,
+        [
+            new AtkValue { Type = AtkValueType.Int, Int = 14 },
+            new AtkValue { Type = AtkValueType.UInt, UInt = (uint)row },
+            new AtkValue { Type = AtkValueType.UInt, UInt = (uint)Math.Max(1, quantity) },
+        ]);
+
+    // ------------------------------------------------------------ exchange dialogs
+
+    /// <summary>
+    /// Fills in the quantity dialog and presses its trade button. False when the dialog isn't up.
+    /// </summary>
+    public bool SetQuantity(int quantity)
+    {
+        var dialog = ui.Ready(QuantityDialog);
+        if (dialog == null) return false;
+        var input = FindNumericInput(dialog);
+        if (input != null) input->SetValue(quantity);
+        if (!GameUi.ClickButton(dialog, 17)) GameUi.Fire(dialog, 0, quantity);
+        return true;
+    }
+
+    /// <summary>Confirms the item dialog some exchanges show (one item, no quantity). False when it isn't up.</summary>
+    public bool ConfirmItemDialog()
+    {
+        var dialog = ui.Ready(ItemDialog);
+        if (dialog == null) return false;
+        GameUi.Fire(dialog, 0);
+        return true;
+    }
+
+    /// <summary>The values of an addon, compact, for the log when a window doesn't look as expected.</summary>
+    public void Describe(AtkUnitBase* addon, string what)
+    {
+        var parts = new List<string>();
+        for (var i = 0; i < addon->AtkValuesCount && i < 600; i++)
+        {
+            var v = addon->AtkValues[i];
+            var text = v.Type switch
+            {
+                AtkValueType.Int => v.Int.ToString(),
+                AtkValueType.UInt => v.UInt + "u",
+                AtkValueType.Bool => v.Byte != 0 ? "T" : "F",
+                AtkValueType.String or AtkValueType.ManagedString or AtkValueType.ConstString => "\"" + GameUi.Text(v.String) + "\"",
+                _ => null,
+            };
+            if (text != null) parts.Add($"{i}={text}");
+        }
+        log.Information("{What}: {Values}", what, string.Join(" ", parts));
+    }
+
+    private static AtkComponentNumericInput* FindNumericInput(AtkUnitBase* addon)
+    {
+        for (var i = 0; i < addon->UldManager.NodeListCount; i++)
+        {
+            var node = addon->UldManager.NodeList[i];
+            if (node == null || (int)node->Type < 1000) continue;
+            var component = ((AtkComponentNode*)node)->Component;
+            if (component != null && component->GetComponentType() == ComponentType.NumericInput)
+                return (AtkComponentNumericInput*)component;
+        }
+        return null;
+    }
+
+    /// <summary>Clicks a radio button (a tab) by node id unless it's selected. True when it already was.</summary>
+    private static bool ClickRadio(AtkUnitBase* addon, uint nodeId)
+    {
+        var node = addon->GetNodeById(nodeId);
+        if (node == null || (int)node->Type < 1000) return false;
+        var component = ((AtkComponentNode*)node)->Component;
+        if (component == null || component->GetComponentType() != ComponentType.RadioButton) return false;
+        var radio = (AtkComponentRadioButton*)component;
+        if (radio->IsSelected) return true;
+        var evt = ((AtkComponentNode*)node)->AtkResNode.AtkEventManager.Event;
+        if (evt == null) return false;
+        var data = new AtkEventData();
+        addon->ReceiveEvent(evt->State.EventType, (int)evt->Param, evt, &data);
+        return false;
+    }
+
+    /// <summary>An AtkValue of the addon as a number (int, unsigned or bool), 0 when out of range.</summary>
+    private static long Num(AtkUnitBase* addon, int index)
+    {
+        if (index < 0 || index >= addon->AtkValuesCount) return 0;
+        var v = addon->AtkValues[index];
+        return v.Type switch
+        {
+            AtkValueType.Int => v.Int,
+            AtkValueType.UInt => v.UInt,
+            AtkValueType.Bool => v.Byte,
+            _ => 0,
+        };
     }
 
     /// <summary>The open Shop window's handler, or null.</summary>
@@ -137,11 +371,18 @@ public sealed unsafe class ShopScreens
             GameUi.Fire(addon, 1);
             return Acted(now, "answering No");
         }
-        addon = ui.Ready("Shop");
-        if (addon != null)
+        foreach (var name in (string[])[QuantityDialog, ItemDialog, "Shop", ScripWindow])
         {
+            addon = ui.Ready(name);
+            if (addon == null) continue;
             addon->Close(true);
             return Acted(now, "closing the shop");
+        }
+        addon = ui.Ready(SealWindow);
+        if (addon != null)
+        {
+            GameUi.Fire(addon, -1);
+            return Acted(now, "closing the exchange");
         }
         foreach (var name in (string[])["SelectIconString", "SelectString"])
         {

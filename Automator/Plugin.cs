@@ -53,6 +53,7 @@ public sealed class Plugin : IDalamudPlugin
     public RetainerExit RetainerExit { get; }
     public VendorCatalog Vendors { get; }
     public ShopScreens Shops { get; }
+    public Deals Deals { get; }
     public ShopExit ShopExit { get; }
     public SequenceRunner Runner { get; }
     public ItemCatalog Items { get; }
@@ -85,7 +86,8 @@ public sealed class Plugin : IDalamudPlugin
         RetainerScreens = new RetainerScreens(GameUi, Condition, new RetainerTexts(DataManager));
         RetainerExit = new RetainerExit(Framework, RetainerScreens);
         Vendors = new VendorCatalog(DataManager, Log);
-        Shops = new ShopScreens(GameUi, Condition);
+        Shops = new ShopScreens(GameUi, Condition, DataManager, Log);
+        Deals = new Deals(DataManager);
         ShopExit = new ShopExit(Framework, Shops);
         _ = Vendors.IsReady; // start reading the vendor data in the background
         if (Configuration.Sequence.MigrateStepTypes())

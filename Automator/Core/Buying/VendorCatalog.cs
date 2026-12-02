@@ -20,40 +20,71 @@ public sealed record AetherPoint(uint AetheryteId, uint MainId, uint PlaceNameId
     public bool IsMain => AetheryteId == MainId;
 }
 
+/// <summary>What a vendor takes: gil (a Shop), Grand Company seals (a quartermaster) or scrips (a scrip exchange).</summary>
+public enum VendorKind { Gil, Seals, Scrip }
+
 /// <summary>A vendor NPC standing at a fixed spot in a zone, with the aetherytes and shards of that zone.</summary>
-public sealed record VendorSpot(uint NpcId, string NpcName, uint Territory, string Zone, Vector3 Position, IReadOnlyList<AetherPoint> Points)
+public sealed record VendorSpot(VendorKind Kind, uint NpcId, string NpcName, uint Territory, string Zone, Vector3 Position, IReadOnlyList<AetherPoint> Points)
 {
     /// <summary>How a Buy row names this vendor (see <see cref="BuyEntry.Vendor"/>).</summary>
-    public string Key => $"npc:{NpcId}:{Territory}";
+    public string Key => $"{(Kind == VendorKind.Scrip ? "scrip" : Kind == VendorKind.Seals ? "gc" : "npc")}:{NpcId}:{Territory}";
 
     public string Label => $"{NpcName} ({Zone})";
 }
 
-/// <summary>An item some NPC sells for gil, and where.</summary>
+/// <summary>An item a Grand Company's quartermaster trades for seals, and where it is in the exchange window.</summary>
+public sealed record SealOffer(byte GrandCompany, uint Seals, uint Rank, int Tier, int SubCategory);
+
+/// <summary>Where an item is in a scrip exchange's window: the category (page) and the shop under it (sub-page, from 1).</summary>
+public sealed record ScripRoute(int Page, int SubPage);
+
+/// <summary>
+/// An item scrip exchanges trade for scrips: which scrip (the game's currency number, turned into the scrip
+/// item with <see cref="Currencies.ScripItem"/>), how many, how many come per purchase, and where it is in
+/// each scrip exchange window (by InclusionShop row).
+/// </summary>
+public sealed record ScripOffer(byte Currency, uint Cost, uint PerPurchase, IReadOnlyDictionary<uint, ScripRoute> Routes);
+
+/// <summary>An item NPCs sell, for gil, seals or scrips, and where.</summary>
 public sealed class BuyableItem
 {
     public required uint ItemId { get; init; }
     public required string Name { get; init; }
 
-    /// <summary>Gil each, as the shops charge.</summary>
+    /// <summary>Gil each, as the shops charge; 0 when no NPC sells it for gil.</summary>
     public required int Price { get; init; }
 
     public required int StackSize { get; init; }
 
-    /// <summary>Vendors at fixed spots that can be reached by aetheryte (the zone has one).</summary>
+    /// <summary>Gil vendors at fixed spots that can be reached by aetheryte (the zone has one).</summary>
     public required IReadOnlyList<VendorSpot> Spots { get; init; }
 
     /// <summary>House staff that sell it (a junkmonger, say), hired into houses: found inside the FC house.</summary>
     public required IReadOnlySet<uint> HouseNpcs { get; init; }
 
+    /// <summary>For seals, by Grand Company (1 Maelstrom, 2 Twin Adder, 3 Immortal Flames).</summary>
+    public required IReadOnlyDictionary<byte, SealOffer> Seals { get; init; }
+
+    /// <summary>For scrips, or null.</summary>
+    public ScripOffer? Scrip { get; init; }
+
+    /// <summary>The scrip exchanges that trade it (when <see cref="Scrip"/> is set).</summary>
+    public required IReadOnlyList<VendorSpot> ScripSpots { get; init; }
+
     public bool AtHouse => HouseNpcs.Count > 0;
+
+    public bool ForGil => Price > 0 && (Spots.Count > 0 || AtHouse);
+
+    public bool ForScrips => Scrip != null && ScripSpots.Count > 0;
 }
 
 /// <summary>
-/// What NPCs sell for gil, built from the game data on a background thread the first time it's needed:
-/// the gil shops (GilShop / GilShopItem), which NPCs open them (directly or through a PreHandler or a
-/// TopicSelect menu), where those NPCs stand (the Level sheet and each zone's planevent layout), and the
-/// aetherytes and aethernet shards of every zone (map markers).
+/// What NPCs sell, built from the game data on a background thread the first time it's needed: the gil shops
+/// (GilShop / GilShopItem), which NPCs open them (directly or through a PreHandler or a TopicSelect menu), the
+/// Grand Company quartermasters' seal exchanges (GCScripShopItem), the scrip exchanges (InclusionShop, its
+/// categories and their SpecialShops, for the scrips collectables are turned in for), where all those NPCs
+/// stand (the Level sheet and each zone's planevent layout), and the aetherytes and aethernet shards of every
+/// zone (map markers).
 /// </summary>
 public sealed class VendorCatalog
 {
@@ -77,6 +108,14 @@ public sealed class VendorCatalog
         public Dictionary<uint, HashSet<uint>> ShopItems { get; } = new();
 
         public Dictionary<uint, AetherPoint> Points { get; } = new();
+
+        /// <summary>Scrip exchange NPCs: the InclusionShop each opens and the menu entry that leads to it.</summary>
+        public Dictionary<uint, (uint Shop, string Label)> ScripNpcs { get; } = new();
+
+        /// <summary>Grand Company (1-3) to its quartermaster NPC.</summary>
+        public Dictionary<byte, uint> Quartermasters { get; } = new();
+
+        public Dictionary<byte, VendorSpot> QuartermasterSpots { get; } = new();
     }
 
     /// <summary>False until built; the first call starts building.</summary>
@@ -89,11 +128,19 @@ public sealed class VendorCatalog
         }
     }
 
-    /// <summary>The item if an NPC sells it for gil somewhere Buy can get to, else null (also while loading).</summary>
+    /// <summary>The item if an NPC sells it (for gil, seals or scrips) somewhere Buy can get to, else null (also while loading).</summary>
     public BuyableItem? Get(uint itemId)
         => IsReady && loading!.Result.Items.TryGetValue(itemId, out var item) ? item : null;
 
     public bool IsBuyable(uint itemId) => Get(itemId) != null;
+
+    /// <summary>Where a Grand Company's quartermaster stands, or null.</summary>
+    public VendorSpot? Quartermaster(byte grandCompany)
+        => IsReady && loading!.Result.QuartermasterSpots.TryGetValue(grandCompany, out var s) ? s : null;
+
+    /// <summary>The scrip exchange window (InclusionShop row) an NPC opens, or 0.</summary>
+    public uint ScripShopOf(uint npcId)
+        => IsReady && loading!.Result.ScripNpcs.TryGetValue(npcId, out var s) ? s.Shop : 0;
 
     /// <summary>An aetheryte or shard by its Aetheryte row.</summary>
     public AetherPoint? Point(uint aetheryteId)
@@ -108,12 +155,15 @@ public sealed class VendorCatalog
         var labels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (!IsReady) return labels;
         var built = loading!.Result;
-        if (!built.NpcShops.TryGetValue(npcId, out var shops)) return labels;
-        foreach (var (shop, path) in shops)
+        if (built.NpcShops.TryGetValue(npcId, out var shops))
         {
-            if (!built.ShopItems.TryGetValue(shop, out var items) || !items.Contains(itemId)) continue;
-            foreach (var l in path) labels.Add(l);
+            foreach (var (shop, path) in shops)
+            {
+                if (!built.ShopItems.TryGetValue(shop, out var items) || !items.Contains(itemId)) continue;
+                foreach (var l in path) labels.Add(l);
+            }
         }
+        if (built.ScripNpcs.TryGetValue(npcId, out var scrip) && scrip.Label.Length > 0) labels.Add(scrip.Label);
         return labels;
     }
 
@@ -123,10 +173,13 @@ public sealed class VendorCatalog
         try
         {
             BuildShops(built);
-            var positions = BuildPositions(built.NpcShops.Keys.ToHashSet());
+            BuildExchanges(built);
+            var vendors = built.NpcShops.Keys.Concat(built.ScripNpcs.Keys).Concat(built.Quartermasters.Values).ToHashSet();
+            var positions = BuildPositions(vendors);
             BuildPoints(built);
             BuildItems(built, positions);
-            log.Information($"Vendor catalog: {built.Items.Count} items sold by {built.NpcShops.Count} NPCs, {built.Points.Count} aetherytes and shards");
+            log.Information($"Vendor catalog: {built.Items.Count} items ({built.Items.Values.Count(i => i.Seals.Count > 0)} for seals, " +
+                            $"{built.Items.Values.Count(i => i.ForScrips)} for scrips) from {vendors.Count} NPCs, {built.Points.Count} aetherytes and shards");
         }
         catch (Exception ex)
         {
@@ -179,6 +232,29 @@ public sealed class VendorCatalog
                 Collect(r, [], 0, shops);
             }
             if (shops is { Count: > 0 }) built.NpcShops[npc.RowId] = shops;
+        }
+    }
+
+    /// <summary>The NPCs that open a scrip exchange (InclusionShop) or a Grand Company's seal exchange (GCShop).</summary>
+    private void BuildExchanges(Built built)
+    {
+        var inclusion = data.GetExcelSheet<InclusionShop>();
+        foreach (var npc in data.GetExcelSheet<ENpcBase>())
+        {
+            foreach (var r in npc.ENpcData)
+            {
+                if (r.RowId == 0) continue;
+                var target = r.TryGetValue<PreHandler>(out var pre) ? pre.Target : r;
+                if (target.Is<InclusionShop>())
+                {
+                    var name = Clean(inclusion.GetRowOrDefault(target.RowId)?.ShopName.ExtractText());
+                    built.ScripNpcs.TryAdd(npc.RowId, (target.RowId, name));
+                }
+                else if (target.TryGetValue<GCShop>(out var gc) && gc.GrandCompany.RowId is > 0 and <= 3)
+                {
+                    built.Quartermasters.TryAdd((byte)gc.GrandCompany.RowId, npc.RowId);
+                }
+            }
         }
     }
 
@@ -291,19 +367,30 @@ public sealed class VendorCatalog
         var residents = data.GetExcelSheet<ENpcResident>();
         var pointsByTerritory = built.Points.Values.GroupBy(p => p.Territory).ToDictionary(g => g.Key, g => (IReadOnlyList<AetherPoint>)g.ToList());
 
-        // Every vendor's spots, once.
-        var spotsOf = new Dictionary<uint, List<VendorSpot>>();
-        foreach (var (npc, places) in positions)
+        // Every vendor's spots, once per kind of vendor it is.
+        List<VendorSpot> SpotsOf(uint npc, VendorKind kind)
         {
+            var list = new List<VendorSpot>();
+            if (!positions.TryGetValue(npc, out var places)) return list;
             var npcName = Capitalise(Clean(residents.GetRowOrDefault(npc)?.Singular.ExtractText()));
             foreach (var (territory, pos) in places)
             {
                 if (!pointsByTerritory.TryGetValue(territory, out var points)) continue; // no aetheryte: can't get there
                 var zone = Clean(territories.GetRowOrDefault(territory)?.PlaceName.ValueNullable?.Name.ExtractText());
-                if (!spotsOf.TryGetValue(npc, out var list)) spotsOf[npc] = list = new List<VendorSpot>();
-                list.Add(new VendorSpot(npc, npcName.Length > 0 ? npcName : $"NPC {npc}", territory, zone, pos, points));
+                list.Add(new VendorSpot(kind, npc, npcName.Length > 0 ? npcName : $"NPC {npc}", territory, zone, pos, points));
             }
+            return list;
         }
+        var spotsOf = built.NpcShops.Keys.ToDictionary(n => n, n => SpotsOf(n, VendorKind.Gil));
+        var scripSpotsOf = built.ScripNpcs.Keys.ToDictionary(n => n, n => SpotsOf(n, VendorKind.Scrip));
+        foreach (var (gc, npc) in built.Quartermasters)
+        {
+            var spot = SpotsOf(npc, VendorKind.Seals).FirstOrDefault();
+            if (spot != null) built.QuartermasterSpots[gc] = spot;
+        }
+
+        var seals = BuildSeals();
+        var scrips = BuildScrips();
 
         // Item -> NPCs.
         var npcsOf = new Dictionary<uint, HashSet<uint>>();
@@ -321,16 +408,31 @@ public sealed class VendorCatalog
         }
 
         var itemSheet = data.GetExcelSheet<Item>();
-        foreach (var (itemId, npcs) in npcsOf)
+        var noSeals = new Dictionary<byte, SealOffer>();
+        foreach (var itemId in npcsOf.Keys.Concat(seals.Keys).Concat(scrips.Keys).Distinct())
         {
-            if (!itemSheet.TryGetRow(itemId, out var row) || row.PriceMid == 0) continue;
-            var spots = npcs.Where(spotsOf.ContainsKey).SelectMany(n => spotsOf[n])
-                .OrderBy(s => s.Zone, StringComparer.CurrentCultureIgnoreCase).ThenBy(s => s.NpcName).ToList();
-            var houseNpcs = npcs.Where(house.Contains).ToHashSet();
-            if (spots.Count == 0 && houseNpcs.Count == 0) continue;
+            if (!itemSheet.TryGetRow(itemId, out var row)) continue;
             var name = Clean(row.Name.ExtractText());
             if (name.Length == 0) continue;
-            built.Items[itemId] = new BuyableItem
+
+            List<VendorSpot> spots = [];
+            HashSet<uint> houseNpcs = [];
+            if (row.PriceMid > 0 && npcsOf.TryGetValue(itemId, out var npcs))
+            {
+                spots = npcs.Where(spotsOf.ContainsKey).SelectMany(n => spotsOf[n]).OrderBy(s => s.Zone, StringComparer.CurrentCultureIgnoreCase).ThenBy(s => s.NpcName).ToList();
+                houseNpcs = npcs.Where(house.Contains).ToHashSet();
+            }
+
+            var scrip = scrips.GetValueOrDefault(itemId);
+            var scripSpots = scrip == null
+                ? []
+                : built.ScripNpcs.Where(n => scrip.Routes.ContainsKey(n.Value.Shop)).SelectMany(n => scripSpotsOf[n.Key])
+                    .OrderBy(s => s.Zone, StringComparer.CurrentCultureIgnoreCase).ThenBy(s => s.NpcName).ToList();
+            var sealOffers = seals.TryGetValue(itemId, out var byGc)
+                ? byGc.Where(kv => built.QuartermasterSpots.ContainsKey(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value)
+                : noSeals;
+
+            var item = new BuyableItem
             {
                 ItemId = itemId,
                 Name = name,
@@ -338,8 +440,72 @@ public sealed class VendorCatalog
                 StackSize = (int)Math.Max(1, row.StackSize),
                 Spots = spots,
                 HouseNpcs = houseNpcs,
+                Seals = sealOffers,
+                Scrip = scripSpots.Count > 0 ? scrip : null,
+                ScripSpots = scripSpots,
             };
+            if (item.ForGil || item.Seals.Count > 0 || item.ForScrips) built.Items[itemId] = item;
         }
+    }
+
+    /// <summary>Everything the quartermasters trade for seals: item -> Grand Company -> offer.</summary>
+    private Dictionary<uint, Dictionary<byte, SealOffer>> BuildSeals()
+    {
+        var result = new Dictionary<uint, Dictionary<byte, SealOffer>>();
+        var categories = data.GetExcelSheet<GCScripShopCategory>();
+        foreach (var rows in data.GetSubrowExcelSheet<GCScripShopItem>())
+        {
+            if (!categories.TryGetRow(rows.RowId, out var cat) || cat.GrandCompany.RowId is 0 or > 3) continue;
+            var gc = (byte)cat.GrandCompany.RowId;
+            foreach (var r in rows)
+            {
+                if (r.Item.RowId == 0 || r.CostGCSeals == 0) continue;
+                if (!result.TryGetValue(r.Item.RowId, out var byGc)) result[r.Item.RowId] = byGc = new Dictionary<byte, SealOffer>();
+                byGc.TryAdd(gc, new SealOffer(gc, r.CostGCSeals, r.RequiredGrandCompanyRank.RowId, cat.Tier, cat.SubCategory));
+            }
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Everything the scrip exchanges trade for the scrips collectables are turned in for (the currencies of
+    /// CollectablesShopRewardScrip): item -> offer, with where it sits in each exchange window.
+    /// </summary>
+    private Dictionary<uint, ScripOffer> BuildScrips()
+    {
+        var scripCurrencies = data.GetExcelSheet<CollectablesShopRewardScrip>().Select(r => (uint)r.Currency).Where(c => c != 0).ToHashSet();
+        var categories = data.GetExcelSheet<InclusionShopCategory>();
+        var series = data.GetSubrowExcelSheet<InclusionShopSeries>();
+        var specials = data.GetExcelSheet<SpecialShop>();
+        var offers = new Dictionary<uint, (byte Currency, uint Cost, uint Per)>();
+        var routes = new Dictionary<uint, Dictionary<uint, ScripRoute>>();
+
+        foreach (var shop in data.GetExcelSheet<InclusionShop>())
+        {
+            for (var page = 0; page < shop.Category.Count; page++)
+            {
+                var catRef = shop.Category[page];
+                if (catRef.RowId == 0 || !categories.TryGetRow(catRef.RowId, out var cat)) continue;
+                if (!series.TryGetRow(cat.InclusionShopSeries.RowId, out var subs)) continue;
+                for (var sub = 0; sub < subs.Count; sub++)
+                {
+                    if (!specials.TryGetRow(subs[sub].SpecialShop.RowId, out var special) || special.UseCurrencyType != 16) continue;
+                    foreach (var entry in special.Item)
+                    {
+                        var receive = entry.ReceiveItems[0];
+                        var cost = entry.ItemCosts[0];
+                        // One thing for one kind of scrip: nothing else asked, nothing else given.
+                        if (receive.Item.RowId == 0 || entry.ReceiveItems[1].Item.RowId != 0) continue;
+                        if (!scripCurrencies.Contains(cost.ItemCost.RowId) || cost.CurrencyCost == 0 || entry.ItemCosts[1].ItemCost.RowId != 0) continue;
+                        var itemId = receive.Item.RowId;
+                        offers.TryAdd(itemId, ((byte)cost.ItemCost.RowId, cost.CurrencyCost, Math.Max(1, receive.ReceiveCount)));
+                        if (!routes.TryGetValue(itemId, out var byShop)) routes[itemId] = byShop = new Dictionary<uint, ScripRoute>();
+                        byShop.TryAdd(shop.RowId, new ScripRoute(page, sub + 1));
+                    }
+                }
+            }
+        }
+        return offers.ToDictionary(o => o.Key, o => new ScripOffer(o.Value.Currency, o.Value.Cost, o.Value.Per, routes[o.Key]));
     }
 
     private static string Clean(string? s) => (s ?? "").Replace("\r", "").Replace("\n", "").Trim();

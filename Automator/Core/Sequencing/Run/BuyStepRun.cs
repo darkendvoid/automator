@@ -15,11 +15,13 @@ using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 namespace Automator.Core.Sequencing.Run;
 
 /// <summary>
-/// Buy: tops each item on the Buy tab up to its amount from NPC vendors. Works out who to buy each item from
-/// (the row's vendor, or Auto: the FC house's staff, else a vendor in this zone, else the one nearest an
-/// attuned aetheryte), then visits each vendor once: teleports to the nearest attuned aetheryte and takes
-/// the aethernet to the nearest shard (or goes into the FC house), walks to the NPC with vnavmesh, opens
-/// its shop and buys what's missing, 99 at a time.
+/// Buy: tops each item on the Buy tab up to its amount from NPC vendors, for gil, Grand Company seals or scrips.
+/// Works out who to buy each item from (the row's vendor, or Auto: for gil if any NPC sells it so, the FC
+/// house's staff, else a vendor in this zone, else the one nearest an attuned aetheryte; else for seals at the
+/// character's own Grand Company's quartermaster; else for scrips at the nearest scrip exchange), then visits
+/// each vendor once: teleports to the nearest attuned aetheryte and takes the aethernet to the nearest shard
+/// (or goes into the FC house), walks to the NPC with vnavmesh, opens its shop or exchange and buys what's
+/// missing, 99 at a time.
 /// </summary>
 public sealed unsafe class BuyStepRun : IStepRun
 {
@@ -39,13 +41,15 @@ public sealed unsafe class BuyStepRun : IStepRun
     private sealed class Visit
     {
         public required string Label { get; init; }
+        public required VendorKind Kind { get; init; }
         public VendorSpot? Spot { get; init; }
-        public List<(BuyEntry Entry, BuyableItem Item)> Items { get; } = new();
+        public List<(BuyEntry Entry, BuyableItem Item, Deal Deal)> Items { get; } = new();
         public HashSet<uint> Npcs { get; } = new();
     }
 
     private readonly IReadOnlyList<BuyEntry> list;
     private readonly VendorCatalog catalog;
+    private readonly Deals deals;
     private readonly ShopScreens shops;
     private readonly ShopExit exit;
     private readonly LifestreamIpc lifestream;
@@ -77,17 +81,26 @@ public sealed unsafe class BuyStepRun : IStepRun
     private string? lastLabel;
     private readonly HashSet<string> triedLabels = new(StringComparer.OrdinalIgnoreCase);
 
+    // Exchanges: which of the seal exchange's tabs is being looked through, how often it was clicked, how far
+    // through picking the scrip exchange's page it got, and the quantity the dialog still wants.
+    private int tabIndex;
+    private int tabClicks;
+    private int scripStep;
+    private int dialogQuantity;
+    private bool itemDialogDone;
+
     private int itemsBought;
     private int totalBought;
-    private long gilAtStart;
+    private readonly Dictionary<string, (Deal Deal, long Start)> spending = new();
     private bool failed;
 
-    public BuyStepRun(IReadOnlyList<BuyEntry> list, VendorCatalog catalog, ShopScreens shops, ShopExit exit,
+    public BuyStepRun(IReadOnlyList<BuyEntry> list, VendorCatalog catalog, Deals deals, ShopScreens shops, ShopExit exit,
         LifestreamIpc lifestream, VnavmeshIpc vnavmesh, IObjectTable objects, IClientState clientState,
         Func<Trip, IStepRun> travelTo, Func<IStepRun> toFcHouse, Action<LogLevel, string> log)
     {
         this.list = list;
         this.catalog = catalog;
+        this.deals = deals;
         this.shops = shops;
         this.exit = exit;
         this.lifestream = lifestream;
@@ -108,7 +121,7 @@ public sealed unsafe class BuyStepRun : IStepRun
 
     public void Start(DateTime now)
     {
-        gilAtStart = ShopScreens.Gil();
+        spending.Clear();
         Plan();
         BeginVisit(0, now);
     }
@@ -192,7 +205,13 @@ public sealed unsafe class BuyStepRun : IStepRun
                 continue;
             }
 
-            var (key, spot, label) = Choose(entry, item);
+            var deal = deals.For(entry, item, out var why);
+            if (deal == null)
+            {
+                log(LogLevel.Warning, $"Not buying {name}: {why}");
+                continue;
+            }
+            var (key, spot, label) = Choose(entry, item, deal.Kind);
             if (key == null)
             {
                 log(LogLevel.Warning, $"Not buying {name}: {label}");
@@ -200,18 +219,40 @@ public sealed unsafe class BuyStepRun : IStepRun
             }
             if (!byKey.TryGetValue(key, out var visit))
             {
-                byKey[key] = visit = new Visit { Label = label, Spot = spot };
+                byKey[key] = visit = new Visit { Label = label, Kind = deal.Kind, Spot = spot };
                 visits.Add(visit);
             }
-            visit.Items.Add((entry, item));
+            visit.Items.Add((entry, item, deal));
+            spending.TryAdd(deal.Currency, (deal, deal.Have()));
             if (spot != null) visit.Npcs.Add(spot.NpcId);
             else visit.Npcs.UnionWith(item.HouseNpcs);
         }
     }
 
     /// <summary>The vendor for a row: (visit key, spot or null for the FC house, label), or (null, null, why not).</summary>
-    private (string? Key, VendorSpot? Spot, string Label) Choose(BuyEntry entry, BuyableItem item)
+    private (string? Key, VendorSpot? Spot, string Label) Choose(BuyEntry entry, BuyableItem item, VendorKind kind)
     {
+        if (kind == VendorKind.Seals)
+        {
+            var gc = Currencies.GrandCompany();
+            var quartermaster = catalog.Quartermaster(gc);
+            return quartermaster != null
+                ? (BuyEntry.GcVendor, quartermaster, $"the {Currencies.GrandCompanyName(gc)} quartermaster")
+                : (null, null, "couldn't find where the Grand Company's quartermaster stands");
+        }
+        if (kind == VendorKind.Scrip)
+        {
+            if (entry.Vendor.StartsWith(BuyEntry.ScripVendor + ":", StringComparison.Ordinal))
+            {
+                var picked = item.ScripSpots.FirstOrDefault(s => s.Key == entry.Vendor);
+                return picked != null ? (picked.Key, picked, picked.Label) : (null, null, "the chosen scrip exchange no longer trades it (pick another)");
+            }
+            var exchange = Nearest(item.ScripSpots);
+            return exchange != null
+                ? (exchange.Key, exchange, exchange.Label)
+                : (null, null, "none of the scrip exchanges that trade it is near an aetheryte this character has attuned to");
+        }
+
         const string house = "the FC house";
         if (entry.Vendor == BuyEntry.HouseVendor)
             return item.AtHouse ? (BuyEntry.HouseVendor, null, house) : (null, null, "no house staff sells it (pick another vendor)");
@@ -224,24 +265,31 @@ public sealed unsafe class BuyStepRun : IStepRun
 
         if (item.AtHouse && lifestream.HasFreeCompanyHouse != false) return (BuyEntry.HouseVendor, null, house);
 
+        var best = Nearest(item.Spots);
+        return best != null
+            ? (best.Key, best, best.Label)
+            : (null, null, "none of its vendors is near an aetheryte this character has attuned to");
+    }
+
+    /// <summary>One in the zone the character is in (the closest), else the one nearest an attuned aetheryte or shard.</summary>
+    private VendorSpot? Nearest(IReadOnlyList<VendorSpot> spots)
+    {
         var me = objects.LocalPlayer;
         var local = me == null
             ? null
-            : item.Spots.Where(s => s.Territory == clientState.TerritoryType)
+            : spots.Where(s => s.Territory == clientState.TerritoryType)
                 .OrderBy(s => Vector3.Distance(s.Position, me.Position)).FirstOrDefault();
-        if (local != null) return (local.Key, local, local.Label);
+        if (local != null) return local;
 
         VendorSpot? best = null;
         var bestD = float.MaxValue;
-        foreach (var s in item.Spots)
+        foreach (var s in spots)
         {
             if (VendorRoutes.Best(s, out var d) == null || d >= bestD) continue;
             best = s;
             bestD = d;
         }
-        return best != null
-            ? (best.Key, best, best.Label)
-            : (null, null, "none of its vendors is near an aetheryte this character has attuned to");
+        return best;
     }
 
     // ---------------------------------------------------------------- phases
@@ -285,7 +333,7 @@ public sealed unsafe class BuyStepRun : IStepRun
             }
         }
 
-        log(LogLevel.Info, $"Buying from {visit.Label}: {string.Join(", ", visit.Items.Select(i => i.Item.Name))}");
+        log(LogLevel.Info, $"Buying from {visit.Label}: {string.Join(", ", visit.Items.Select(i => $"{i.Item.Name} ({i.Deal.Format(i.Deal.Each)})"))}");
         if (travel != null)
         {
             travel.Start(now);
@@ -400,7 +448,7 @@ public sealed unsafe class BuyStepRun : IStepRun
     private StepOutcome TickInteract(DateTime now)
     {
         Status = $"Talking to {npc?.Name}";
-        if (shops.Shop() != null || shops.Menu() != null || shops.InEvent)
+        if (WindowOpen() || shops.Menu() != null || shops.InEvent)
         {
             buying = Buying.Menu;
             itemSince = now;
@@ -426,11 +474,11 @@ public sealed unsafe class BuyStepRun : IStepRun
             Enter(Phase.Leave, now);
             return StepOutcome.Running;
         }
-        var (entry, item) = Current.Items[itemIndex];
+        var (entry, item, deal) = Current.Items[itemIndex];
         return buying switch
         {
             Buying.Menu => OpenShop(now, item),
-            Buying.Purchase => Purchase(now, entry, item),
+            Buying.Purchase => Purchase(now, entry, item, deal),
             Buying.Confirm => Confirm(now, item),
             _ => AwaitDelivery(now, entry, item),
         };
@@ -439,7 +487,7 @@ public sealed unsafe class BuyStepRun : IStepRun
     /// <summary>Through the NPC's menus to the shop that sells the item.</summary>
     private StepOutcome OpenShop(DateTime now, BuyableItem item)
     {
-        if (shops.Shop() != null)
+        if (WindowOpen())
         {
             SetBuying(Buying.Purchase, now);
             return StepOutcome.Running;
@@ -470,10 +518,9 @@ public sealed unsafe class BuyStepRun : IStepRun
         return StepOutcome.Running;
     }
 
-    private StepOutcome Purchase(DateTime now, BuyEntry entry, BuyableItem item)
+    private StepOutcome Purchase(DateTime now, BuyEntry entry, BuyableItem item, Deal deal)
     {
-        var shop = shops.Shop();
-        if (shop == null)
+        if (!WindowOpen())
         {
             SetBuying(Buying.Menu, now);
             return StepOutcome.Running;
@@ -482,7 +529,18 @@ public sealed unsafe class BuyStepRun : IStepRun
         var have = ShopScreens.Count(item.ItemId);
         var need = entry.Amount - have;
         if (need <= 0) return NextItem(now, item);
+        Status = $"Buying {item.Name}: {have:N0} / {entry.Amount:N0}";
+        return Current.Kind switch
+        {
+            VendorKind.Seals => PurchaseForSeals(now, item, have, need),
+            VendorKind.Scrip => PurchaseForScrips(now, item, deal, have, need),
+            _ => PurchaseForGil(now, item, have, need),
+        };
+    }
 
+    private StepOutcome PurchaseForGil(DateTime now, BuyableItem item, int have, int need)
+    {
+        var shop = shops.Shop();
         var row = ShopScreens.FindRow(shop, item.ItemId, out var price);
         if (row < 0)
         {
@@ -500,12 +558,124 @@ public sealed unsafe class BuyStepRun : IStepRun
         if (quantity <= 0)
             return SkipItem(now, room <= 0 ? "no room left in the bags" : $"out of gil ({price:N0} each, {gil:N0} left)");
 
-        Status = $"Buying {item.Name}: {have:N0} / {entry.Amount:N0}";
         countBefore = have;
         pending = quantity;
         shops.Buy(row, quantity);
         SetBuying(Buying.Confirm, now);
         Wait(now, 250);
+        return StepOutcome.Running;
+    }
+
+    /// <summary>At the quartermaster: the item's rank and category tab (then the others), then trade.</summary>
+    private StepOutcome PurchaseForSeals(DateTime now, BuyableItem item, int have, int need)
+    {
+        var addon = shops.SealExchange();
+        var offer = Deals.SealOffer(item, out var whyNot);
+        if (offer == null) return SkipItem(now, whyNot ?? "the quartermaster doesn't trade it");
+        var rank = Currencies.GrandCompanyRank();
+        if (rank < offer.Rank) return SkipItem(now, $"it needs Grand Company rank {offer.Rank} (the character is rank {rank})");
+
+        var rows = ShopScreens.SealRows(addon);
+        var index = rows.FindIndex(r => r.ItemId == item.ItemId);
+        if (index < 0)
+        {
+            var tabs = SealTabs(offer);
+            if (tabIndex >= tabs.Count)
+            {
+                shops.Describe(addon, ShopScreens.SealWindow);
+                return SkipItem(now, "it isn't in any of the quartermaster's lists");
+            }
+            var (rankTab, categoryTab) = tabs[tabIndex];
+            Status = $"Looking for {item.Name} in the exchange's lists";
+            // Showing that tab already (or it won't switch): on to the next.
+            if (ShopScreens.ShowSealTab(addon, rankTab, categoryTab) || ++tabClicks > 3)
+            {
+                tabIndex++;
+                tabClicks = 0;
+            }
+            Wait(now, 600);
+            return StepOutcome.Running;
+        }
+
+        var row = rows[index];
+        var seals = Currencies.Seals();
+        var room = ShopScreens.RoomFor(item.ItemId, item.StackSize);
+        var quantity = (int)Math.Min(Math.Min(need, ShopScreens.MaxPerPurchase), room);
+        if (!row.Stackable && !row.OpensDialog) quantity = Math.Min(quantity, 1);
+        if (row.Seals > 0) quantity = (int)Math.Min(quantity, seals / row.Seals);
+        if (quantity <= 0)
+            return SkipItem(now, room <= 0 ? "no room left in the bags" : $"not enough seals ({row.Seals:N0} each, {seals:N0} left)");
+
+        countBefore = have;
+        pending = quantity;
+        dialogQuantity = row.OpensDialog ? quantity : 0;
+        ShopScreens.BuySeals(addon, row, quantity);
+        SetBuying(Buying.Confirm, now);
+        Wait(now, 400);
+        return StepOutcome.Running;
+    }
+
+    /// <summary>The seal exchange's tabs to look through: where the game data puts the item first, then the rest.</summary>
+    private static List<(int Rank, int Category)> SealTabs(SealOffer offer)
+    {
+        var first = ShopScreens.SealTab(offer.Tier, offer.SubCategory);
+        var tabs = new List<(int, int)> { first };
+        for (var c = 0; c < ShopScreens.SealCategoryTabs; c++)
+            if (c != first.Category) tabs.Add((first.Rank, c));
+        for (var r = 0; r < ShopScreens.SealRankTabs; r++)
+        {
+            if (r == first.Rank) continue;
+            for (var c = 0; c < ShopScreens.SealCategoryTabs; c++) tabs.Add((r, c));
+        }
+        return tabs;
+    }
+
+    /// <summary>At a scrip exchange: the item's category and shop (the two drop-downs), then trade.</summary>
+    private StepOutcome PurchaseForScrips(DateTime now, BuyableItem item, Deal deal, int have, int need)
+    {
+        var addon = shops.ScripExchange();
+        var offer = item.Scrip!;
+        var shopId = catalog.ScripShopOf(npc?.BaseId ?? 0);
+        if (!offer.Routes.TryGetValue(shopId, out var route))
+            return SkipItem(now, "this scrip exchange doesn't trade it (pick another)");
+
+        var rows = ShopScreens.ScripRows(addon);
+        var index = rows.IndexOf(item.ItemId);
+        if (index < 0)
+        {
+            Status = $"Looking for {item.Name} in the exchange";
+            switch (scripStep++)
+            {
+                case 0:
+                    ShopScreens.ScripPage(addon, route.Page);
+                    Wait(now, 700);
+                    return StepOutcome.Running;
+                case 1:
+                    ShopScreens.ScripSubPage(addon, route.SubPage);
+                    Wait(now, 700);
+                    return StepOutcome.Running;
+                case < 5:
+                    Wait(now, 500);
+                    return StepOutcome.Running;
+                default:
+                    shops.Describe(addon, ShopScreens.ScripWindow);
+                    return SkipItem(now, $"it isn't where the game data puts it (category {route.Page + 1}, list {route.SubPage})");
+            }
+        }
+
+        var scrips = deal.Have();
+        var per = (int)offer.PerPurchase;
+        var room = ShopScreens.RoomFor(item.ItemId, item.StackSize);
+        var purchases = (int)Math.Min(Math.Min((need + per - 1) / per, ShopScreens.MaxPerPurchase), room / per);
+        if (offer.Cost > 0) purchases = (int)Math.Min(purchases, scrips / offer.Cost);
+        if (purchases <= 0)
+            return SkipItem(now, room < per ? "no room left in the bags" : $"not enough {deal.Currency} ({offer.Cost:N0} each, {scrips:N0} left)");
+
+        countBefore = have;
+        pending = purchases * per;
+        ShopScreens.BuyScrips(addon, index, purchases);
+        SetBuying(Buying.Confirm, now);
+        Wait(now, 400);
         return StepOutcome.Running;
     }
 
@@ -516,13 +686,42 @@ public sealed unsafe class BuyStepRun : IStepRun
             SetBuying(Buying.Delivered, now);
             return StepOutcome.Running;
         }
+        if (Current.Kind != VendorKind.Gil)
+        {
+            // The exchanges may ask for the quantity, or show the item, before (or instead of) a question.
+            if (dialogQuantity > 0 && shops.SetQuantity(dialogQuantity))
+            {
+                dialogQuantity = 0;
+                Wait(now, 500);
+                return StepOutcome.Running;
+            }
+            if (!itemDialogDone && shops.ConfirmItemDialog())
+            {
+                itemDialogDone = true;
+                Wait(now, 500);
+                return StepOutcome.Running;
+            }
+        }
+
         var prompt = shops.YesNo(out var yesno);
         if (prompt == null)
             return now - itemSince > ItemTimeout ? SkipItem(now, "the purchase didn't go through") : StepOutcome.Running;
 
-        var shop = shops.Shop();
-        var ours = (shop != null && shop->TransactionItemId == item.ItemId)
-                   || prompt.Contains(item.Name, StringComparison.OrdinalIgnoreCase);
+        bool ours;
+        if (Current.Kind == VendorKind.Gil)
+        {
+            var shop = shops.Shop();
+            ours = (shop != null && shop->TransactionItemId == item.ItemId) || prompt.Contains(item.Name, StringComparison.OrdinalIgnoreCase);
+        }
+        else
+        {
+            // The exchange asking about the trade just made: "exchange ... for ...?", or that the character
+            // can't equip it yet. Anything else is unexpected.
+            ours = prompt.Contains(item.Name, StringComparison.OrdinalIgnoreCase) || shops.IsExchangeWarning(prompt)
+                   || prompt.Contains(Current.Items[itemIndex].Deal.Currency, StringComparison.OrdinalIgnoreCase);
+            if (ours && !prompt.Contains(item.Name, StringComparison.OrdinalIgnoreCase))
+                log(LogLevel.Info, $"Answered Yes to \"{prompt}\"");
+        }
         GameUi.Fire(yesno.Value, ours ? 0 : 1);
         if (!ours) return SkipItem(now, $"an unexpected question came up (\"{prompt}\"), answered No");
         SetBuying(Buying.Delivered, now);
@@ -586,14 +785,14 @@ public sealed unsafe class BuyStepRun : IStepRun
             return StepOutcome.Running;
         }
         // The next item may be in this same shop; if not, Purchase goes back through the NPC.
-        SetBuying(shops.Shop() != null ? Buying.Purchase : Buying.Menu, now);
+        SetBuying(WindowOpen() ? Buying.Purchase : Buying.Menu, now);
         Wait(now);
         return StepOutcome.Running;
     }
 
     private StepOutcome SkipItem(DateTime now, string why)
     {
-        var (_, item) = Current.Items[itemIndex];
+        var (_, item, _) = Current.Items[itemIndex];
         log(LogLevel.Warning, $"Stopped buying {item.Name}: {why}");
         var bought = boughtThisItem;
         boughtThisItem = 0;
@@ -624,14 +823,31 @@ public sealed unsafe class BuyStepRun : IStepRun
         lastLabel = null;
         triedLabels.Clear();
         buying = Buying.Menu;
+        tabIndex = 0;
+        tabClicks = 0;
+        scripStep = 0;
+        dialogQuantity = 0;
+        itemDialogDone = false;
     }
+
+    /// <summary>The trade window this visit's vendor opens: the Shop, the seal exchange or the scrip exchange.</summary>
+    private bool WindowOpen() => Current.Kind switch
+    {
+        VendorKind.Seals => shops.SealExchange() != null,
+        VendorKind.Scrip => shops.ScripExchange() != null,
+        _ => shops.Shop() != null,
+    };
 
     private string Summary()
     {
-        var spent = gilAtStart - ShopScreens.Gil();
-        return totalBought == 0
-            ? "Buy: nothing needed buying."
-            : $"Buy: bought {totalBought:N0} of {itemsBought} item{(itemsBought == 1 ? "" : "s")} for {spent:N0} gil.";
+        if (totalBought == 0) return "Buy: nothing needed buying.";
+        var spent = spending.Values
+            .Select(s => (s.Deal, Amount: s.Start - s.Deal.Have()))
+            .Where(s => s.Amount > 0)
+            .Select(s => s.Deal.Format(s.Amount))
+            .ToList();
+        var cost = spent.Count == 0 ? "" : $" for {string.Join(", ", spent)}";
+        return $"Buy: bought {totalBought:N0} of {itemsBought} item{(itemsBought == 1 ? "" : "s")}{cost}.";
     }
 
     private StepOutcome Fail(string message)
