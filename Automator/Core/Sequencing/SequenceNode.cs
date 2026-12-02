@@ -25,6 +25,9 @@ public enum WhileMetric
     Gil,
     CompanySeals,
     ItemCount,
+
+    /// <summary>One kind of scrip (the scrip's item in <see cref="SequenceNode.ItemId"/>).</summary>
+    Scrips,
 }
 
 public enum Comparison
@@ -43,6 +46,7 @@ public static class ConditionText
     {
         WhileMetric.Gil => "Gil",
         WhileMetric.CompanySeals => "Company Seals",
+        WhileMetric.Scrips => "Scrips",
         _ => "Item Count",
     };
 
@@ -59,7 +63,12 @@ public static class ConditionText
     /// <summary>"Gil < 100,000", "Maple Log >= 500".</summary>
     public static string Describe(SequenceNode n)
     {
-        var subject = n.Metric == WhileMetric.ItemCount ? n.ItemName ?? "item count" : Name(n.Metric);
+        var subject = n.Metric switch
+        {
+            WhileMetric.ItemCount => n.ItemName ?? "item count",
+            WhileMetric.Scrips => n.ItemName ?? "scrips",
+            _ => Name(n.Metric),
+        };
         return $"{subject} {Symbol(n.Comparison)} {n.Value:N0}";
     }
 }
@@ -84,7 +93,7 @@ public sealed class SequenceNode
     public Comparison Comparison { get; set; } = Comparison.Less;
     public int Value { get; set; } = 100_000;
 
-    /// <summary>For <see cref="WhileMetric.ItemCount"/>: the item's row id and its name when picked.</summary>
+    /// <summary>For <see cref="WhileMetric.ItemCount"/> and <see cref="WhileMetric.Scrips"/>: the item (or scrip) and its name when picked.</summary>
     public uint ItemId { get; set; }
     public string? ItemName { get; set; }
 

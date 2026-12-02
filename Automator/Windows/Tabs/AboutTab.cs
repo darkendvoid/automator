@@ -55,7 +55,7 @@ public sealed class AboutTab : ITab
                    "it at the end. Most steps pick a list from a dropdown.");
             Bullet("Repeat loop: runs the blocks inside it a set number of times.");
             Bullet("While loop: runs the blocks inside it again and again for as long as its condition holds: gil, " +
-                   "Grand Company seals, or how many of an item are in your bags (\"While Condensed Solution < 4\"). " +
+                   "Grand Company seals, one kind of scrip, or how many of an item are in your bags (\"While Condensed Solution < 4\"). " +
                    "It checks before each pass, so it may not run at all.");
             Bullet("Drag a block by its grip to move it, also into and out of loops. The copy button duplicates a " +
                    "block; the X removes it.");

@@ -176,8 +176,19 @@ public sealed class SequenceEditor
                 foreach (var m in Enum.GetValues<WhileMetric>())
                 {
                     if (!ImGui.Selectable(ConditionText.Name(m), node.Metric == m) || node.Metric == m) continue;
+                    if (m == WhileMetric.Scrips || node.Metric == WhileMetric.Scrips)
+                    {
+                        // An item and a scrip aren't interchangeable: start the new choice empty (Scrips picks the first).
+                        node.ItemId = 0;
+                        node.ItemName = null;
+                    }
                     node.Metric = m;
-                    node.Value = m switch { WhileMetric.Gil => 100_000, WhileMetric.CompanySeals => 10_000, _ => 100 };
+                    node.Value = m switch { WhileMetric.Gil => 100_000, WhileMetric.CompanySeals => 10_000, WhileMetric.Scrips => 3_000, _ => 100 };
+                    if (m == WhileMetric.Scrips && ScripChoices().FirstOrDefault() is { Id: > 0 } first)
+                    {
+                        node.ItemId = first.Id;
+                        node.ItemName = first.Name;
+                    }
                     plugin.SaveConfig();
                 }
             }
@@ -204,6 +215,7 @@ public sealed class SequenceEditor
         {
             WhileMetric.Gil => (1_000, 100_000),
             WhileMetric.CompanySeals => (100, 1_000),
+            WhileMetric.Scrips => (50, 500),
             _ => (1, 10),
         };
         var valueW = 140f * scale;
@@ -218,6 +230,43 @@ public sealed class SequenceEditor
 
         if (node.Metric == WhileMetric.ItemCount)
             ItemPicker(node, width);
+        if (node.Metric == WhileMetric.Scrips)
+            ScripPicker(node, right);
+    }
+
+    private List<(uint Id, string Name)>? scripChoices;
+
+    /// <summary>
+    /// The scrips collectables are traded for now (purple and orange, crafters' and gatherers'), from game data.
+    /// The game turns its currency numbers into the scrip items once a character is logged in.
+    /// </summary>
+    private List<(uint Id, string Name)> ScripChoices()
+    {
+        if (scripChoices != null) return scripChoices;
+        var currencies = Plugin.DataManager.GetExcelSheet<Lumina.Excel.Sheets.CollectablesShopRewardScrip>()
+            .Select(r => (byte)r.Currency).Where(c => c != 0).Distinct().OrderBy(c => c).ToList();
+        var items = currencies.Select(Automator.Core.Buying.Currencies.ScripItem).ToList();
+        var result = items.Where(i => i != 0).Distinct().Select(i => (i, plugin.Items.NameOf(i))).ToList();
+        if (result.Count == currencies.Count && result.Count > 0) scripChoices = result; // else try again next frame
+        return result;
+    }
+
+    private void ScripPicker(SequenceNode node, float right)
+    {
+        var w = 200f * ImGuiHelpers.GlobalScale;
+        NextOnRow(w, right);
+        ImGui.SetNextItemWidth(w);
+        using var combo = ImRaii.Combo("##scrip", node.ItemId == 0 ? "Pick a scrip" : node.ItemName ?? plugin.Items.NameOf(node.ItemId));
+        if (!combo) return;
+        var choices = ScripChoices();
+        if (choices.Count == 0) ImGui.TextDisabled("Log in to list the scrips");
+        foreach (var (id, name) in choices)
+        {
+            if (!ImGui.Selectable(name, node.ItemId == id) || node.ItemId == id) continue;
+            node.ItemId = id;
+            node.ItemName = name;
+            plugin.SaveConfig();
+        }
     }
 
     /// <summary>SameLine, or a new line when an item <paramref name="w"/> wide wouldn't fit before <paramref name="right"/>.</summary>

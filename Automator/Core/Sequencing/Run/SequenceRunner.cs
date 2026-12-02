@@ -289,6 +289,7 @@ public sealed class SequenceRunner : IAutomation
     {
         WhileMetric.Gil => GameState.Gil(),
         WhileMetric.CompanySeals => GameState.CompanySeals(),
+        WhileMetric.Scrips => Automator.Core.Buying.Currencies.Count(loop.ItemId),
         _ => GameState.ItemCount(loop.ItemId),
     };
 
@@ -451,6 +452,8 @@ public sealed class SequenceRunner : IAutomation
             {
                 if (node.Loop == LoopKind.While && node.Metric == WhileMetric.ItemCount && node.ItemId == 0)
                     problems.Add("A While loop counts an item but no item is chosen.");
+                if (node.Loop == LoopKind.While && node.Metric == WhileMetric.Scrips && node.ItemId == 0)
+                    problems.Add("A While loop counts scrips but no scrip is chosen.");
                 continue;
             }
 

@@ -1,8 +1,8 @@
 {
   "Name": "Automator",
   "Author": "darkendvoid",
-  "Punchline": "A home for automations, with a floating Start / Pause / Stop panel",
-  "Description": "Automator is a framework for in-game automations. It has a tabbed main window and a small floating status window with Start, Pause and Stop. /automator opens the main window; /automator float shows or hides the floating window.",
+  "Punchline": "Chain gathering, crafting, turn-ins, buying and selling into one long-running routine.",
+  "Description": "Automator builds long-running routines out of other plugins. Lay out a sequence of steps and loops, press Start, and it runs them top to bottom, over and over, until you stop it.\n\nSteps:\n- Gather: a GatherBuddy Reborn auto-gather list, waiting for timed nodes.\n- Craft: an Artisan crafting list.\n- Turn In Gathered / Crafted Collectables: trades collectables for scrips at the nearest appraiser, spending scrips on your Buy list before you hit the cap.\n- Grand Company Turn-in: AutoRetainer's expert delivery.\n- Buy: tops a Buy list up from NPC vendors (gil, seals or scrips) and the market board, cross-world in your data center if it's cheaper.\n- Sell: sells a Sell list through your retainers, to vendors or on the market board.\n- Withdraw Gil: takes your retainers' gil above an amount you set, to keep buying.\n\nRepeat loops run a set number of times; While loops run as long as gil, Company Seals, scrips or an item count meets a condition.\n\nWorks with GatherBuddy Reborn, Artisan, Lifestream, vnavmesh and AutoRetainer (the Plugins tab shows what each step needs). /automator opens the main window; a floating window has Start, Pause and Stop.",
   "Tags": [
     "automation",
     "utility"

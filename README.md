@@ -115,9 +115,10 @@ Three columns:
   type, or double-clicking an automation, adds it at the end.
 - Loops (green) nest. Their bottom line says how long they go on:
   - **Repeat** `[N −+] times`;
-  - **While** `[Gil | Company Seals | Item Count] [> >= < <= == !=] [value −+]`. Item Count adds a searchable
-    picker of every item in the game. The +/− steps suit the amount (1,000 gil, 100 seals, 1 item; Ctrl for
-    bigger steps).
+  - **While** `[Gil | Company Seals | Scrips | Item Count] [> >= < <= == !=] [value −+]`. Item Count adds a searchable
+    picker of every item in the game; Scrips adds a picker of the scrips collectables pay in (purple and orange,
+    crafters' and gatherers', from game data). The +/− steps suit the amount (1,000 gil, 100 seals, 50 scrips,
+    1 item; Ctrl for bigger steps).
 - Steps (blue) carry their choice: **Gather** picks a GatherBuddy Reborn auto-gather list (read from its
   `auto_gather_lists.json`, since it has no IPC for them), **Craft** picks an Artisan crafting list
   (`Artisan.GetLists` IPC), **Sell** and **Buy** pick one of the Sell or Buy tab's lists, and the two Collectable
@@ -158,8 +159,8 @@ moving).
 | **Grand Company Turn-in** | Sends `/autoretainer deliver`: AutoRetainer travels to your Grand Company with Lifestream (`/li gc`), spends seals at the quartermaster by its exchange plan and hands in Expert Delivery items at the personnel officer, repeating until nothing is left. Needs AutoRetainer and Lifestream, a Grand Company, and the character's GC delivery mode in AutoRetainer not *Disabled*. Pause and Stop call `AutoRetainer.PluginState.AbortAllTasks`, stop Lifestream and vnavmesh and close the delivery windows; Resume asks again | AutoRetainer (`PluginState.IsBusy`) has been idle for 5 seconds. Fails if it hasn't started within 20 seconds (it says why in chat), or after 30 minutes |
 | **Craft** | With *Teleport Prior To Crafting* on (Settings → General), first travels with Lifestream and waits until the character has arrived (FC Workshop: `/li ws` through `Lifestream.ExecuteCommand`; skipped when already in a workshop). Before each try it closes crafting and gathering windows and stops movement (Lifestream abort, vnavmesh stop). A try has failed only when the trip has gone completely quiet outside the workshop for 10 seconds (Lifestream idle, no vnavmesh path, no zone change, the character still and not casting), since Lifestream reports itself idle for moments between its own tasks; or after 3 minutes. After 3 failed tries the run stops with an error. Then starts the chosen Artisan list (`Artisan.StartListById`) | Artisan has finished the list. If Artisan pauses the list on its own for 30 seconds (usually out of materials), the list is cancelled and the sequence moves on |
 
-A While loop checks its condition before each pass (gil, the seals of your current Grand Company, or the item's
-NQ + HQ count). A loop pass in which no step ran ends the loop, and a round of the sequence in which no step ran
+A While loop checks its condition before each pass (gil, the seals of your current Grand Company, the
+chosen scrip's balance, or the item's NQ + HQ count). A loop pass in which no step ran ends the loop, and a round of the sequence in which no step ran
 stops the run, so it never spins. A loop that keeps going round too fast is an error too: 3 passes in a row
 (or 3 rounds of the sequence) under 30 seconds each means its steps are finishing without doing anything.
 
