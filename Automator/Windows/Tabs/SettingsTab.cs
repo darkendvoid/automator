@@ -164,6 +164,18 @@ public sealed class SettingsTab : ITab
             "crafting and gathering windows and log out to the title screen. Not when you stop it yourself, " +
             "and not when it refuses to start.");
 
+        var skipCap = cfg.CollectablesSkipAtCap;
+        if (ImGui.Checkbox("At the scrip cap, keep collectables and carry on", ref skipCap))
+        {
+            cfg.CollectablesSkipAtCap = skipCap;
+            plugin.SaveConfig();
+        }
+        Widgets.HelpMarker(
+            "Collectable turn-in, when a hand-in would take a scrip over its cap: it first buys the step's Buy list rows " +
+            "priced in that scrip (up to their amounts). If that doesn't make room, or there are no such rows:\n" +
+            "On: those collectables stay in the bags, the rest are still turned in, and the step ends with a warning so " +
+            "the sequence goes on.\nOff: the run stops with an error. Either way, no scrips are lost.");
+
         var debug = cfg.DebugLogging;
         if (ImGui.Checkbox("Debug Logging", ref debug))
         {

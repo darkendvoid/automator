@@ -72,7 +72,8 @@ public sealed class AboutTab : ITab
                           "premade ones).");
             Term("Turn In Gathered / Crafted Collectables", "Takes collectables to the nearest collectable appraiser and " +
                  "trades them for scrips. Before a scrip would go over its cap, it spends some on the chosen Buy " +
-                 "list's rows that are priced in that scrip.");
+                 "list's rows that are priced in that scrip; if that can't make room, it keeps those collectables and " +
+                 "carries on (or stops, per Settings).");
             Term("Grand Company Turn-in", "AutoRetainer's Expert Delivery and its seal exchange plan.");
             Term("Sell", "Sells a Sell list through your retainers: vendor items to the retainer's vendor, then market " +
                          "items put up for sale.");

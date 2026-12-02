@@ -123,4 +123,10 @@ public sealed class Configuration : IPluginConfiguration
 
     /// <summary>Also write the Activity stream to the Dalamud log (/xllog), to look at a run afterwards.</summary>
     public bool DebugLogging { get; set; }
+
+    /// <summary>
+    /// Collectable turn-in at a scrip's cap, with nothing left to spend it on: keep those collectables and carry on
+    /// (a warning) rather than stop the run with an error.
+    /// </summary>
+    public bool CollectablesSkipAtCap { get; set; } = true;
 }

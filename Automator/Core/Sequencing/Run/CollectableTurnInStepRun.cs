@@ -36,6 +36,7 @@ public sealed unsafe class CollectableTurnInStepRun : IStepRun
     private readonly ShopExit exit;
     private readonly Func<VendorSpot, Func<bool>, IStepRun> visitNpc;
     private readonly Func<IReadOnlyList<BuyEntry>, IStepRun> buy;
+    private readonly Func<bool> skipAtCap;
     private readonly Action<LogLevel, string> log;
 
     private Phase phase;
@@ -63,9 +64,12 @@ public sealed unsafe class CollectableTurnInStepRun : IStepRun
     private int turnedIn;
     private bool failed;
 
+    // Collectables kept because their scrip is at its cap (Settings: skip and carry on): item -> scrip name.
+    private readonly Dictionary<uint, string> keptAtCap = new();
+
     public CollectableTurnInStepRun(CollectableKind kind, VendorCatalog catalog, Deals deals, IReadOnlyList<BuyEntry> buyList,
         CollectableScreens screens, ShopScreens shops, ShopExit exit, Func<VendorSpot, Func<bool>, IStepRun> visitNpc,
-        Func<IReadOnlyList<BuyEntry>, IStepRun> buy, Action<LogLevel, string> log)
+        Func<IReadOnlyList<BuyEntry>, IStepRun> buy, Func<bool> skipAtCap, Action<LogLevel, string> log)
     {
         this.kind = kind;
         this.catalog = catalog;
@@ -76,6 +80,7 @@ public sealed unsafe class CollectableTurnInStepRun : IStepRun
         this.exit = exit;
         this.visitNpc = visitNpc;
         this.buy = buy;
+        this.skipAtCap = skipAtCap;
         this.log = log;
     }
 
@@ -115,7 +120,7 @@ public sealed unsafe class CollectableTurnInStepRun : IStepRun
     public StepOutcome Tick(DateTime now)
     {
         if (failed) return StepOutcome.Failed;
-        if (phase == Phase.Finished) return StepOutcome.Done;
+        if (phase == Phase.Finished) return Finished;
         if (exit.IsActive) return StepOutcome.Running;
         if (phase is not (Phase.Visit or Phase.Spend) && now < nextAction) return StepOutcome.Running;
 
@@ -296,12 +301,12 @@ public sealed unsafe class CollectableTurnInStepRun : IStepRun
         var have = Currencies.Count(scrip);
         var max = Currencies.Max(scrip);
         if (spentFor.Contains(info.Currency))
-            return Fail($"{info.Name} would take {name} over the cap ({have:N0} + {reward:N0} of {max:N0}), and buying the Buy rows " +
+            return skipAtCap() ? KeepAtCap(now, info, name, "buying the Buy rows priced in it didn't make room") : Fail($"{info.Name} would take {name} over the cap ({have:N0} + {reward:N0} of {max:N0}), and buying the Buy rows " +
                         $"priced in {name} didn't make room. Raise their amounts, add another, or spend some by hand.");
 
         var rows = ScripRows(info.Currency);
         if (rows.Count == 0)
-            return Fail($"{info.Name} would take {name} over the cap ({have:N0} + {reward:N0} of {max:N0}), and no Buy row is priced " +
+            return skipAtCap() ? KeepAtCap(now, info, name, "no Buy row is priced in it") : Fail($"{info.Name} would take {name} over the cap ({have:N0} + {reward:N0} of {max:N0}), and no Buy row is priced " +
                         $"in {name}. Add one on the Buy tab (with a scrip exchange as its vendor, or Auto), or spend some by hand.");
 
         log(LogLevel.Info, $"{name} is near its cap ({have:N0} of {max:N0}): buying {string.Join(", ", rows.Select(r => r.ItemName))} first");
@@ -348,7 +353,31 @@ public sealed unsafe class CollectableTurnInStepRun : IStepRun
         Status = "Leaving the appraiser";
         if (shops.Leave(now) != null && now - phaseSince < LeaveTimeout) return StepOutcome.Running;
         Finish(now);
-        return StepOutcome.Done;
+        return Finished;
+    }
+
+    private StepOutcome Finished => keptAtCap.Count > 0 ? StepOutcome.DoneWithWarning : StepOutcome.Done;
+
+    /// <summary>
+    /// The scrip is at its cap and nothing can be bought to make room: keep this collectable (and others whose
+    /// reward wouldn't fit) and go on with the rest. Collectables paying other scrips are still turned in.
+    /// </summary>
+    private StepOutcome KeepAtCap(DateTime now, CollectableInfo info, string scripName, string why)
+    {
+        skipped.Add(info.ItemId);
+        if (keptAtCap.TryAdd(info.ItemId, scripName))
+            log(LogLevel.Warning, $"Kept {info.Name}: {scripName} is at its cap and {why}");
+        selected = 0;
+
+        // Still at the appraiser: carry on there. Back from spending: go again if anything's left, else finish.
+        if (screens.Shop() != null)
+        {
+            Enter(Phase.Work, now);
+            return StepOutcome.Running;
+        }
+        if (Eligible().Count > 0) BeginVisit(now);
+        else Finish(now);
+        return StepOutcome.Running;
     }
 
     // ---------------------------------------------------------------- helpers
@@ -409,6 +438,8 @@ public sealed unsafe class CollectableTurnInStepRun : IStepRun
         Message = turnedIn == 0
             ? $"Collectable Turn-in ({What}): nothing to turn in."
             : $"Collectable Turn-in ({What}): turned in {turnedIn}: {string.Join(", ", parts)}.";
+        if (keptAtCap.Count > 0)
+            Message += $" Kept {string.Join(", ", keptAtCap.GroupBy(k => k.Value).Select(g => $"{g.Count()} kind{(g.Count() == 1 ? "" : "s")} paying {g.Key}"))} (at the cap).";
         Enter(Phase.Finished, now);
     }
 

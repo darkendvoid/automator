@@ -381,7 +381,7 @@ public sealed class SequenceRunner : IAutomation
         => new CollectableTurnInStepRun(kind, plugin.Vendors, plugin.Deals, Copy(buy), plugin.Collectables, plugin.Shops, plugin.ShopExit,
             (spot, opened) => new VisitNpcRun(spot, opened, plugin.Vendors, plugin.Shops, plugin.Lifestream, plugin.Vnavmesh,
                 Plugin.ObjectTable, Plugin.ClientState, trip => Travel(c, trip), m => c.Activity.Add(LogLevel.Info, m)),
-            rows => BuyRun(c, rows), c.Activity.Add);
+            rows => BuyRun(c, rows), () => plugin.Configuration.CollectablesSkipAtCap, c.Activity.Add);
 
     /// <summary>The Craft step, with the trip from Settings' "Teleport Prior To Crafting" first when it's on.</summary>
     private IStepRun CraftRun(AutomationController c, int listId, string listName)
