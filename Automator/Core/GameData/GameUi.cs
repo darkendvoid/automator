@@ -63,6 +63,11 @@ public sealed unsafe class GameUi
         // The game reads the event data (mouse button, modifiers) while handling the click: it must be a real,
         // zeroed block (a plain left click), never null. Passing null crashed the game on RetainerSell's Confirm.
         var data = new AtkEventData();
+        // A mouse click on a button is a press, then the click. Some windows note their state on the press and
+        // check it on the click (RetainerSell's Confirm compares the asking price with the one at press time,
+        // and without the press it reports "Asking price was adjusted..." on every listing).
+        if (evt->State.EventType == AtkEventType.ButtonClick)
+            addon->ReceiveEvent(AtkEventType.ButtonPress, (int)evt->Param, evt, &data);
         addon->ReceiveEvent(evt->State.EventType, (int)evt->Param, evt, &data);
         return true;
     }
