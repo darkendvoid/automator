@@ -39,6 +39,13 @@ public sealed class GatherStepRun : IStepRun
     /// <summary>Out of the gathering window this long counts as finished.</summary>
     private static readonly TimeSpan FinishSettle = TimeSpan.FromSeconds(1.5);
 
+    /// <summary>The longest to wait for GatherBuddy Reborn to extract materia once the list is complete.</summary>
+    private static readonly TimeSpan MateriaLimit = TimeSpan.FromSeconds(60);
+
+    private readonly GameUi ui;
+    private readonly GatherBuddySettings settings;
+    private DateTime? materiaSince;
+
     private readonly GatherBuddyIpc gbr;
     private readonly GatherListSource lists;
     private readonly string listName;
@@ -64,8 +71,11 @@ public sealed class GatherStepRun : IStepRun
     private (int Done, int Total) progress;
 
     public GatherStepRun(GatherBuddyIpc gbr, GatherListSource lists, string listName,
-        Action<LogLevel, string> log, Func<uint, string> itemName, ICondition condition, Func<TimeSpan> maxTimedWait)
+        Action<LogLevel, string> log, Func<uint, string> itemName, ICondition condition, Func<TimeSpan> maxTimedWait,
+        GameUi ui, GatherBuddySettings settings)
     {
+        this.ui = ui;
+        this.settings = settings;
         this.maxTimedWait = maxTimedWait;
         this.condition = condition;
         this.gbr = gbr;
@@ -269,6 +279,26 @@ public sealed class GatherStepRun : IStepRun
             }
             Message = $"Gathered everything on {listName} (still at the node after {FinishLimit.TotalSeconds:0} seconds; stopping there).";
             return Finish(StepOutcome.Done);
+        }
+
+        // Gear at 100% spiritbond: GatherBuddy Reborn extracts the materia (when that's on) as soon as it's off the
+        // node. Auto-gather stays on until that's done, or its window would be left open and block what comes next.
+        var extracting = Materia.WindowOpen(ui);
+        var ready = extracting ? 0 : Materia.ReadyCount();
+        if (extracting || (ready > 0 && settings.ExtractsMateria))
+        {
+            outOfWindowSince = null;
+            if (materiaSince == null)
+            {
+                materiaSince = now;
+                log(LogLevel.Info, "Waiting for GatherBuddy Reborn to extract materia before going on");
+            }
+            if (now - materiaSince < MateriaLimit)
+            {
+                Status = $"{listName} complete; GatherBuddy Reborn is extracting materia";
+                return StepOutcome.Running;
+            }
+            log(LogLevel.Warning, $"Materia extraction wasn't done after {MateriaLimit.TotalSeconds:0} seconds; going on");
         }
 
         outOfWindowSince ??= now;

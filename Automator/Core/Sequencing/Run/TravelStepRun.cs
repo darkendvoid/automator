@@ -177,6 +177,11 @@ public sealed class TravelStepRun : IStepRun
         {
             case Phase.Preparing:
             {
+                if (now < notBefore)
+                {
+                    Status = $"Going to {Where}: trying again in a moment (try {tries} of {MaxTries})";
+                    return StepOutcome.Running;
+                }
                 // Clear the way: windows closed, nothing moving, then go (or go anyway after a while).
                 var waitingOn = windows.CloseCraftingAndGathering(now) ?? readiness.Blocker(now);
                 if (waitingOn != null && now - phaseSince < PrepareLimit)
@@ -278,8 +283,14 @@ public sealed class TravelStepRun : IStepRun
         return StepOutcome.Running;
     }
 
+    /// <summary>After a failed try, the next one waits this long: whatever got in the way may clear by then.</summary>
+    private static readonly TimeSpan RetryPause = TimeSpan.FromSeconds(3);
+
+    private DateTime notBefore;
+
     private void BeginTry(DateTime now)
     {
+        notBefore = tries > 0 ? now + RetryPause : now;
         tries++;
         lifestream.Abort();
         vnavmesh.StopMoving();

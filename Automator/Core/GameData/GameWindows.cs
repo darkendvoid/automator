@@ -71,6 +71,17 @@ public sealed unsafe class GameWindows
 
     private string? Step(DateTime now)
     {
+        // A materia extraction window left open (by GatherBuddy Reborn or Artisan) blocks travel: close it.
+        foreach (var addon in Materia.Windows)
+        {
+            var open = Visible(addon);
+            if (open == null) continue;
+            if (now - lastAction < Throttle) return lastWhat;
+            open->Close(true);
+            lastAction = now;
+            return lastWhat = $"closing the materia extraction window ({addon})";
+        }
+
         var gathering = condition[ConditionFlag.Gathering] || condition[ConditionFlag.ExecutingGatheringAction];
         var crafting = condition[ConditionFlag.Crafting] || condition[ConditionFlag.PreparingToCraft]
                        || condition[ConditionFlag.ExecutingCraftingAction];

@@ -48,6 +48,7 @@ public sealed class Plugin : IDalamudPlugin
     public ListBook<BuyListData> BuyLists { get; }
     public ListBook<SellListData> SellLists { get; }
     public GatherListSource GatherLists { get; }
+    public GatherBuddySettings GatherSettings { get; }
     public ArtisanIpc Artisan { get; }
     public GatherBuddyIpc GatherBuddy { get; }
     public LifestreamIpc Lifestream { get; }
@@ -96,6 +97,7 @@ public sealed class Plugin : IDalamudPlugin
         SellLists = new ListBook<SellListData>("Sell list", () => Configuration.SellLists, () => Configuration.ActiveSellList,
             id => Configuration.ActiveSellList = id, name => new SellListData { Name = name }, (l, name) => l.CopyAs(name), SaveConfig);
         GatherLists = new GatherListSource(PluginInterface.ConfigDirectory.Parent!, Log);
+        GatherSettings = new GatherBuddySettings(PluginInterface.ConfigDirectory.Parent!, Log);
         Artisan = new ArtisanIpc(PluginInterface, Log);
         Items = new ItemCatalog(DataManager, Log);
         GatherBuddy = new GatherBuddyIpc(PluginInterface, Log);

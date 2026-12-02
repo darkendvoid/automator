@@ -70,7 +70,9 @@ public sealed class AboutTab : ITab
         Section("Steps", false, () =>
         {
             Term("Gather", "Runs a GatherBuddy Reborn auto-gather list until it's done. When everything left is on a " +
-                           "timed node, it waits for the node to come up (up to the Settings limit) instead of giving up.");
+                           "timed node, it waits for the node to come up (up to the Settings limit) instead of giving up. " +
+                           "When it's done, it lets GatherBuddy Reborn finish the node and extract materia from gear " +
+                           "at 100% spiritbond before switching auto-gather off.");
             Term("Craft", "Runs an Artisan crafting list until it's done (only your own lists are offered, not Artisan's " +
                           "premade ones).");
             Term("Turn In Gathered / Crafted Collectables", "Takes collectables to the nearest collectable appraiser and " +
