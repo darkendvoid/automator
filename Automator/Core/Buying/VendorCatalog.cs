@@ -108,7 +108,7 @@ public sealed class BuyableItem
 /// (GilShop / GilShopItem), which NPCs open them (directly or through a PreHandler or a TopicSelect menu), the
 /// Grand Company quartermasters' seal exchanges (GCScripShopItem), the scrip exchanges (InclusionShop, its
 /// categories and their SpecialShops, for the scrips collectables are turned in for), where all those NPCs
-/// stand (the Level sheet and each zone's planevent layout), and the aetherytes and aethernet shards of every
+/// stand (the Level sheet and each zone's planevent and planner layouts), and the aetherytes and aethernet shards of every
 /// zone (map markers).
 /// </summary>
 public sealed class VendorCatalog
@@ -358,7 +358,11 @@ public sealed class VendorCatalog
         }
     }
 
-    /// <summary>Where each vendor stands: the Level sheet, then every zone's planevent layout.</summary>
+    /// <summary>
+    /// Where each vendor stands: the Level sheet, then every zone's planevent and planner layouts (the city
+    /// collectable appraisers and scrip exchanges, Limsa's and Gridania's, are only in planner). Layers for seasonal
+    /// events are left out: their NPCs are only there during the event.
+    /// </summary>
     private Dictionary<uint, List<(uint Territory, Vector3 Position)>> BuildPositions(HashSet<uint> vendors)
     {
         var result = new Dictionary<uint, List<(uint, Vector3)>>();
@@ -381,25 +385,29 @@ public sealed class VendorCatalog
             var bg = tt.Bg.ExtractText();
             var cut = bg.IndexOf("/level/", StringComparison.Ordinal);
             if (cut <= 0 || !seen.Add(bg[..cut])) continue;
-            LgbFile? lgb;
-            try
+            foreach (var file in (string[])["planevent", "planner"])
             {
-                lgb = data.GetFile<LgbFile>($"bg/{bg[..cut]}/level/planevent.lgb");
-            }
-            catch
-            {
-                continue;
-            }
-            if (lgb == null) continue;
-            foreach (var layer in lgb.Layers)
-            {
-                foreach (var obj in layer.InstanceObjects)
+                LgbFile? lgb;
+                try
                 {
-                    if (obj.AssetType != LayerEntryType.EventNPC) continue;
-                    var npc = ((LayerCommon.ENPCInstanceObject)obj.Object).ParentData.ParentData.BaseId;
-                    if (!vendors.Contains(npc)) continue;
-                    var t = obj.Transform.Translation;
-                    Add(npc, tt.RowId, new Vector3(t.X, t.Y, t.Z));
+                    lgb = data.GetFile<LgbFile>($"bg/{bg[..cut]}/level/{file}.lgb");
+                }
+                catch
+                {
+                    continue;
+                }
+                if (lgb == null) continue;
+                foreach (var layer in lgb.Layers)
+                {
+                    if (layer.FestivalID != 0) continue;
+                    foreach (var obj in layer.InstanceObjects)
+                    {
+                        if (obj.AssetType != LayerEntryType.EventNPC) continue;
+                        var npc = ((LayerCommon.ENPCInstanceObject)obj.Object).ParentData.ParentData.BaseId;
+                        if (!vendors.Contains(npc)) continue;
+                        var t = obj.Transform.Translation;
+                        Add(npc, tt.RowId, new Vector3(t.X, t.Y, t.Z));
+                    }
                 }
             }
         }
