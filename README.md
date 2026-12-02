@@ -22,7 +22,8 @@ tab, gets a scroll bar only when its content doesn't fit. The title bar button s
 - **Sell**: the Sell lists (see below), and **Sell now** to run the one in use once.
 - **Buy**: the Buy lists, items kept topped up from NPC vendors (see below), and **Buy now**.
 - **Settings**: *Show floating window*, *Lock position*, chat messages on start / pause / stop,
-  *Log out on error*, *Teleport Prior To Crafting* (a checkbox and where to: FC Workshop or FC House),
+  *Log out on error*, *Debug Logging* (also write the Activity stream to the Dalamud log, marked `[Activity]`),
+  *Teleport Prior To Crafting* (a checkbox and where to: FC Workshop or FC House),
   *Retainer Location* (where Sell goes to find a summoning bell: FC Workshop or FC House; FC House is `/li ws`,
   then out through the workshop exit into the house), and
   *Enable AutoRetainer integration* (see below) with its live status.
@@ -227,7 +228,10 @@ in a sequence does the same.
 - **Grand Company (seals)**: your Grand Company's quartermaster (storm, serpent or flame). Only items your own
   Grand Company trades; items above your rank are skipped with a note.
 - **Scrip exchange (nearest)**, or **Scrip exchange: *name (zone)***: a scrip exchange, for the purple and orange
-  crafters' and gatherers' scrips (the ones collectables are turned in for).
+  crafters' and gatherers' scrips (the ones collectables are turned in for). The exchange window only lists the
+  categories and shops a character has unlocked, so the item is found by its category and shop *names*; when it
+  isn't there, every shop of that category and then the others are looked through, and where it was found is
+  remembered for the session.
 - **A named vendor** (*name (zone)*): teleports with Lifestream to the attuned aetheryte nearest them, takes the
   aethernet to the shard nearest them when that's closer, then walks there with vnavmesh. Already in their zone,
   it just walks unless an aetheryte is much closer. Vendors in zones without an attuned aetheryte are greyed out.

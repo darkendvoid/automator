@@ -85,7 +85,7 @@ public sealed unsafe class BuyStepRun : IStepRun
     // through picking the scrip exchange's page it got, and the quantity the dialog still wants.
     private int tabIndex;
     private int tabClicks;
-    private int scripStep;
+    private ScripSearch? scripSearch;
     private int dialogQuantity;
     private bool itemDialogDone;
 
@@ -640,27 +640,22 @@ public sealed unsafe class BuyStepRun : IStepRun
         if (!offer.Routes.TryGetValue(shopId, out var route))
             return SkipItem(now, "this scrip exchange doesn't trade it (pick another)");
 
-        var rows = ShopScreens.ScripRows(addon);
-        var index = rows.IndexOf(item.ItemId);
+        // Already showing? Otherwise find it: the window lists only what this character has unlocked.
+        var index = ShopScreens.ScripRows(addon).IndexOf(item.ItemId);
         if (index < 0)
         {
-            Status = $"Looking for {item.Name} in the exchange";
-            switch (scripStep++)
+            scripSearch ??= new ScripSearch(shopId, item.ItemId, route);
+            var state = scripSearch.Tick(addon, out index, out var waitMs);
+            Status = $"Looking for {item.Name} in the exchange ({scripSearch.Where})";
+            if (state == ScripSearchState.NotFound)
             {
-                case 0:
-                    ShopScreens.ScripPage(addon, route.Page);
-                    Wait(now, 700);
-                    return StepOutcome.Running;
-                case 1:
-                    ShopScreens.ScripSubPage(addon, route.SubPage);
-                    Wait(now, 700);
-                    return StepOutcome.Running;
-                case < 5:
-                    Wait(now, 500);
-                    return StepOutcome.Running;
-                default:
-                    shops.Describe(addon, ShopScreens.ScripWindow);
-                    return SkipItem(now, $"it isn't where the game data puts it (category {route.Page + 1}, list {route.SubPage})");
+                shops.Describe(addon, ShopScreens.ScripWindow);
+                return SkipItem(now, "it isn't in any of this exchange's lists this character can see (not unlocked yet?)");
+            }
+            if (state == ScripSearchState.Searching)
+            {
+                Wait(now, waitMs);
+                return StepOutcome.Running;
             }
         }
 
@@ -826,7 +821,7 @@ public sealed unsafe class BuyStepRun : IStepRun
         buying = Buying.Menu;
         tabIndex = 0;
         tabClicks = 0;
-        scripStep = 0;
+        scripSearch = null;
         dialogQuantity = 0;
         itemDialogDone = false;
     }

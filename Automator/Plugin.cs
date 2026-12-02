@@ -80,6 +80,13 @@ public sealed class Plugin : IDalamudPlugin
         Version = typeof(Plugin).Assembly.GetName().Version?.ToString(3) ?? "?";
 
         Controller = new AutomationController(Framework, Log);
+        Controller.Activity.Mirror = (level, message) =>
+        {
+            if (!Configuration.DebugLogging) return;
+            if (level == Core.LogLevel.Error) Log.Error("[Activity] {Message}", message);
+            else if (level == Core.LogLevel.Warning) Log.Warning("[Activity] {Message}", message);
+            else Log.Information("[Activity] {Message}", message);
+        };
         Controller.StateChanged += OnStateChanged;
         Dependencies = new DependencyService(PluginInterface, Log);
         Sequences = new SequenceLibrary(PluginInterface.ConfigDirectory, Log);

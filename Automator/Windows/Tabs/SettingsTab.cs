@@ -164,6 +164,17 @@ public sealed class SettingsTab : ITab
             "crafting and gathering windows and log out to the title screen. Not when you stop it yourself, " +
             "and not when it refuses to start.");
 
+        var debug = cfg.DebugLogging;
+        if (ImGui.Checkbox("Debug Logging", ref debug))
+        {
+            cfg.DebugLogging = debug;
+            plugin.SaveConfig();
+        }
+        Widgets.HelpMarker(
+            "Also write everything in the Dashboard's Activity stream to the Dalamud log (/xllog, and dalamud.log on " +
+            "disk), marked [Activity]. The Activity stream itself only lasts until the plugin unloads; the log keeps " +
+            "it, for looking at a run afterwards.");
+
         ImGui.Spacing();
         ImGui.AlignTextToFramePadding();
         ImGui.TextUnformatted("Wait for timed nodes up to");

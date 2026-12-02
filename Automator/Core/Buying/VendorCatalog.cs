@@ -39,7 +39,11 @@ public sealed record VendorSpot(VendorKind Kind, uint NpcId, string NpcName, uin
 public sealed record SealOffer(byte GrandCompany, uint Seals, uint Rank, int Tier, int SubCategory);
 
 /// <summary>Where an item is in a scrip exchange's window: the category (page) and the shop under it (sub-page, from 1).</summary>
-public sealed record ScripRoute(int Page, int SubPage);
+/// <summary>
+/// Where an item sits in a scrip exchange window by the game data: the category (first drop-down, from 0) and
+/// shop (second, from 1), and their names. A character sees only what it has unlocked, so the names count.
+/// </summary>
+public sealed record ScripRoute(int Page, int SubPage, string CategoryName, string ListName);
 
 /// <summary>
 /// An item scrip exchanges trade for scrips: which scrip (the game's currency number, turned into the scrip
@@ -690,7 +694,7 @@ public sealed class VendorCatalog
                         var itemId = receive.Item.RowId;
                         offers.TryAdd(itemId, ((byte)cost.ItemCost.RowId, cost.CurrencyCost, Math.Max(1, receive.ReceiveCount)));
                         if (!routes.TryGetValue(itemId, out var byShop)) routes[itemId] = byShop = new Dictionary<uint, ScripRoute>();
-                        byShop.TryAdd(shop.RowId, new ScripRoute(page, sub + 1));
+                        byShop.TryAdd(shop.RowId, new ScripRoute(page, sub + 1, Clean(cat.Name.ExtractText()), Clean(special.Name.ExtractText())));
                     }
                 }
             }

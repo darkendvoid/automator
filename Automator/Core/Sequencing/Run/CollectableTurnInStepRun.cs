@@ -232,7 +232,7 @@ public sealed unsafe class CollectableTurnInStepRun : IStepRun
             lookTries = 0;
             CollectableScreens.SelectItem(addon, index);
             selected = info.ItemId;
-            return Wait(now, 800);
+            return Wait(now, 450);
         }
 
         // Would the best of these take the scrip over its cap? Then spend first.
@@ -249,7 +249,7 @@ public sealed unsafe class CollectableTurnInStepRun : IStepRun
         expected = reward;
         CollectableScreens.Trade(addon);
         Enter(Phase.Traded, now);
-        return Wait(now, 500);
+        return Wait(now, 250);
     }
 
     private StepOutcome TickTraded(DateTime now)
@@ -267,7 +267,8 @@ public sealed unsafe class CollectableTurnInStepRun : IStepRun
         var scrip = Currencies.ScripItem(info.Currency);
         var copies = CollectableScreens.InBags().Count(c => c.ItemId == info.ItemId);
         var gained = Currencies.Count(scrip) - scripsBefore;
-        if (copies < copiesBefore && (gained > 0 || now - phaseSince > TimeSpan.FromSeconds(2)))
+        // Done once the copy has left the bags and the scrips arrived (or, should the count not move, a moment later).
+        if (copies < copiesBefore && (gained > 0 || now - phaseSince > TimeSpan.FromSeconds(1.5)))
         {
             turnedIn++;
             earned[scrip] = earned.GetValueOrDefault(scrip) + gained;
@@ -276,7 +277,7 @@ public sealed unsafe class CollectableTurnInStepRun : IStepRun
             log(LogLevel.Success, $"Turned in {info.Name}: +{gained:N0} {deals.ScripName(scrip)} (now {Currencies.Count(scrip):N0})");
             selected = 0; // the window may move its selection after a trade: pick again
             Enter(Phase.Work, now);
-            return Wait(now, 600);
+            return Wait(now, 300);
         }
         if (now - phaseSince < TradeTimeout) return StepOutcome.Running;
 

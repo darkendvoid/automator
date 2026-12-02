@@ -24,8 +24,12 @@ public sealed class ActivityLog
     /// <summary>Goes up on every add, so the UI can tell when to scroll to the bottom.</summary>
     public int Revision { get; private set; }
 
+    /// <summary>Also sent here (the Dalamud log), so a run can be looked at afterwards.</summary>
+    public Action<LogLevel, string>? Mirror { get; set; }
+
     public void Add(LogLevel level, string message)
     {
+        Mirror?.Invoke(level, message);
         entries.Add(new LogEntry(DateTime.Now, level, message));
         if (entries.Count > Capacity)
             entries.RemoveRange(0, entries.Count - Capacity);

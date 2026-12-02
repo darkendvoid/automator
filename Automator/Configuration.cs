@@ -120,4 +120,7 @@ public sealed class Configuration : IPluginConfiguration
 
     /// <summary>Print start, pause and stop messages to chat.</summary>
     public bool ChatNotifications { get; set; } = true;
+
+    /// <summary>Also write the Activity stream to the Dalamud log (/xllog), to look at a run afterwards.</summary>
+    public bool DebugLogging { get; set; }
 }

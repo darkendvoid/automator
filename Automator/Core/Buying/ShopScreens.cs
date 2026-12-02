@@ -203,6 +203,24 @@ public sealed unsafe class ShopScreens
     public static void ScripSubPage(AtkUnitBase* addon, int subPage)
         => GameUi.Fire(addon, [new AtkValue { Type = AtkValueType.Int, Int = 13 }, new AtkValue { Type = AtkValueType.UInt, UInt = (uint)subPage }]);
 
+    /// <summary>The scrip exchange's categories (its first drop-down), as this character sees them.</summary>
+    public static List<string> ScripCategories(AtkUnitBase* addon)
+    {
+        var names = new List<string>();
+        var count = (int)Num(addon, 0);
+        for (var i = 0; i < count && i < 30; i++) names.Add(Clean(Str(addon, 3 + i)));
+        return names;
+    }
+
+    /// <summary>The category's shops (the second drop-down): index 0 is "--Select a subcategory--".</summary>
+    public static List<string> ScripLists(AtkUnitBase* addon)
+    {
+        var names = new List<string>();
+        var count = (int)Num(addon, 99);
+        for (var i = 0; i < count && i < 60; i++) names.Add(Clean(Str(addon, 101 + i)));
+        return names;
+    }
+
     /// <summary>The item ids of the scrip exchange's list, as shown.</summary>
     public static List<uint> ScripRows(AtkUnitBase* addon)
     {
@@ -291,6 +309,16 @@ public sealed unsafe class ShopScreens
         var data = new AtkEventData();
         addon->ReceiveEvent(evt->State.EventType, (int)evt->Param, evt, &data);
         return false;
+    }
+
+    /// <summary>An AtkValue of the addon as text, "" when it isn't text.</summary>
+    private static string Str(AtkUnitBase* addon, int index)
+    {
+        if (index < 0 || index >= addon->AtkValuesCount) return "";
+        var v = addon->AtkValues[index];
+        return v.Type is AtkValueType.String or AtkValueType.ManagedString or AtkValueType.ConstString or AtkValueType.String8
+            ? GameUi.Text(v.String)
+            : "";
     }
 
     /// <summary>An AtkValue of the addon as a number (int, unsigned or bool), 0 when out of range.</summary>

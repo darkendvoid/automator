@@ -24,11 +24,17 @@ public static unsafe class Currencies
         return item;
     }
 
-    /// <summary>How many of a currency item (a scrip) the character holds.</summary>
+    /// <summary>
+    /// How many of a currency item (a scrip) the character holds. Scrips and the like are kept by the currency
+    /// manager, not in an inventory container; anything it doesn't keep is counted in the inventory.
+    /// </summary>
     public static long Count(uint itemId)
     {
+        if (itemId == 0) return 0;
+        var cm = CurrencyManager.Instance();
+        if (cm != null && cm->HasItem(itemId)) return cm->GetItemCount(itemId);
         var inv = InventoryManager.Instance();
-        return inv == null || itemId == 0 ? 0 : inv->GetItemCountInContainer(itemId, InventoryType.Currency);
+        return inv == null ? 0 : inv->GetInventoryItemCount(itemId);
     }
 
     /// <summary>The most of a currency item the character can hold (the scrip cap), or 0 when unknown.</summary>
