@@ -109,8 +109,10 @@ public sealed class SequenceEditor
             Gap(list, i, owner, width);
             var node = list[i];
             using var id = ImRaii.PushId(node.Id.ToString());
+            var top = ImGui.GetCursorScreenPos();
             if (node.Kind == NodeKind.Loop) DrawLoop(list, i, node, width);
             else DrawStep(list, i, node, width);
+            BlockTarget(list, i, node, owner, top, width);
         }
         Gap(list, list.Count, owner, width);
     }
@@ -509,6 +511,46 @@ public sealed class SequenceEditor
         {
             var y = pos.Y + height / 2f;
             ImGui.GetWindowDrawList().AddLine(new Vector2(pos.X, y), new Vector2(pos.X + width, y), ImGui.GetColorU32(Theme.Accent), 3f * scale);
+        }
+    }
+
+    /// <summary>
+    /// The whole block takes drops too, not just the gaps around it. On a step: before it over its top half,
+    /// after it over its bottom half. On a loop: before it over its header row, otherwise into it, at the end.
+    /// Blocks inside the loop and the gaps between them are smaller targets, so they win where they are.
+    /// </summary>
+    private void BlockTarget(List<SequenceNode> list, int index, SequenceNode node, SequenceNode? owner, Vector2 top, float width)
+    {
+        if (!BlockDrag.Active) return;
+        var scale = ImGuiHelpers.GlobalScale;
+        var bottom = ImGui.GetCursorScreenPos().Y;
+        var mouse = ImGui.GetMousePos().Y;
+        var loop = node.Kind == NodeKind.Loop;
+        var headerEnd = top.Y + ImGui.GetFrameHeight() + 2 * 7f * scale;
+        var into = loop && mouse > headerEnd;
+        var before = loop ? !into : mouse < (top.Y + bottom) / 2f;
+
+        var dropped = BlockDrag.TargetRect(top, new Vector2(top.X + width, bottom), ImGui.GetID("##blockDrop"),
+            item => into ? CanDrop(item, node) : CanDrop(item, owner), out var hovering);
+        if (dropped != null)
+        {
+            if (into) Queue(() => Insert(dropped, node.Children, node.Children.Count));
+            else Queue(() => Insert(dropped, list, before ? index : index + 1));
+        }
+        if (!hovering) return;
+
+        var dl = ImGui.GetWindowDrawList();
+        var accent = ImGui.GetColorU32(Theme.Accent);
+        if (into)
+        {
+            var grow = new Vector2(2f * scale);
+            dl.AddRect(top - grow, new Vector2(top.X + width, bottom) + grow, accent, 8f * scale, ImDrawFlags.None, 2f * scale);
+            // The whole loop outlined: it goes in, at the end. (No tooltip: the drag preview is one already.)
+        }
+        else
+        {
+            var y = before ? top.Y - 2f * scale : bottom + 2f * scale;
+            dl.AddLine(new Vector2(top.X, y), new Vector2(top.X + width, y), accent, 3f * scale);
         }
     }
 

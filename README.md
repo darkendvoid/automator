@@ -120,7 +120,10 @@ Three columns:
   Turn-in steps pick the Buy list they spend scrips with near the cap. A new Sell or Buy block starts on the list
   its tab is on; *The Sell/Buy tab's list* instead follows whatever the tab is on when the step runs (what
   sequences from before 0.18 use). Each step logs which list it's using; a deleted list stops the run from starting.
-- Drag a block by its header to move it; drop it on the automations column to remove it. Each block has duplicate
+- Drag a block by its header to move it, anywhere: into or out of a loop, or from one loop to another. Drop it
+  between blocks, on a step (before it over its top half, after it over its bottom half), or on a loop (before it
+  over its header row, otherwise into it at the end; the loop is outlined). Drop it on the automations column to
+  remove it. Each block has duplicate
   and remove buttons. Ctrl+click *Clear* empties the sequence.
 
 The toolbar saves and loads sequences: a dropdown of saved ones, **New**, **Save**, **Save As**, **Duplicate** (save what's

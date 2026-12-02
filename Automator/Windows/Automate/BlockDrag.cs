@@ -1,4 +1,5 @@
 using System;
+using System.Numerics;
 using Automator.Core.Sequencing;
 using Automator.UI;
 using Dalamud.Bindings.ImGui;
@@ -44,6 +45,17 @@ public static class BlockDrag
     }
 
     /// <summary>
+    /// A drop target over a rectangle (a whole block), not an item. Where targets overlap, ImGui hands the drop to
+    /// the smallest one under the mouse, so blocks inside a loop, and the gaps between them, win over the loop.
+    /// </summary>
+    public static DragItem? TargetRect(Vector2 min, Vector2 max, uint id, Func<DragItem, bool> accepts, out bool hovering)
+    {
+        hovering = false;
+        if (Current is not { } item || !ImGuiP.BeginDragDropTargetCustom(new ImRect { Min = min, Max = max }, id)) return null;
+        return Accept(item, accepts, out hovering);
+    }
+
+    /// <summary>
     /// Makes the last item a drop target for items <paramref name="accepts"/> allows. <paramref name="hovering"/>
     /// is true while an acceptable item is held over it; returns the item on the frame it is dropped.
     /// </summary>
@@ -51,7 +63,12 @@ public static class BlockDrag
     {
         hovering = false;
         if (Current is not { } item || !ImGui.BeginDragDropTarget()) return null;
+        return Accept(item, accepts, out hovering);
+    }
 
+    private static DragItem? Accept(DragItem item, Func<DragItem, bool> accepts, out bool hovering)
+    {
+        hovering = false;
         DragItem? dropped = null;
         if (accepts(item))
         {
