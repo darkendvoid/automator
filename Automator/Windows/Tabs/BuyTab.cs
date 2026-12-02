@@ -18,6 +18,7 @@ namespace Automator.Windows.Tabs;
 public sealed class BuyTab : ITab
 {
     private readonly Plugin plugin;
+    private readonly RowReorder reorder = new();
     private readonly ListBar<BuyListData> lists;
     private readonly Func<uint, bool> buyable;
 
@@ -99,10 +100,11 @@ public sealed class BuyTab : ITab
 
         const ImGuiTableFlags flags = ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.BordersOuter
                                       | ImGuiTableFlags.ScrollY | ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.PadOuterX;
-        using var table = ImRaii.Table("##buyList", 7, flags, new Vector2(0, ImGui.GetContentRegionAvail().Y));
+        using var table = ImRaii.Table("##buyList", 8, flags, new Vector2(0, ImGui.GetContentRegionAvail().Y));
         if (!table) return;
 
         ImGui.TableSetupScrollFreeze(0, 1);
+        ImGui.TableSetupColumn("", ImGuiTableColumnFlags.WidthFixed, ImGui.GetFrameHeight());
         ImGui.TableSetupColumn("Item", ImGuiTableColumnFlags.WidthStretch, 1f);
         ImGui.TableSetupColumn("Item ID", ImGuiTableColumnFlags.WidthFixed, 64f * scale);
         ImGui.TableSetupColumn("Vendor", ImGuiTableColumnFlags.WidthStretch, 1f);
@@ -121,6 +123,11 @@ public sealed class BuyTab : ITab
             var deal = item == null ? null : plugin.Deals.For(e, item, out whyNot);
             using var id = ImRaii.PushId(e.Id.ToString());
             ImGui.TableNextRow();
+            if (reorder.IsDragging(e.Id))
+                ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg1, ImGui.GetColorU32(Theme.WithAlpha(Theme.Accent, 0.18f)));
+
+            ImGui.TableNextColumn();
+            reorder.Grip(i, e.Id);
 
             ImGui.TableNextColumn();
             if (ItemPicker.Draw("##item", plugin.Items, e.ItemId, e.ItemName, ImGui.GetContentRegionAvail().X, out var picked,
@@ -199,7 +206,10 @@ public sealed class BuyTab : ITab
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("Remove");
         }
 
-        if (remove is { } r)
+        if (reorder.Apply(list, e => e.Id))
+            plugin.SaveConfig();
+
+        if (remove is { } r && !reorder.Dragging)
         {
             list.RemoveAt(r);
             plugin.SaveConfig();

@@ -172,7 +172,7 @@ couldn't cancel is left paused in Artisan.
 
 There can be several Sell lists. The bar on top picks the one the tab shows (and that *Sell now* and Sell steps set to
 follow the tab use), and has **New**, **Duplicate** (a copy of the list in use, switched to), **Rename** and **Delete**
-(Ctrl+click; the last list stays). Lists are saved with the configuration as they're edited. The single Sell list
+(Ctrl+click; the last list stays). Drag a row by its grip (⋮ on the left) to move it up or down. Lists are saved with the configuration as they're edited. The single Sell list
 of earlier versions becomes the first, "Sell list".
 
 A list of items, one row each: **Item** (searchable, like the While loop's item picker), **Item ID** (filled in),
