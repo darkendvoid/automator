@@ -103,6 +103,29 @@ public sealed unsafe class GameUi
         return list;
     }
 
+    /// <summary>The question a "SelectYesno" prompt asks (its first value).</summary>
+    public static string YesNoPrompt(AtkUnitBase* addon)
+    {
+        if (addon->AtkValuesCount == 0) return "";
+        var v = addon->AtkValues[0];
+        return v.Type is AtkValueType.String or AtkValueType.ManagedString or AtkValueType.ConstString ? Text(v.String.Value) : "";
+    }
+
+    /// <summary>
+    /// Same text, ignoring case, spacing and line breaks; or, for long texts, the same opening (the game can
+    /// break lines or add formatting inside a prompt).
+    /// </summary>
+    public static bool SameText(string a, string b)
+    {
+        var fa = Flatten(a);
+        var fb = Flatten(b);
+        if (string.Equals(fa, fb, StringComparison.OrdinalIgnoreCase)) return true;
+        var head = Math.Min(24, fb.Length);
+        return head >= 12 && fa.StartsWith(fb[..head], StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string Flatten(string s) => string.Join(' ', s.Split((char[])[' ', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries));
+
     /// <summary>Index of the entry equal to <paramref name="text"/> (case and surrounding spaces ignored), or -1.</summary>
     public static int Find(List<string> entries, string text)
         => entries.FindIndex(e => string.Equals(e.Trim(), text.Trim(), StringComparison.OrdinalIgnoreCase));

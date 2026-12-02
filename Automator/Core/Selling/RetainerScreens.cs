@@ -18,6 +18,7 @@ public sealed class RetainerTexts
         var call = data.GetExcelSheet<RawRow>(name: "custom/000/CmnDefRetainerCall_00010");
         SellFromInventory = Row(call, 157, "Sell items in your inventory on the market.");
         Quit = Row(call, 160, "Quit.");
+        BuybackWarning = Row(call, 215, "Your retainer will be unable to process item buyback requests once recalled. Are you sure you wish to proceed?");
         var addon = data.GetExcelSheet<Addon>();
         PutUpForSale = addon.GetRowOrDefault(99)?.Text.ExtractText() ?? "Put Up for Sale";
         HaveRetainerSell = addon.GetRowOrDefault(5480)?.Text.ExtractText() ?? "Have Retainer Sell Items";
@@ -31,6 +32,9 @@ public sealed class RetainerTexts
 
     /// <summary>Retainer menu: "Quit."</summary>
     public string Quit { get; }
+
+    /// <summary>Asked on dismissing a retainer after vendor sales: "...unable to process item buyback requests once recalled...".</summary>
+    public string BuybackWarning { get; }
 
     /// <summary>Item context menu: "Put Up for Sale".</summary>
     public string PutUpForSale { get; }
@@ -156,8 +160,11 @@ public sealed unsafe class RetainerScreens
         addon = ui.Ready("SelectYesno");
         if (addon != null)
         {
-            GameUi.Fire(addon, 1);
-            return Acted(now, "answering No");
+            // Dismissing a retainer after vendor sales warns that buyback won't be possible: that's expected, go on.
+            // Anything else we didn't ask for gets No.
+            var buyback = GameUi.SameText(GameUi.YesNoPrompt(addon), Texts.BuybackWarning);
+            GameUi.Fire(addon, buyback ? 0 : 1);
+            return Acted(now, buyback ? "confirming the buyback warning" : "answering No");
         }
         addon = ui.Ready("RetainerSellList");
         if (addon != null)
