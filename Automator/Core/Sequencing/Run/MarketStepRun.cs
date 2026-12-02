@@ -297,18 +297,12 @@ public sealed unsafe class MarketStepRun : IStepRun
         bool visitable(string world) => world == home || lifestream.CanVisit(world) != false;
     }
 
-    /// <summary>Buying the cheapest listings at or under the cap until <paramref name="need"/> is reached.</summary>
+    /// <summary>What getting <paramref name="need"/> on one world costs, buying whole listings at or under the cap.</summary>
     private static (int Filled, long Cost) Fill(IEnumerable<WorldListing> listings, int need, long cap)
     {
-        int filled = 0;
-        long cost = 0;
-        foreach (var l in listings.Where(l => l.UnitPrice <= cap).OrderBy(l => l.UnitPrice))
-        {
-            if (filled >= need) break;
-            filled += l.Quantity;
-            cost += l.UnitPrice * l.Quantity;
-        }
-        return (filled, cost);
+        var usable = listings.Where(l => l.UnitPrice <= cap).Select(l => (l.Quantity, l.UnitPrice * l.Quantity)).ToList();
+        var plan = MarketMath.CheapestCover(usable, need);
+        return (plan.Quantity, plan.Cost);
     }
 
     // ---------------------------------------------------------------- worlds and the board
@@ -465,7 +459,16 @@ public sealed unsafe class MarketStepRun : IStepRun
         var need = w.Need;
         if (need == 0) return DoneItem(now);
         var gil = ShopScreens.Gil();
-        var pick = listings.Where(l => l.Each <= w.Cap && l.Total <= gil && !boughtListings.Contains(l.ListingId)).OrderBy(l => l.Each).ThenBy(l => l.Index).Cast<BoardListing?>().FirstOrDefault();
+        // Whole listings only: the set under the cap that gets enough for the least gil in all (a 99 stack isn't
+        // bought for 4 unless it really is cheapest overall), then the cheapest each of that set first.
+        var usable = listings.Where(l => l.Each <= w.Cap && !boughtListings.Contains(l.ListingId)).ToList();
+        var plan = MarketMath.CheapestCover(usable.Select(l => ((int)l.Quantity, l.Total)).ToList(), need);
+        BoardListing? pick = plan.Pick.Count == 0 ? null : usable[plan.Pick[0]];
+        if (pick is { } p && p.Total > gil)
+        {
+            log(LogLevel.Warning, $"{w.Item.Name}: not enough gil for the next listing ({p.Total:N0}, have {gil:N0}); {need:N0} still to buy");
+            return DoneItem(now);
+        }
         if (pick == null)
         {
             long? cheapest = listings.Count == 0 ? null : listings.Min(l => l.Each);
@@ -473,7 +476,7 @@ public sealed unsafe class MarketStepRun : IStepRun
                 ? $"{w.Item.Name}: no listings on {CurrentWorld()}; {need:N0} still to buy"
                 : cheapest > w.Cap
                     ? $"{w.Item.Name}: cheapest on {CurrentWorld()} is {cheapest:N0} gil each, over the {w.Cap:N0} cap; {need:N0} still to buy"
-                    : $"{w.Item.Name}: not enough gil for the next listing; {need:N0} still to buy");
+                    : $"{w.Item.Name}: every listing under the cap has been bought; {need:N0} still to buy");
             return DoneItem(now);
         }
 

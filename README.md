@@ -267,9 +267,12 @@ Gridania or Ul'dah: where Lifestream changes worlds). Settings choose between:
   the city's aetheryte), buys everything planned for it, and finishes on the home world, which buys whatever is still
   short. The log shows the plan.
 
-At the board, for each item it types the name into the search, opens the item's listings and buys the cheapest one
-at or under the cap that it has the gil for, again and again (re-reading the listings each time, a few seconds apart
-so the board doesn't refuse) until the bags hold the amount. Whole listings are bought, so it can end a few over. A
+At the board, for each item it types the name into the search and opens the item's listings. Listings can only be
+bought whole, so it works out which listings under the cap get the amount still needed for the **least gil in
+total**: needing 4, a stack of 99 at 100 each (9,900) loses to four singles at 300 (1,200), but a stack of 99 at 5
+each (495) wins, since that really is the cheapest way to get 4. It buys one listing of that plan, re-reads the
+listings (a few seconds apart so the board doesn't refuse; they change as things sell) and plans again, until the
+bags hold the amount. The cross-world plan compares worlds the same way. A
 purchase is confirmed only when the game's prompt shows the total that listing should cost; anything else is
 answered No. The summary gives what was bought, the gil spent and anything still short.
 

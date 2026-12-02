@@ -1,0 +1,75 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace Automator.Core.Market;
+
+/// <summary>Which market listings to buy: whole listings only, so the question is which ones.</summary>
+public static class MarketMath
+{
+    /// <summary>Above this many still needed, the exact search is skipped for cheapest-each-first (overshoot is small then).</summary>
+    private const int ExactUpTo = 5000;
+
+    /// <summary>
+    /// The listings (quantity, total price) that get at least <paramref name="need"/> items for the least gil in all.
+    /// A big stack that's cheapest per item isn't bought when a few smaller listings cost less overall; it is when it
+    /// really is cheapest in total. When everything listed together isn't enough, it's all of them. Returns indexes
+    /// into <paramref name="listings"/>, cheapest each first, the total cost and how many that makes.
+    /// </summary>
+    public static (List<int> Pick, long Cost, int Quantity) CheapestCover(IReadOnlyList<(int Quantity, long Total)> listings, int need)
+    {
+        var order = Enumerable.Range(0, listings.Count).Where(i => listings[i].Quantity > 0)
+            .OrderBy(i => (double)listings[i].Total / listings[i].Quantity).ToList();
+        if (need <= 0 || order.Count == 0) return ([], 0, 0);
+
+        var available = order.Sum(i => (long)listings[i].Quantity);
+        if (available <= need || need > ExactUpTo)
+        {
+            // Everything, or cheapest each first until there's enough.
+            var pick = new List<int>();
+            long cost = 0;
+            var got = 0;
+            foreach (var i in order)
+            {
+                if (got >= need) break;
+                pick.Add(i);
+                cost += listings[i].Total;
+                got += listings[i].Quantity;
+            }
+            return (pick, cost, got);
+        }
+
+        // best[j]: least gil for at least j items (j capped at need); from[k][j]: where listing k came in, or -1.
+        var best = new long[need + 1];
+        Array.Fill(best, long.MaxValue);
+        best[0] = 0;
+        var from = new int[order.Count][];
+        for (var k = 0; k < order.Count; k++)
+        {
+            var (quantity, total) = listings[order[k]];
+            var came = from[k] = new int[need + 1];
+            Array.Fill(came, -1);
+            for (var j = need; j >= 0; j--)
+            {
+                if (best[j] == long.MaxValue) continue;
+                var to = Math.Min(need, j + quantity);
+                var cost = best[j] + total;
+                if (cost >= best[to]) continue;
+                best[to] = cost;
+                came[to] = j;
+            }
+        }
+
+        // Walk back from "need" to see which listings made it.
+        var chosen = new List<int>();
+        var at = need;
+        for (var k = order.Count - 1; k >= 0 && at > 0; k--)
+        {
+            if (from[k][at] < 0) continue;
+            chosen.Add(order[k]);
+            at = from[k][at];
+        }
+        chosen.Reverse();
+        return (chosen, best[need], chosen.Sum(i => listings[i].Quantity));
+    }
+}
