@@ -20,6 +20,7 @@ public sealed class ItemCatalog
     private Task<IReadOnlyList<ItemEntry>>? loading;
     private string? lastFilter;
     private int lastMax;
+    private Func<uint, bool>? lastOnly;
     private IReadOnlyList<ItemEntry> lastResult = [];
 
     public ItemCatalog(IDataManager data, IPluginLog log)
@@ -38,17 +39,21 @@ public sealed class ItemCatalog
         }
     }
 
-    /// <summary>Items whose name contains every word of <paramref name="filter"/>, shortest names first.</summary>
-    public IReadOnlyList<ItemEntry> Search(string filter, int max = 100)
+    /// <summary>
+    /// Items whose name contains every word of <paramref name="filter"/>, shortest names first; only those
+    /// <paramref name="only"/> accepts, when given (pass the same delegate each frame).
+    /// </summary>
+    public IReadOnlyList<ItemEntry> Search(string filter, int max = 100, Func<uint, bool>? only = null)
     {
         if (!IsReady) return [];
         // A picker asks every frame while open; only search again when the text changes.
-        if (filter == lastFilter && max == lastMax) return lastResult;
+        if (filter == lastFilter && max == lastMax && only == lastOnly) return lastResult;
         lastFilter = filter;
         lastMax = max;
+        lastOnly = only;
         var words = filter.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         return lastResult = loading!.Result
-            .Where(i => words.All(w => i.Name.Contains(w, StringComparison.OrdinalIgnoreCase)))
+            .Where(i => (only == null || only(i.Id)) && words.All(w => i.Name.Contains(w, StringComparison.OrdinalIgnoreCase)))
             .OrderBy(i => i.Name.Length)
             .ThenBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase)
             .Take(max)

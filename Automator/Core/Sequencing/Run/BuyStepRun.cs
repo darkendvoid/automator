@@ -1,0 +1,658 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using Automator.Core.Buying;
+using Automator.Core.GameData;
+using Automator.Integrations.Lifestream;
+using Automator.Integrations.Vnavmesh;
+using Dalamud.Game.ClientState.Objects.Enums;
+using Dalamud.Game.ClientState.Objects.Types;
+using Dalamud.Plugin.Services;
+using FFXIVClientStructs.FFXIV.Client.Game.Control;
+using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
+
+namespace Automator.Core.Sequencing.Run;
+
+/// <summary>
+/// Buy: tops each item on the Buy tab up to its amount from NPC vendors. Works out who to buy each item from
+/// (the row's vendor, or Auto: the FC house's staff, else a vendor in this zone, else the one nearest an
+/// attuned aetheryte), then visits each vendor once: teleports to the nearest attuned aetheryte and takes
+/// the aethernet to the nearest shard (or goes into the FC house), walks to the NPC with vnavmesh, opens
+/// its shop and buys what's missing, 99 at a time.
+/// </summary>
+public sealed unsafe class BuyStepRun : IStepRun
+{
+    private static readonly TimeSpan Throttle = TimeSpan.FromMilliseconds(400);
+    private static readonly TimeSpan PhaseTimeout = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan WalkTimeout = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan ItemTimeout = TimeSpan.FromSeconds(10);
+    private const float InteractRange = 4f;
+
+    /// <summary>Already in the vendor's zone: walk unless an aetheryte or shard is this much closer to it.</summary>
+    private const float WalkRatherThanTeleport = 100f;
+
+    private enum Phase { Travel, Locate, Approach, Interact, Shopping, Leave, Finished }
+
+    private enum Buying { Menu, Purchase, Confirm, Delivered }
+
+    private sealed class Visit
+    {
+        public required string Label { get; init; }
+        public VendorSpot? Spot { get; init; }
+        public List<(BuyEntry Entry, BuyableItem Item)> Items { get; } = new();
+        public HashSet<uint> Npcs { get; } = new();
+    }
+
+    private readonly IReadOnlyList<BuyEntry> list;
+    private readonly VendorCatalog catalog;
+    private readonly ShopScreens shops;
+    private readonly ShopExit exit;
+    private readonly LifestreamIpc lifestream;
+    private readonly VnavmeshIpc vnavmesh;
+    private readonly IObjectTable objects;
+    private readonly IClientState clientState;
+    private readonly Func<Trip, IStepRun> travelTo;
+    private readonly Action<LogLevel, string> log;
+
+    private readonly List<Visit> visits = new();
+    private int visitIndex;
+    private int itemIndex;
+    private Phase phase;
+    private DateTime phaseSince;
+    private DateTime nextAction;
+    private IStepRun? travel;
+    private IGameObject? npc;
+    private int interactTries;
+    private bool interactAgain;
+    private DateTime lastProgress;
+    private float bestDistance;
+
+    private Buying buying;
+    private DateTime itemSince;
+    private int countBefore;
+    private int pending;
+    private int boughtThisItem;
+    private string? lastLabel;
+    private readonly HashSet<string> triedLabels = new(StringComparer.OrdinalIgnoreCase);
+
+    private int itemsBought;
+    private int totalBought;
+    private long gilAtStart;
+    private bool failed;
+
+    public BuyStepRun(IReadOnlyList<BuyEntry> list, VendorCatalog catalog, ShopScreens shops, ShopExit exit,
+        LifestreamIpc lifestream, VnavmeshIpc vnavmesh, IObjectTable objects, IClientState clientState,
+        Func<Trip, IStepRun> travelTo, Action<LogLevel, string> log)
+    {
+        this.list = list;
+        this.catalog = catalog;
+        this.shops = shops;
+        this.exit = exit;
+        this.lifestream = lifestream;
+        this.vnavmesh = vnavmesh;
+        this.objects = objects;
+        this.clientState = clientState;
+        this.travelTo = travelTo;
+        this.log = log;
+    }
+
+    public string Status { get; private set; } = "";
+    public string? Message { get; private set; }
+
+    private Visit Current => visits[visitIndex];
+
+    // ---------------------------------------------------------------- lifecycle
+
+    public void Start(DateTime now)
+    {
+        gilAtStart = ShopScreens.Gil();
+        Plan();
+        BeginVisit(0, now);
+    }
+
+    public StepOutcome Tick(DateTime now)
+    {
+        if (failed) return StepOutcome.Failed;
+        if (phase == Phase.Finished) return StepOutcome.Done;
+        if (exit.IsActive) return StepOutcome.Running;
+        if (phase != Phase.Travel && now < nextAction) return StepOutcome.Running;
+
+        try
+        {
+            return phase switch
+            {
+                Phase.Travel => TickTravel(now),
+                Phase.Locate => TickLocate(now),
+                Phase.Approach => TickApproach(now),
+                Phase.Interact => TickInteract(now),
+                Phase.Shopping => TickShopping(now),
+                _ => TickLeave(now),
+            };
+        }
+        catch (Exception ex)
+        {
+            return Fail($"Buying hit an error: {ex.Message}");
+        }
+    }
+
+    public void Pause()
+    {
+        if (phase == Phase.Travel) travel?.Pause();
+        vnavmesh.StopMoving();
+        if (shops.InEvent) exit.Begin();
+    }
+
+    /// <summary>Starts over: the bags may have changed, so plan again.</summary>
+    public void Resume(DateTime now)
+    {
+        if (phase == Phase.Travel && travel != null)
+        {
+            travel.Resume(now);
+            return;
+        }
+        Plan();
+        BeginVisit(0, now);
+    }
+
+    public void Stop()
+    {
+        if (phase == Phase.Travel) travel?.Stop();
+        vnavmesh.StopMoving();
+        if (shops.InEvent) exit.Begin();
+    }
+
+    // ---------------------------------------------------------------- planning
+
+    /// <summary>What's missing, and who to buy it from, grouped into one visit per vendor.</summary>
+    private void Plan()
+    {
+        visits.Clear();
+        if (!catalog.IsReady)
+        {
+            log(LogLevel.Warning, "The vendor list is still loading; try again in a moment");
+            return;
+        }
+        var byKey = new Dictionary<string, Visit>();
+        foreach (var entry in list.Where(e => e.ItemId != 0))
+        {
+            var item = catalog.Get(entry.ItemId);
+            var name = item?.Name ?? entry.ItemName ?? $"item {entry.ItemId}";
+            if (item == null)
+            {
+                log(LogLevel.Warning, $"Not buying {name}: no NPC Buy can get to sells it for gil");
+                continue;
+            }
+            var have = ShopScreens.Count(entry.ItemId);
+            if (have >= entry.Amount)
+            {
+                log(LogLevel.Info, $"Already have {have:N0} {name} (want {entry.Amount:N0})");
+                continue;
+            }
+
+            var (key, spot, label) = Choose(entry, item);
+            if (key == null)
+            {
+                log(LogLevel.Warning, $"Not buying {name}: {label}");
+                continue;
+            }
+            if (!byKey.TryGetValue(key, out var visit))
+            {
+                byKey[key] = visit = new Visit { Label = label, Spot = spot };
+                visits.Add(visit);
+            }
+            visit.Items.Add((entry, item));
+            if (spot != null) visit.Npcs.Add(spot.NpcId);
+            else visit.Npcs.UnionWith(item.HouseNpcs);
+        }
+    }
+
+    /// <summary>The vendor for a row: (visit key, spot or null for the FC house, label), or (null, null, why not).</summary>
+    private (string? Key, VendorSpot? Spot, string Label) Choose(BuyEntry entry, BuyableItem item)
+    {
+        const string house = "the FC house";
+        if (entry.Vendor == BuyEntry.HouseVendor)
+            return item.AtHouse ? (BuyEntry.HouseVendor, null, house) : (null, null, "no house staff sells it (pick another vendor)");
+
+        if (entry.Vendor != BuyEntry.AutoVendor)
+        {
+            var chosen = item.Spots.FirstOrDefault(s => s.Key == entry.Vendor);
+            return chosen != null ? (chosen.Key, chosen, chosen.Label) : (null, null, "the chosen vendor no longer sells it (pick another)");
+        }
+
+        if (item.AtHouse && lifestream.HasFreeCompanyHouse != false) return (BuyEntry.HouseVendor, null, house);
+
+        var me = objects.LocalPlayer;
+        var local = me == null
+            ? null
+            : item.Spots.Where(s => s.Territory == clientState.TerritoryType)
+                .OrderBy(s => Vector3.Distance(s.Position, me.Position)).FirstOrDefault();
+        if (local != null) return (local.Key, local, local.Label);
+
+        VendorSpot? best = null;
+        var bestD = float.MaxValue;
+        foreach (var s in item.Spots)
+        {
+            if (VendorRoutes.Best(s, out var d) == null || d >= bestD) continue;
+            best = s;
+            bestD = d;
+        }
+        return best != null
+            ? (best.Key, best, best.Label)
+            : (null, null, "none of its vendors is near an aetheryte this character has attuned to");
+    }
+
+    // ---------------------------------------------------------------- phases
+
+    private void BeginVisit(int index, DateTime now)
+    {
+        visitIndex = index;
+        itemIndex = 0;
+        npc = null;
+        travel = null;
+        ResetItem();
+        if (visitIndex >= visits.Count)
+        {
+            Message = Summary();
+            Enter(Phase.Finished, now);
+            return;
+        }
+
+        var visit = Current;
+        var spot = visit.Spot;
+        if (spot == null)
+        {
+            travel = travelTo(Trip.To(Destination.FcHouse, lifestream, clientState));
+        }
+        else
+        {
+            var point = VendorRoutes.Best(spot, out bestDistance);
+            var me = objects.LocalPlayer;
+            var here = me != null && clientState.TerritoryType == spot.Territory;
+            var myDistance = me == null ? float.MaxValue
+                : Vector2.Distance(new Vector2(me.Position.X, me.Position.Z), new Vector2(spot.Position.X, spot.Position.Z));
+            if (point == null && !here)
+            {
+                SkipVisit(now, $"no attuned aetheryte in {spot.Zone}");
+                return;
+            }
+            if (point != null && !(here && myDistance <= bestDistance + WalkRatherThanTeleport))
+            {
+                var legs = VendorRoutes.Legs(point, catalog, lifestream, clientState, objects).Select(travelTo).ToList();
+                travel = legs.Count == 1 ? legs[0] : new ChainRun(legs, (_, m) => log(LogLevel.Info, m));
+            }
+        }
+
+        log(LogLevel.Info, $"Buying from {visit.Label}: {string.Join(", ", visit.Items.Select(i => i.Item.Name))}");
+        if (travel != null)
+        {
+            travel.Start(now);
+            Enter(Phase.Travel, now);
+        }
+        else
+        {
+            Enter(Phase.Locate, now);
+        }
+    }
+
+    private StepOutcome TickTravel(DateTime now)
+    {
+        var outcome = travel!.Tick(now);
+        Status = travel.Status;
+        if (outcome == StepOutcome.Running) return outcome;
+        if (outcome == StepOutcome.Failed) return Fail(travel.Message ?? $"Couldn't get to {Current.Label}.");
+        Enter(Phase.Locate, now);
+        return StepOutcome.Running;
+    }
+
+    /// <summary>Find the NPC; for a vendor at a known spot, walk towards it until the NPC shows up.</summary>
+    private StepOutcome TickLocate(DateTime now)
+    {
+        var me = objects.LocalPlayer;
+        if (me == null) return StepOutcome.Running;
+        npc = FindNpc(me.Position);
+        if (npc != null)
+        {
+            Enter(Phase.Approach, now);
+            return StepOutcome.Running;
+        }
+
+        var spot = Current.Spot;
+        if (spot == null)
+        {
+            // In the house the staff are there or not.
+            if (now - phaseSince > TimeSpan.FromSeconds(8))
+                SkipVisit(now, "none of the house's staff sells it (hire a junkmonger, or pick another vendor)");
+            Status = "Looking for the vendor in the FC house";
+            return StepOutcome.Running;
+        }
+
+        var distance = Vector3.Distance(me.Position, spot.Position);
+        Status = $"Walking to {spot.NpcName} ({distance:0} y)";
+        if (distance < 8 && now - phaseSince > TimeSpan.FromSeconds(5))
+        {
+            SkipVisit(now, $"{spot.NpcName} isn't where the game data puts them");
+            return StepOutcome.Running;
+        }
+        return Walk(now, spot.Position, 3f);
+    }
+
+    private StepOutcome TickApproach(DateTime now)
+    {
+        var me = objects.LocalPlayer;
+        if (me == null) return StepOutcome.Running;
+        npc = FindNpc(me.Position) ?? npc;
+        if (npc == null)
+        {
+            Enter(Phase.Locate, now);
+            return StepOutcome.Running;
+        }
+        var distance = Vector3.Distance(me.Position, npc.Position);
+        Status = $"Walking to {npc.Name} ({distance:0.0} y)";
+        if (distance <= InteractRange)
+        {
+            vnavmesh.StopMoving();
+            interactTries = 0;
+            Enter(Phase.Interact, now);
+            Wait(now, 500);
+            return StepOutcome.Running;
+        }
+        return Walk(now, npc.Position, InteractRange - 1.5f);
+    }
+
+    /// <summary>Keeps vnavmesh walking to a point; skips the visit when it gets nowhere.</summary>
+    private StepOutcome Walk(DateTime now, Vector3 to, float range)
+    {
+        if (phase is Phase.Locate or Phase.Approach && now - phaseSince > WalkTimeout)
+        {
+            SkipVisit(now, "couldn't walk there in time");
+            return StepOutcome.Running;
+        }
+        if (vnavmesh.Moving)
+        {
+            lastProgress = now;
+            return StepOutcome.Running;
+        }
+        if (vnavmesh.MeshProgress is { } progress)
+        {
+            // The first visit to a zone: vnavmesh builds its navmesh before it can walk anywhere.
+            Status = progress >= 0 ? $"vnavmesh is mapping this zone ({progress:P0})" : "Waiting for vnavmesh to map this zone";
+            lastProgress = now;
+            phaseSince = phaseSince.AddMilliseconds(Throttle.TotalMilliseconds); // don't count it against the walk
+            Wait(now);
+            return StepOutcome.Running;
+        }
+        if (!vnavmesh.MoveCloseTo(to, range))
+        {
+            if (now - lastProgress > TimeSpan.FromSeconds(15))
+                SkipVisit(now, "vnavmesh couldn't find a path to the vendor");
+        }
+        else
+        {
+            lastProgress = now;
+        }
+        Wait(now, 1500);
+        return StepOutcome.Running;
+    }
+
+    private StepOutcome TickInteract(DateTime now)
+    {
+        Status = $"Talking to {npc?.Name}";
+        if (shops.Shop() != null || shops.Menu() != null || shops.InEvent)
+        {
+            buying = Buying.Menu;
+            itemSince = now;
+            Enter(Phase.Shopping, now);
+            return StepOutcome.Running;
+        }
+        if (npc == null || interactTries >= 4)
+        {
+            SkipVisit(now, "the vendor didn't answer");
+            return StepOutcome.Running;
+        }
+        interactTries++;
+        TargetSystem.Instance()->InteractWithObject((GameObjectStruct*)npc.Address, false);
+        Wait(now, 2000);
+        return StepOutcome.Running;
+    }
+
+    private StepOutcome TickShopping(DateTime now)
+    {
+        if (itemIndex >= Current.Items.Count)
+        {
+            interactAgain = false;
+            Enter(Phase.Leave, now);
+            return StepOutcome.Running;
+        }
+        var (entry, item) = Current.Items[itemIndex];
+        return buying switch
+        {
+            Buying.Menu => OpenShop(now, item),
+            Buying.Purchase => Purchase(now, entry, item),
+            Buying.Confirm => Confirm(now, item),
+            _ => AwaitDelivery(now, entry, item),
+        };
+    }
+
+    /// <summary>Through the NPC's menus to the shop that sells the item.</summary>
+    private StepOutcome OpenShop(DateTime now, BuyableItem item)
+    {
+        if (shops.Shop() != null)
+        {
+            SetBuying(Buying.Purchase, now);
+            return StepOutcome.Running;
+        }
+        Status = $"Opening the shop for {item.Name}";
+        if (now - itemSince > PhaseTimeout) return SkipItem(now, "the shop didn't open");
+
+        var menu = shops.Menu();
+        if (menu is { } m)
+        {
+            var labels = catalog.MenuLabels(npc?.BaseId ?? 0, item.ItemId);
+            var index = m.Entries.FindIndex(e => labels.Contains(e) && !triedLabels.Contains(e));
+            if (index < 0)
+                return SkipItem(now, $"the vendor's menu has no shop for it (it offers: {string.Join(" | ", m.Entries)})");
+            lastLabel = m.Entries[index];
+            GameUi.Fire(m.Addon.Value, index);
+            Wait(now, 700);
+            return StepOutcome.Running;
+        }
+        // Dialogue before the menu: click through it.
+        if (shops.AdvanceTalk(now)) return StepOutcome.Running;
+        if (!shops.InEvent && now - itemSince > TimeSpan.FromSeconds(3))
+        {
+            // The conversation ended without a shop: talk to the NPC again.
+            interactTries = 0;
+            Enter(Phase.Interact, now);
+        }
+        return StepOutcome.Running;
+    }
+
+    private StepOutcome Purchase(DateTime now, BuyEntry entry, BuyableItem item)
+    {
+        var shop = shops.Shop();
+        if (shop == null)
+        {
+            SetBuying(Buying.Menu, now);
+            return StepOutcome.Running;
+        }
+
+        var have = ShopScreens.Count(item.ItemId);
+        var need = entry.Amount - have;
+        if (need <= 0) return NextItem(now, item);
+
+        var row = ShopScreens.FindRow(shop, item.ItemId, out var price);
+        if (row < 0)
+        {
+            // This shop doesn't have it: try the NPC's other shops.
+            if (lastLabel != null) triedLabels.Add(lastLabel);
+            interactAgain = true;
+            Enter(Phase.Leave, now);
+            return StepOutcome.Running;
+        }
+
+        var room = ShopScreens.RoomFor(item.ItemId, item.StackSize);
+        var gil = ShopScreens.Gil();
+        var quantity = (int)Math.Min(Math.Min(need, ShopScreens.MaxPerPurchase), room);
+        if (price > 0) quantity = (int)Math.Min(quantity, gil / price);
+        if (quantity <= 0)
+            return SkipItem(now, room <= 0 ? "no room left in the bags" : $"out of gil ({price:N0} each, {gil:N0} left)");
+
+        Status = $"Buying {item.Name}: {have:N0} / {entry.Amount:N0}";
+        countBefore = have;
+        pending = quantity;
+        shops.Buy(row, quantity);
+        SetBuying(Buying.Confirm, now);
+        Wait(now, 250);
+        return StepOutcome.Running;
+    }
+
+    private StepOutcome Confirm(DateTime now, BuyableItem item)
+    {
+        if (ShopScreens.Count(item.ItemId) > countBefore)
+        {
+            SetBuying(Buying.Delivered, now);
+            return StepOutcome.Running;
+        }
+        var prompt = shops.YesNo(out var yesno);
+        if (prompt == null)
+            return now - itemSince > ItemTimeout ? SkipItem(now, "the purchase didn't go through") : StepOutcome.Running;
+
+        var shop = shops.Shop();
+        var ours = (shop != null && shop->TransactionItemId == item.ItemId)
+                   || prompt.Contains(item.Name, StringComparison.OrdinalIgnoreCase);
+        GameUi.Fire(yesno.Value, ours ? 0 : 1);
+        if (!ours) return SkipItem(now, $"an unexpected question came up (\"{prompt}\"), answered No");
+        SetBuying(Buying.Delivered, now);
+        Wait(now, 250);
+        return StepOutcome.Running;
+    }
+
+    private StepOutcome AwaitDelivery(DateTime now, BuyEntry entry, BuyableItem item)
+    {
+        var count = ShopScreens.Count(item.ItemId);
+        var shop = shops.Shop();
+        var settled = shop == null || !shop->WaitingForTransactionToFinish;
+        if (count >= countBefore + pending || (count > countBefore && settled))
+        {
+            boughtThisItem += count - countBefore;
+            SetBuying(Buying.Purchase, now);
+            Wait(now);
+            return StepOutcome.Running;
+        }
+        return now - itemSince > ItemTimeout ? SkipItem(now, "the purchase didn't arrive") : StepOutcome.Running;
+    }
+
+    private StepOutcome TickLeave(DateTime now)
+    {
+        Status = "Leaving the vendor";
+        if (shops.Leave(now) != null && now - phaseSince < PhaseTimeout) return StepOutcome.Running;
+        if (interactAgain && itemIndex < Current.Items.Count)
+        {
+            interactAgain = false;
+            interactTries = 0;
+            SetBuying(Buying.Menu, now);
+            Enter(Phase.Interact, now);
+            return StepOutcome.Running;
+        }
+        BeginVisit(visitIndex + 1, now);
+        return StepOutcome.Running;
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    /// <summary>The nearest targetable NPC of this visit's vendors.</summary>
+    private IGameObject? FindNpc(Vector3 from)
+        => objects.Where(o => o.ObjectKind == ObjectKind.EventNpc && o.IsTargetable && Current.Npcs.Contains(o.BaseId))
+            .OrderBy(o => Vector3.DistanceSquared(o.Position, from))
+            .FirstOrDefault();
+
+    private StepOutcome NextItem(DateTime now, BuyableItem item)
+    {
+        if (boughtThisItem > 0)
+        {
+            itemsBought++;
+            totalBought += boughtThisItem;
+            log(LogLevel.Success, $"Bought {boughtThisItem:N0} {item.Name} (now {ShopScreens.Count(item.ItemId):N0})");
+        }
+        itemIndex++;
+        ResetItem();
+        if (itemIndex >= Current.Items.Count)
+        {
+            interactAgain = false;
+            Enter(Phase.Leave, now);
+            return StepOutcome.Running;
+        }
+        // The next item may be in this same shop; if not, Purchase goes back through the NPC.
+        SetBuying(shops.Shop() != null ? Buying.Purchase : Buying.Menu, now);
+        Wait(now);
+        return StepOutcome.Running;
+    }
+
+    private StepOutcome SkipItem(DateTime now, string why)
+    {
+        var (_, item) = Current.Items[itemIndex];
+        log(LogLevel.Warning, $"Stopped buying {item.Name}: {why}");
+        var bought = boughtThisItem;
+        boughtThisItem = 0;
+        if (bought > 0)
+        {
+            itemsBought++;
+            totalBought += bought;
+        }
+        itemIndex++;
+        ResetItem();
+        interactAgain = itemIndex < Current.Items.Count;
+        Enter(Phase.Leave, now);
+        return StepOutcome.Running;
+    }
+
+    private void SkipVisit(DateTime now, string why)
+    {
+        log(LogLevel.Warning, $"Skipped {Current.Label} ({string.Join(", ", Current.Items.Select(i => i.Item.Name))}): {why}");
+        vnavmesh.StopMoving();
+        itemIndex = Current.Items.Count;
+        interactAgain = false;
+        Enter(Phase.Leave, now);
+    }
+
+    private void ResetItem()
+    {
+        boughtThisItem = 0;
+        lastLabel = null;
+        triedLabels.Clear();
+        buying = Buying.Menu;
+    }
+
+    private string Summary()
+    {
+        var spent = gilAtStart - ShopScreens.Gil();
+        return totalBought == 0
+            ? "Buy: nothing needed buying."
+            : $"Buy: bought {totalBought:N0} of {itemsBought} item{(itemsBought == 1 ? "" : "s")} for {spent:N0} gil.";
+    }
+
+    private StepOutcome Fail(string message)
+    {
+        Message = message;
+        failed = true;
+        vnavmesh.StopMoving();
+        if (shops.InEvent) exit.Begin();
+        return StepOutcome.Failed;
+    }
+
+    private void SetBuying(Buying next, DateTime now)
+    {
+        buying = next;
+        itemSince = now;
+    }
+
+    private void Enter(Phase next, DateTime now)
+    {
+        phase = next;
+        phaseSince = now;
+        lastProgress = now;
+    }
+
+    private void Wait(DateTime now, int ms = 0) => nextAction = now + (ms > 0 ? TimeSpan.FromMilliseconds(ms) : Throttle);
+}

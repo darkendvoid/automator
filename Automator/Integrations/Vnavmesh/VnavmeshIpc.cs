@@ -15,6 +15,8 @@ public sealed class VnavmeshIpc
     private readonly ICallGateSubscriber<bool> pathfinding;
     private readonly ICallGateSubscriber<bool> simplePathfinding;
     private readonly ICallGateSubscriber<Vector3, bool, float, bool> moveCloseTo;
+    private readonly ICallGateSubscriber<bool> navReady;
+    private readonly ICallGateSubscriber<float> buildProgress;
     private readonly IPluginLog log;
 
     public VnavmeshIpc(IDalamudPluginInterface pi, IPluginLog log)
@@ -26,6 +28,8 @@ public sealed class VnavmeshIpc
         pathfinding = pi.GetIpcSubscriber<bool>("vnavmesh.Nav.PathfindInProgress");
         simplePathfinding = pi.GetIpcSubscriber<bool>("vnavmesh.SimpleMove.PathfindInProgress");
         moveCloseTo = pi.GetIpcSubscriber<Vector3, bool, float, bool>("vnavmesh.SimpleMove.PathfindAndMoveCloseTo");
+        navReady = pi.GetIpcSubscriber<bool>("vnavmesh.Nav.IsReady");
+        buildProgress = pi.GetIpcSubscriber<float>("vnavmesh.Nav.BuildProgress");
     }
 
     /// <summary>Walks to within <paramref name="range"/> of a point. False when vnavmesh didn't take it (not loaded, no mesh).</summary>
@@ -39,6 +43,26 @@ public sealed class VnavmeshIpc
         {
             log.Warning("vnavmesh.SimpleMove.PathfindAndMoveCloseTo failed: {Message}", ex.Message);
             return false;
+        }
+    }
+
+    /// <summary>
+    /// Null when the zone's navmesh is ready to path on; otherwise how far along building it is (0-1, or
+    /// below 0 when it hasn't started). vnavmesh builds a zone's navmesh the first time it's needed.
+    /// </summary>
+    public float? MeshProgress
+    {
+        get
+        {
+            try
+            {
+                return navReady.InvokeFunc() ? null : buildProgress.InvokeFunc();
+            }
+            catch (Exception ex)
+            {
+                log.Verbose("vnavmesh.Nav.IsReady failed: {Message}", ex.Message);
+                return null;
+            }
         }
     }
 

@@ -54,12 +54,20 @@ public static class StepCatalog
 
         new("sell", "Sell", "Buying & selling", FontAwesomeIcon.Coins, Gold,
             "Sell the Sell tab's list through your retainers: NPC items to a vendor first, then Market items listed."),
-        new("buy-npc", "Buy from NPC", "Buying & selling", FontAwesomeIcon.ShoppingCart, Lime,
-            "Buy items from a vendor."),
+        new("buy", "Buy", "Buying & selling", FontAwesomeIcon.ShoppingCart, Lime,
+            "Top up the Buy tab's list from NPC vendors: travels to each vendor and buys what's missing."),
     ];
 
     public static StepDefinition? Get(string id) => All.FirstOrDefault(s => s.Id == Migrate(id));
 
-    /// <summary>Step ids that were renamed: 0.10 had separate Sell on Market and Sell to NPC steps, now one Sell.</summary>
-    public static string Migrate(string id) => id is "sell-market" or "sell-npc" ? "sell" : id;
+    /// <summary>
+    /// Step ids that were renamed: 0.10 had separate Sell on Market and Sell to NPC steps, now one Sell; Buy from
+    /// NPC became Buy in 0.12.
+    /// </summary>
+    public static string Migrate(string id) => id switch
+    {
+        "sell-market" or "sell-npc" => "sell",
+        "buy-npc" => "buy",
+        _ => id,
+    };
 }

@@ -5,6 +5,7 @@ using Automator.Integrations.Lifestream;
 using Automator.Integrations.Vnavmesh;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Plugin.Services;
+using FFXIVClientStructs.FFXIV.Client.Game;
 
 namespace Automator.Core.Sequencing.Run;
 
@@ -12,6 +13,7 @@ namespace Automator.Core.Sequencing.Run;
 public enum Destination
 {
     FcWorkshop,
+    FcHouse,
 }
 
 public static class DestinationText
@@ -19,15 +21,49 @@ public static class DestinationText
     public static string Name(Destination t) => t switch
     {
         Destination.FcWorkshop => "FC Workshop",
+        Destination.FcHouse => "FC House",
         _ => t.ToString(),
+    };
+
+    /// <summary>How Lifestream gets there, for help texts.</summary>
+    public static string How(Destination t) => t switch
+    {
+        Destination.FcWorkshop => "Lifestream's \"/li ws\"",
+        _ => "Lifestream's FC house shortcut, going inside (it needs the path to the door set up in Lifestream, as \"/li ws\" does)",
     };
 }
 
 /// <summary>
-/// Sends the character somewhere with Lifestream (for now the FC workshop, <c>/li ws</c>) and waits until it
-/// has arrived and Lifestream is done. Before each try it closes crafting and gathering windows and stops
-/// any movement; after <see cref="MaxTries"/> failed tries the step fails. Nothing happens when the
-/// character is already there.
+/// One journey with Lifestream: what it's called, how to set off (true when Lifestream took it), and how to
+/// tell the character is there. <paramref name="CantGo"/>, when given, explains why it can't be made at all.
+/// </summary>
+public sealed record Trip(string Name, Func<bool> Go, Func<bool> IsThere, Func<string?>? CantGo = null)
+{
+    /// <summary>The trip to one of the <see cref="Destination"/>s.</summary>
+    public static unsafe Trip To(Destination destination, LifestreamIpc lifestream, IClientState clientState)
+    {
+        var name = $"the {DestinationText.Name(destination)}";
+        string? NoHouse() => lifestream.HasFreeCompanyHouse == false
+            ? "this character's Free Company has no house."
+            : null;
+        return destination switch
+        {
+            Destination.FcHouse => new Trip(name, lifestream.EnterFcHouse, () =>
+            {
+                var housing = HousingManager.Instance();
+                return housing != null && housing->IsInside() && !housing->IsInWorkshop()
+                       && !LifestreamIpc.WorkshopTerritories.Contains(clientState.TerritoryType);
+            }, NoHouse),
+            _ => new Trip(name, () => lifestream.Execute("ws"),
+                () => LifestreamIpc.WorkshopTerritories.Contains(clientState.TerritoryType), NoHouse),
+        };
+    }
+}
+
+/// <summary>
+/// Makes a <see cref="Trip"/> and waits until the character has arrived and Lifestream is done. Before each
+/// try it closes crafting and gathering windows and stops any movement; after <see cref="MaxTries"/> failed
+/// tries the step fails. Nothing happens when the character is already there.
 /// </summary>
 public sealed class TravelStepRun : IStepRun
 {
@@ -53,7 +89,7 @@ public sealed class TravelStepRun : IStepRun
     private readonly PlayerReadiness readiness;
     private readonly IClientState clientState;
     private readonly ICondition condition;
-    private readonly Destination destination;
+    private readonly Trip trip;
     private readonly Action<LogLevel, string> log;
 
     private Phase phase;
@@ -65,7 +101,7 @@ public sealed class TravelStepRun : IStepRun
     private uint lastTerritory;
 
     public TravelStepRun(LifestreamIpc lifestream, VnavmeshIpc vnavmesh, GameWindows windows, PlayerReadiness readiness,
-        IClientState clientState, ICondition condition, Destination destination, Action<LogLevel, string> log)
+        IClientState clientState, ICondition condition, Trip trip, Action<LogLevel, string> log)
     {
         this.lifestream = lifestream;
         this.vnavmesh = vnavmesh;
@@ -73,40 +109,44 @@ public sealed class TravelStepRun : IStepRun
         this.readiness = readiness;
         this.clientState = clientState;
         this.condition = condition;
-        this.destination = destination;
+        this.trip = trip;
         this.log = log;
     }
 
-    private string Where => DestinationText.Name(destination);
+    private string Where => trip.Name;
 
     public string Status { get; private set; } = "";
     public string? Message { get; private set; }
 
     public void Start(DateTime now)
     {
-        Status = $"Going to the {Where}";
+        Status = $"Going to {Where}";
         if (IsThere())
         {
             Enter(Phase.Arriving, now);
             return;
         }
-        if (lifestream.HasFreeCompanyHouse == false)
+        if (trip.CantGo?.Invoke() is { } why)
         {
-            Message = "Teleport Prior To Crafting: this character's Free Company has no house, so there's no workshop to go to.";
+            Message = $"Can't go to {Where}: {why}";
+            failed = true;
             return;
         }
         BeginTry(now);
     }
 
+    private bool failed;
+
     public StepOutcome Tick(DateTime now)
     {
-        if (Message != null) return StepOutcome.Failed;
+        if (failed) return StepOutcome.Failed;
         readiness.Track(now);
 
         var busy = lifestream.Busy;
         if (busy == null)
         {
             Message = "Lifestream stopped answering (unloaded?).";
+            failed = true;
             return StepOutcome.Failed;
         }
 
@@ -118,14 +158,14 @@ public sealed class TravelStepRun : IStepRun
                 var waitingOn = windows.CloseCraftingAndGathering(now) ?? readiness.Blocker(now);
                 if (waitingOn != null && now - phaseSince < PrepareLimit)
                 {
-                    Status = $"Before teleporting to the {Where}: {waitingOn}";
+                    Status = $"Before going to {Where}: {waitingOn}";
                     return StepOutcome.Running;
                 }
-                Status = $"Going to the {Where} (try {tries} of {MaxTries})";
-                if (!lifestream.Execute(Command))
+                Status = $"Going to {Where} (try {tries} of {MaxTries})";
+                if (!trip.Go())
                 {
-                    Message = "Lifestream didn't take the travel command (is it enabled?).";
-                    return StepOutcome.Failed;
+                    // Lifestream refuses while it's still busy with something; that's a failed try, not the end.
+                    return Retry(now, "Lifestream didn't take the travel request");
                 }
                 seenBusy = false;
                 quietSince = null;
@@ -152,7 +192,7 @@ public sealed class TravelStepRun : IStepRun
                 {
                     seenBusy |= busy == true || BetweenAreas() || vnavmesh.Moving;
                     quietSince = null;
-                    Status = $"Going to the {Where} (try {tries} of {MaxTries})";
+                    Status = $"Going to {Where} (try {tries} of {MaxTries})";
                 }
                 else
                 {
@@ -165,7 +205,7 @@ public sealed class TravelStepRun : IStepRun
                 if (!gaveUp && !tooLong) return StepOutcome.Running;
                 return Retry(now, tooLong
                     ? $"took over {TryTimeout.TotalMinutes:0} minutes"
-                    : $"Lifestream stopped with the character outside the workshop for {QuietToGiveUp.TotalSeconds:0} seconds");
+                    : $"Lifestream stopped short of it for {QuietToGiveUp.TotalSeconds:0} seconds");
             }
 
             default: // Arriving
@@ -177,7 +217,7 @@ public sealed class TravelStepRun : IStepRun
                 }
                 arrivedAt ??= now;
                 if (now - arrivedAt < Settle) return StepOutcome.Running;
-                Message = tries == 0 ? $"Already in the {Where}." : $"In the {Where}.";
+                Message = tries == 0 ? $"Already at {Where}." : $"Arrived at {Where}.";
                 return StepOutcome.Done;
             }
         }
@@ -206,10 +246,11 @@ public sealed class TravelStepRun : IStepRun
         if (tries >= MaxTries)
         {
             lifestream.Abort();
-            Message = $"Couldn't get to the {Where} after {MaxTries} tries ({why}).";
+            Message = $"Couldn't get to {Where} after {MaxTries} tries ({why}).";
+            failed = true;
             return StepOutcome.Failed;
         }
-        log(LogLevel.Warning, $"Teleport to the {Where} failed ({why}), try {tries} of {MaxTries}; closing windows, stopping movement and trying again");
+        log(LogLevel.Warning, $"Going to {Where} failed ({why}), try {tries} of {MaxTries}; closing windows, stopping movement and trying again");
         BeginTry(now);
         return StepOutcome.Running;
     }
@@ -229,15 +270,7 @@ public sealed class TravelStepRun : IStepRun
         phaseSince = now;
     }
 
-    private string Command => destination switch
-    {
-        _ => "ws",
-    };
-
-    private bool IsThere() => destination switch
-    {
-        _ => LifestreamIpc.WorkshopTerritories.Contains(clientState.TerritoryType),
-    };
+    private bool IsThere() => trip.IsThere();
 
     private bool BetweenAreas() => condition[ConditionFlag.BetweenAreas] || condition[ConditionFlag.BetweenAreas51];
 }

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Automator.Core;
 using Automator.Core.Dependencies;
+using Automator.Core.Buying;
 using Automator.Core.GameData;
 using Automator.Core.Selling;
 using Automator.Core.Sequencing;
@@ -50,6 +51,9 @@ public sealed class Plugin : IDalamudPlugin
     public GameUi GameUi { get; }
     public RetainerScreens RetainerScreens { get; }
     public RetainerExit RetainerExit { get; }
+    public VendorCatalog Vendors { get; }
+    public ShopScreens Shops { get; }
+    public ShopExit ShopExit { get; }
     public SequenceRunner Runner { get; }
     public ItemCatalog Items { get; }
     public string Version { get; }
@@ -80,10 +84,14 @@ public sealed class Plugin : IDalamudPlugin
         GameUi = new GameUi(GameGui);
         RetainerScreens = new RetainerScreens(GameUi, Condition, new RetainerTexts(DataManager));
         RetainerExit = new RetainerExit(Framework, RetainerScreens);
+        Vendors = new VendorCatalog(DataManager, Log);
+        Shops = new ShopScreens(GameUi, Condition);
+        ShopExit = new ShopExit(Framework, Shops);
+        _ = Vendors.IsReady; // start reading the vendor data in the background
         if (Configuration.Sequence.MigrateStepTypes())
         {
             Configuration.SequenceSnapshot = Configuration.SequenceSnapshot?
-                .Replace("\"sell-market\"", "\"sell\"").Replace("\"sell-npc\"", "\"sell\"");
+                .Replace("\"sell-market\"", "\"sell\"").Replace("\"sell-npc\"", "\"sell\"").Replace("\"buy-npc\"", "\"buy\"");
             SaveConfig();
         }
         Logout = new Logout(Framework, ClientState, Condition, Windows, Lifestream, Vnavmesh, Controller.Activity);
@@ -159,6 +167,7 @@ public sealed class Plugin : IDalamudPlugin
     private void HaltBackgroundWork(bool runWasActive)
     {
         RetainerExit.Cancel();
+        ShopExit.Cancel();
         Logout.Cancel();
         if (!runWasActive) return;
         Vnavmesh.StopMoving();
@@ -232,6 +241,7 @@ public sealed class Plugin : IDalamudPlugin
         Controller.Failed -= OnFailed;
         Logout.Dispose();
         RetainerExit.Dispose();
+        ShopExit.Dispose();
         windowSystem.RemoveAllWindows();
         AutoRetainer.Dispose();
         Controller.Dispose();

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Automator.Core.Buying;
 using Automator.Core.Selling;
 using Automator.Core.Sequencing;
 using Automator.Core.Sequencing.Run;
@@ -43,6 +44,9 @@ public sealed class Configuration : IPluginConfiguration
 
     /// <summary>Where the Sell step goes to find a summoning bell.</summary>
     public Destination RetainerLocation { get; set; } = Destination.FcWorkshop;
+
+    /// <summary>The Buy tab's list.</summary>
+    public List<BuyEntry> BuyList { get; set; } = new();
 
     /// <summary>The Sell tab's list.</summary>
     public List<SellEntry> SellList { get; set; } = new();

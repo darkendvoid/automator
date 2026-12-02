@@ -1,3 +1,4 @@
+using System;
 using Automator.Core.GameData;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility.Raii;
@@ -9,8 +10,12 @@ public static class ItemPicker
 {
     private static string filter = "";
 
-    /// <summary>Draws the picker; true when an item was picked, given in <paramref name="picked"/>.</summary>
-    public static bool Draw(string id, ItemCatalog items, uint currentId, string? currentName, float width, out ItemEntry picked)
+    /// <summary>
+    /// Draws the picker; true when an item was picked, given in <paramref name="picked"/>. With
+    /// <paramref name="only"/> it lists only the items that accepts (pass the same delegate each frame).
+    /// </summary>
+    public static bool Draw(string id, ItemCatalog items, uint currentId, string? currentName, float width, out ItemEntry picked,
+        Func<uint, bool>? only = null, string? emptyText = null)
     {
         picked = default;
         ImGui.SetNextItemWidth(width);
@@ -35,8 +40,8 @@ public static class ItemPicker
             ImGui.TextDisabled("Type at least two letters.");
             return false;
         }
-        var matches = items.Search(filter);
-        if (matches.Count == 0) ImGui.TextDisabled("No items match.");
+        var matches = items.Search(filter, 100, only);
+        if (matches.Count == 0) ImGui.TextDisabled(emptyText ?? "No items match.");
         var chosen = false;
         foreach (var item in matches)
         {

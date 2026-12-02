@@ -103,7 +103,9 @@ public sealed class SettingsTab : ITab
             "then start the Artisan list. Nothing happens if the character is already there.\n" +
             "Before each try, crafting and gathering windows are closed and movement is stopped. If it fails " +
             $"{TravelStepRun.MaxTries} times the run stops with an error.\n" +
-            "FC Workshop: Lifestream's \"/li ws\" (the Free Company house, then into the workshop).");
+            "FC Workshop: Lifestream's \"/li ws\" (the Free Company house, then into the workshop).\n" +
+            "FC House: into the Free Company house itself (its main room), with the path to the door set up in " +
+            "Lifestream as for \"/li ws\".");
 
         using (ImRaii.Disabled(!cfg.TeleportBeforeCrafting))
         {
@@ -128,7 +130,9 @@ public sealed class SettingsTab : ITab
         Widgets.HelpMarker(
             "Where the Sell step sells from: it travels there with Lifestream, walks to the nearest summoning " +
             "bell with vnavmesh and sells through your retainers.\n" +
-            "FC Workshop: Lifestream's \"/li ws\".");
+            "FC Workshop: Lifestream's \"/li ws\" (the Free Company house, then into the workshop).\n" +
+            "FC House: into the Free Company house itself (its main room), with the path to the door set up in " +
+            "Lifestream as for \"/li ws\".");
         ImGui.SetNextItemWidth(Math.Min(220f * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X));
         using (var combo = ImRaii.Combo("##retainerLocation", DestinationText.Name(cfg.RetainerLocation)))
         {

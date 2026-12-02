@@ -4,6 +4,7 @@ using System.Linq;
 using Automator.Core.GameData;
 using Automator.Integrations.Artisan;
 using Automator.Integrations.GatherBuddy;
+using Automator.Core.Buying;
 using Automator.Core.Selling;
 using Automator.Integrations.Lifestream;
 
@@ -320,6 +321,7 @@ public sealed class SequenceRunner : IAutomation
             => new GatherStepRun(plugin.GatherBuddy, plugin.GatherLists, list, c.Activity.Add, plugin.Items.NameOf, Plugin.Condition),
         "craft" when int.TryParse(node.Parameter, out var id) => CraftRun(c, id, node.ParameterLabel ?? $"list {id}"),
         "sell" => SellRun(c),
+        "buy" => BuyRun(c),
         _ => null,
     };
 
@@ -331,10 +333,20 @@ public sealed class SequenceRunner : IAutomation
         {
             Id = e.Id, ItemId = e.ItemId, ItemName = e.ItemName, Target = e.Target, Amount = e.Amount, Price = e.Price,
         }).ToList();
-        var travel = new TravelStepRun(plugin.Lifestream, plugin.Vnavmesh, plugin.Windows, readiness,
-            Plugin.ClientState, Plugin.Condition, cfg.RetainerLocation, c.Activity.Add);
+        var travel = Travel(c, Trip.To(cfg.RetainerLocation, plugin.Lifestream, Plugin.ClientState));
         return new SellStepRun(list, travel, plugin.RetainerScreens, plugin.RetainerExit, plugin.GameUi, plugin.Vnavmesh,
             Plugin.ObjectTable, plugin.Items.NameOf, c.Activity.Add);
+    }
+
+    /// <summary>The Buy step: the Buy tab's list as it is now.</summary>
+    private IStepRun BuyRun(AutomationController c)
+    {
+        var list = plugin.Configuration.BuyList.Select(e => new BuyEntry
+        {
+            Id = e.Id, ItemId = e.ItemId, ItemName = e.ItemName, Vendor = e.Vendor, Amount = e.Amount,
+        }).ToList();
+        return new BuyStepRun(list, plugin.Vendors, plugin.Shops, plugin.ShopExit, plugin.Lifestream, plugin.Vnavmesh,
+            Plugin.ObjectTable, Plugin.ClientState, trip => Travel(c, trip), c.Activity.Add);
     }
 
     /// <summary>The Craft step, with the trip from Settings' "Teleport Prior To Crafting" first when it's on.</summary>
@@ -343,11 +355,14 @@ public sealed class SequenceRunner : IAutomation
         var craft = new CraftStepRun(plugin.Artisan, listId, listName);
         var cfg = plugin.Configuration;
         if (!cfg.TeleportBeforeCrafting) return craft;
-        var travel = new TravelStepRun(plugin.Lifestream, plugin.Vnavmesh, plugin.Windows, readiness,
-            Plugin.ClientState, Plugin.Condition, cfg.TeleportBeforeCraftingTo, c.Activity.Add);
+        var travel = Travel(c, Trip.To(cfg.TeleportBeforeCraftingTo, plugin.Lifestream, Plugin.ClientState));
         return new ChainRun([travel, craft], (outcome, message)
             => c.Activity.Add(outcome == StepOutcome.Done ? LogLevel.Success : LogLevel.Warning, message));
     }
+
+    /// <summary>A trip with Lifestream, with the usual retries.</summary>
+    private TravelStepRun Travel(AutomationController c, Trip trip)
+        => new(plugin.Lifestream, plugin.Vnavmesh, plugin.Windows, readiness, Plugin.ClientState, Plugin.Condition, trip, c.Activity.Add);
 
     private void EndStep(AutomationController c, StepOutcome outcome)
     {
@@ -410,6 +425,10 @@ public sealed class SequenceRunner : IAutomation
                     runnable++;
                     CheckSell(problems);
                     break;
+                case "buy":
+                    runnable++;
+                    CheckBuy(problems);
+                    break;
                 default:
                     unsupported.Add(StepName(node));
                     break;
@@ -417,7 +436,7 @@ public sealed class SequenceRunner : IAutomation
         }
 
         if (runnable == 0)
-            problems.Add("Nothing in the sequence can run yet: only Gather, Craft and Sell work so far.");
+            problems.Add("Nothing in the sequence can run yet: only Gather, Craft, Buy and Sell work so far.");
         else if (unsupported.Count > 0)
             c.Activity.Add(LogLevel.Warning, $"Not working yet, will be skipped: {string.Join(", ", unsupported)}");
         return problems.Distinct().ToList();
@@ -432,6 +451,18 @@ public sealed class SequenceRunner : IAutomation
             problems.Add($"Sell needs Lifestream to get to the Retainer Location ({DestinationText.Name(cfg.RetainerLocation)}), and it isn't installed or enabled (Plugins tab).");
         if (!plugin.Dependencies.IsLoaded("vnavmesh"))
             problems.Add("Sell needs vnavmesh to walk to the summoning bell, and it isn't installed or enabled (Plugins tab).");
+    }
+
+    private void CheckBuy(List<string> problems)
+    {
+        if (!plugin.Configuration.BuyList.Any(e => e.ItemId != 0))
+            problems.Add("Buy: the Buy tab's list is empty.");
+        if (!plugin.Dependencies.IsLoaded(LifestreamIpc.InternalName))
+            problems.Add("Buy needs Lifestream to travel to vendors, and it isn't installed or enabled (Plugins tab).");
+        if (!plugin.Dependencies.IsLoaded("vnavmesh"))
+            problems.Add("Buy needs vnavmesh to walk to vendors, and it isn't installed or enabled (Plugins tab).");
+        if (!plugin.Vendors.IsReady)
+            problems.Add("Buy: the vendor list is still loading; try again in a few seconds.");
     }
 
     private static IEnumerable<SequenceNode> All(IEnumerable<SequenceNode> nodes)

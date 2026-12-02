@@ -5,7 +5,7 @@ Start / Pause / Stop panel. No automations are in it yet; this is the base they 
 
 ## Windows
 
-**Main window** (`/automator`): tabs for Dashboard, Automate, Sell, Settings, Plugins and About, with an **Enabled** switch in
+**Main window** (`/automator`): tabs for Dashboard, Automate, Sell, Buy, Settings, Plugins and About, with an **Enabled** switch in
 the top right. Each tab lays out its content in panes
 that sit side by side when the window is wide enough and wrap onto more rows when it isn't. A pane, or the whole
 tab, gets a scroll bar only when its content doesn't fit. The title bar button shows or hides the floating window.
@@ -16,11 +16,12 @@ tab, gets a scroll bar only when its content doesn't fit. The title bar button s
   `/automator off` do the same.
 - **Dashboard**: current state, elapsed time, Start / Pause / Stop, and an activity log.
 - **Automate**: build a sequence of loops and automations by drag and drop (see below). **Start** runs it.
-  Gather, Craft and Sell run so far; the other automations are skipped.
+  Gather, Craft, Sell and Buy run so far; the other automations are skipped.
 - **Sell**: the list the Sell automation works through (see below), and **Sell now** to run it once.
+- **Buy**: the list the Buy automation keeps topped up from NPC vendors (see below), and **Buy now**.
 - **Settings**: *Show floating window*, *Lock position*, chat messages on start / pause / stop,
-  *Log out on error*, *Teleport Prior To Crafting* (a checkbox and where to: FC Workshop), *Retainer Location*
-  (where Sell goes to find a summoning bell: FC Workshop), and
+  *Log out on error*, *Teleport Prior To Crafting* (a checkbox and where to: FC Workshop or FC House),
+  *Retainer Location* (where Sell goes to find a summoning bell: FC Workshop or FC House), and
   *Enable AutoRetainer integration* (see below) with its live status.
 - **Plugins**: AutoRetainer, GatherBuddy Reborn, Artisan, vnavmesh and Lifestream as cards. The name button is **green** when the
   plugin is installed and loaded (click it to open that plugin's window) and **orange** when it isn't, with a
@@ -73,7 +74,11 @@ main window's title bar button.
 | `Core/GameData/GameUi.cs` | driving game windows: find, fire callbacks, click buttons, advance dialogue, read menus |
 | `Core/Selling/*` | the Sell list model; retainer texts from game data, bag and retainer reading, leaving the bell |
 | `Core/Sequencing/Run/SellStepRun.cs` | the Sell automation |
-| `Windows/Tabs/SellTab.cs`, `UI/ItemPicker.cs` | the Sell tab; the searchable item picker it shares with the While loop |
+| `Windows/Tabs/SellTab.cs`, `UI/ItemPicker.cs` | the Sell tab; the searchable item picker it shares with the While loop and the Buy tab |
+| `Core/Buying/VendorCatalog.cs` | what NPCs sell for gil, who sells it, where they stand, and every zone's aetherytes and shards (game data) |
+| `Core/Buying/VendorRoutes.cs` | the nearest attuned aetheryte or shard to a vendor, and the trips there |
+| `Core/Buying/ShopScreens.cs` | the Buy row model; NPC menus, the Shop window, bags and gil; leaving a vendor |
+| `Core/Sequencing/Run/BuyStepRun.cs`, `Windows/Tabs/BuyTab.cs` | the Buy automation; the Buy tab |
 | `Integrations/Lifestream/LifestreamIpc.cs` | Lifestream's travel commands, busy state and abort |
 | `Core/Sequencing/Run/TravelStepRun.cs`, `ChainRun.cs` | travel before crafting; running parts of a step one after another |
 | `Integrations/Artisan/ArtisanIpc.cs` | Artisan's crafting lists over IPC: list them, start, pause, watch, cancel |
@@ -89,7 +94,7 @@ Three columns:
 
 | Left (narrow) | Middle | Right |
 | --- | --- | --- |
-| Loop types: **Repeat** and **While** | The sequence (gold): blocks run top to bottom, then start again, until stopped | Automations: Gather, Craft; Collectable Turn-in, Grand Company Turn-in; Sell, Buy from NPC |
+| Loop types: **Repeat** and **While** | The sequence (gold): blocks run top to bottom, then start again, until stopped | Automations: Gather, Craft; Collectable Turn-in, Grand Company Turn-in; Sell, Buy |
 
 - Drag a loop or an automation into the sequence, into the gaps between blocks or into a loop. Clicking a loop
   type, or double-clicking an automation, adds it at the end.
@@ -120,7 +125,7 @@ Before starting it checks that every Gather and Craft step has a list chosen and
 Artisan (and Lifestream, when *Teleport Prior To Crafting* is on) are loaded. A Free Company with no house stops
 the run. Between steps, and before an AutoRetainer handover, a crafting log or gathering window left open is
 closed. The game's crafting / gathering state decides whether one is really open, and closing gives up after
-15 seconds; the wait between steps gives up after 60 seconds and logs what it was waiting on. Automations that don't work yet (turn-ins, buying) are skipped, with a warning.
+15 seconds; the wait between steps gives up after 60 seconds and logs what it was waiting on. Automations that don't work yet (the turn-ins) are skipped, with a warning.
 Between steps it waits until the character is free (out of the gathering or crafting window, not casting or
 moving).
 
@@ -170,6 +175,33 @@ window (price, quantity, Confirm). An item whose menu lacks the entry (untradeab
 skipped. Pause or Stop leaves the bell in the background; Resume plans again from the bags and starts over.
 
 Old sequences with *Sell on Market* or *Sell to NPC* steps load with the single **Sell** step.
+
+## Buy tab
+
+A list of items to keep topped up from NPC vendors: **Item** (searchable, and only items some NPC sells for
+gil), **Item ID**, **Vendor**, **Amount** (top up to this many: Buy only buys what's missing, so it's safe in a
+loop), the **Price** each and how many are *In bags*. **Buy now** runs the Buy automation once; the **Buy**
+step in a sequence does the same.
+
+**Vendor** is one of:
+
+- **Auto** (the default): the FC house's staff if one of them sells it (a junkmonger sells Grade 6 Dark
+  Matter, for instance), otherwise a vendor in the zone you're in, otherwise the vendor closest to an aetheryte
+  or aethernet shard you've attuned to.
+- **FC House**: into the Free Company house with Lifestream (going inside needs the path to the door set up in
+  Lifestream, as `/li ws` does), then to whichever of the house's staff sells it.
+- **A named vendor** (*name (zone)*): teleports with Lifestream to the attuned aetheryte nearest them, takes the
+  aethernet to the shard nearest them when that's closer, then walks there with vnavmesh. Already in their zone,
+  it just walks unless an aetheryte is much closer. Vendors in zones without an attuned aetheryte are greyed out.
+
+Each vendor is visited once, buying everything on the list that's going to them: it talks to the NPC, picks
+the shop that sells the item from their menus (by the shop's own name, in the client's language), and buys up
+to 99 at a time, answering the purchase confirmation. It stops buying an item, with a note in the log, if the
+gil or bag space runs out.
+
+Where vendors are comes from the game data: the gil shops and who opens them, each NPC's position (the Level
+sheet and every zone's event layout) and every zone's aetherytes and shards (map markers). Pause or Stop leaves
+the vendor's windows; Resume plans again from the bags. Old sequences with *Buy from NPC* load with **Buy**.
 
 ## AutoRetainer integration
 
