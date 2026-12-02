@@ -29,8 +29,8 @@ public sealed class MainWindow : Window
         tabs = new List<ITab>
         {
             new DashboardTab(plugin),
-            Plugins,
             Settings,
+            Plugins,
             new AboutTab(plugin),
         };
 
@@ -73,8 +73,10 @@ public sealed class MainWindow : Window
             if (!item) continue;
 
             // The tab body fills what's left of the window and gets a scroll bar only if it needs one.
+            // While Automator is disabled it is still shown, but nothing in it can be used.
             ImGui.Spacing();
-            Layout.ScrollRegion($"##body{tab.Title}", tab.Draw);
+            using (ImRaii.Disabled(!plugin.IsEnabled))
+                Layout.ScrollRegion($"##body{tab.Title}", tab.Draw);
         }
         requestedTab = null;
     }
@@ -82,11 +84,36 @@ public sealed class MainWindow : Window
     private void DrawHeader()
     {
         var c = plugin.Controller;
-        Widgets.StatusDot(Widgets.StateColor(c.State), pulse: c.IsRunning);
+        var enabled = plugin.IsEnabled;
+
+        // Left: state. Right: the Enabled switch.
+        var stateColor = enabled ? Widgets.StateColor(c.State) : Theme.Idle;
+        Widgets.StatusDot(stateColor, pulse: c.IsRunning);
         ImGui.SameLine();
         ImGui.AlignTextToFramePadding();
-        ImGui.TextColored(Widgets.StateColor(c.State), Widgets.StateLabel(c.State));
+        ImGui.TextColored(stateColor, enabled ? Widgets.StateLabel(c.State) : "Disabled");
+        const string label = "Enabled";
+        var style = ImGui.GetStyle();
+        var switchW = ImGui.GetFrameHeight() * 1.85f;
+        var blockW = ImGui.CalcTextSize(label).X + style.ItemInnerSpacing.X + switchW;
+        var switchX = ImGui.GetWindowContentRegionMax().X - blockW;
+
+        // The status text gets whatever room is left before the switch, shortened with "..." if needed.
         ImGui.SameLine();
-        ImGui.TextDisabled(c.IsActive ? $"· {Widgets.FormatElapsed(c.Elapsed)} · {c.Status}" : $"· {c.Status}");
+        var status = !enabled ? "· automations, listeners and commands are off"
+            : c.IsActive ? $"· {Widgets.FormatElapsed(c.Elapsed)} · {c.Status}" : $"· {c.Status}";
+        ImGui.TextDisabled(Widgets.Ellipsize(status, switchX - ImGui.GetCursorPosX() - style.ItemSpacing.X));
+
+        ImGui.SameLine(System.Math.Max(switchX, ImGui.GetCursorPosX()));
+        ImGui.AlignTextToFramePadding();
+        if (enabled) ImGui.TextUnformatted(label);
+        else ImGui.TextDisabled(label);
+        ImGui.SameLine(0, style.ItemInnerSpacing.X);
+        if (Widgets.ToggleSwitch("##automatorEnabled", ref enabled))
+            plugin.SetEnabled(enabled);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip(enabled
+                ? "Automator is on. Switch off to stop everything: any run, every game and Dalamud\nlistener, the floating window and the commands."
+                : "Automator is off. Switch on to hook everything up again.");
     }
 }

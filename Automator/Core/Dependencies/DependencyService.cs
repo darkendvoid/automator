@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Dalamud.Interface;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
+using Automator.Core;
 
 namespace Automator.Core.Dependencies;
 
@@ -16,7 +17,7 @@ public sealed record DependencyInfo(PluginDependency Dependency, DependencyState
 /// Tracks whether each <see cref="PluginDependency"/> is installed and loaded, from Dalamud's public
 /// installed-plugin list, and installs missing ones.
 /// </summary>
-public sealed class DependencyService : IDisposable
+public sealed class DependencyService : ISwitchable, IDisposable
 {
     private readonly IDalamudPluginInterface pi;
     private readonly IPluginLog log;
@@ -32,7 +33,24 @@ public sealed class DependencyService : IDisposable
         this.pi = pi;
         this.log = log;
         installer = new DalamudInstaller(log);
+    }
+
+    /// <summary>Off: no plugin-change listener and no installs.</summary>
+    public bool IsEnabled { get; private set; }
+
+    public void Enable()
+    {
+        if (IsEnabled) return;
+        IsEnabled = true;
         pi.ActivePluginsChanged += OnActivePluginsChanged;
+        dirty = true;
+    }
+
+    public void Disable()
+    {
+        if (!IsEnabled) return;
+        pi.ActivePluginsChanged -= OnActivePluginsChanged;
+        IsEnabled = false;
     }
 
     /// <summary>False when Install can only open /xlplugins (Dalamud internals not as expected).</summary>
@@ -70,6 +88,7 @@ public sealed class DependencyService : IDisposable
     /// <summary>Start installing. Returns at once; <see cref="Progress"/> and <see cref="Error"/> report how it goes.</summary>
     public void Install(PluginDependency dep, bool allowRepoChange)
     {
+        if (!IsEnabled) return;
         if (!installer.IsSupported)
         {
             OpenInInstaller(dep);
@@ -133,5 +152,5 @@ public sealed class DependencyService : IDisposable
 
     private void OnActivePluginsChanged(IActivePluginsChangedEventArgs args) => dirty = true;
 
-    public void Dispose() => pi.ActivePluginsChanged -= OnActivePluginsChanged;
+    public void Dispose() => Disable();
 }

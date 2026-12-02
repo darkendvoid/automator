@@ -31,6 +31,7 @@ public sealed class AboutTab : ITab
     private static void DrawCommands()
     {
         Command("/automator", "Open or close this window");
+        Command("/automator on | off", "Enable or disable Automator");
         Command("/automator float", "Show or hide the floating window");
         Command("/automator plugins", "Open the Plugins tab");
         Command("/automator start", "Start");

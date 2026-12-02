@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using Automator.Core;
 using Dalamud.Bindings.ImGui;
@@ -43,6 +44,42 @@ public static class Widgets
             .Push(ImGuiCol.ButtonHovered, Theme.DangerHover)
             .Push(ImGuiCol.ButtonActive, Theme.DangerActive);
         return ImGui.Button(label, size);
+    }
+
+    private static readonly Dictionary<uint, float> ToggleAnim = new();
+
+    /// <summary>
+    /// An on/off slider switch, frame-height tall: accent track and knob on the right when on, grey with the
+    /// knob on the left when off. The knob slides between the two. Returns true when clicked.
+    /// </summary>
+    public static bool ToggleSwitch(string id, ref bool value)
+    {
+        var h = ImGui.GetFrameHeight();
+        var w = h * 1.85f;
+        var pos = ImGui.GetCursorScreenPos();
+        var clicked = ImGui.InvisibleButton(id, new Vector2(w, h));
+        if (clicked) value = !value;
+        var hovered = ImGui.IsItemHovered();
+
+        // Ease the knob towards its side.
+        var key = ImGui.GetID(id);
+        var target = value ? 1f : 0f;
+        var t = ToggleAnim.TryGetValue(key, out var cur) ? cur : target;
+        t += (target - t) * Math.Clamp(ImGui.GetIO().DeltaTime * 14f, 0f, 1f);
+        if (Math.Abs(target - t) < 0.001f) t = target;
+        ToggleAnim[key] = t;
+
+        var off = new Vector4(0.30f, 0.32f, 0.36f, 1f);
+        var track = Vector4.Lerp(off, Theme.Accent, t);
+        if (hovered) track = Theme.Shade(track, 0.10f);
+        var dl = ImGui.GetWindowDrawList();
+        var r = h * 0.5f;
+        dl.AddRectFilled(pos, pos + new Vector2(w, h), ImGui.GetColorU32(track), r);
+        var knobR = r - 3f * ImGuiHelpers.GlobalScale;
+        var knob = new Vector2(pos.X + r + (w - 2 * r) * t, pos.Y + r);
+        dl.AddCircleFilled(knob + new Vector2(0, 1), knobR, ImGui.GetColorU32(new Vector4(0, 0, 0, 0.35f)));
+        dl.AddCircleFilled(knob, knobR, ImGui.GetColorU32(new Vector4(0.97f, 0.98f, 0.98f, 1f)));
+        return clicked;
     }
 
     /// <summary>A button filled with <paramref name="color"/>, dark text on top.</summary>
@@ -146,6 +183,16 @@ public static class Widgets
         LogLevel.Error => Theme.Danger,
         _ => Theme.TextDim,
     };
+
+    /// <summary><paramref name="text"/> cut down with "..." so it fits in <paramref name="width"/> pixels.</summary>
+    public static string Ellipsize(string text, float width)
+    {
+        if (ImGui.CalcTextSize(text).X <= width) return text;
+        const string dots = "...";
+        var len = text.Length;
+        while (len > 0 && ImGui.CalcTextSize(text[..len] + dots).X > width) len--;
+        return len == 0 ? "" : text[..len].TrimEnd() + dots;
+    }
 
     public static string FormatElapsed(TimeSpan t) => $"{(int)t.TotalHours:00}:{t.Minutes:00}:{t.Seconds:00}";
 }

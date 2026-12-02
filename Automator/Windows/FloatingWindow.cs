@@ -35,13 +35,14 @@ public sealed class FloatingWindow : Window
         });
     }
 
-    /// <summary>Follows the setting, so the Settings checkbox and /automator float drive it.</summary>
-    public override void PreOpenCheck() => IsOpen = plugin.Configuration.ShowFloatingWindow;
+    /// <summary>Follows the setting, so the Settings checkbox and /automator float drive it.
+    /// Hidden while Automator is disabled.</summary>
+    public override void PreOpenCheck() => IsOpen = plugin.IsEnabled && plugin.Configuration.ShowFloatingWindow;
 
-    /// <summary>The close button: remember it as hidden.</summary>
+    /// <summary>The close button: remember it as hidden. (Closing because Automator was disabled doesn't count.)</summary>
     public override void OnClose()
     {
-        if (plugin.Configuration.ShowFloatingWindow)
+        if (plugin.IsEnabled && plugin.Configuration.ShowFloatingWindow)
             plugin.SetFloatingWindowVisible(false);
     }
 

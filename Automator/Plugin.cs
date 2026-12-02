@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Automator.Core;
 using Automator.Core.Dependencies;
 using Automator.Windows;
@@ -28,6 +29,9 @@ public sealed class Plugin : IDalamudPlugin
     private readonly MainWindow mainWindow;
     private readonly FloatingWindow floatingWindow;
 
+    /// <summary>Everything the Enabled switch turns on and off.</summary>
+    private readonly List<ISwitchable> switchables = new();
+
     public Plugin()
     {
         Configuration = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
@@ -36,6 +40,10 @@ public sealed class Plugin : IDalamudPlugin
         Controller = new AutomationController(Framework, Log);
         Controller.StateChanged += OnStateChanged;
         Dependencies = new DependencyService(PluginInterface, Log);
+        switchables.Add(Controller);
+        switchables.Add(Dependencies);
+        if (Configuration.Enabled)
+            switchables.ForEach(s => s.Enable());
 
         mainWindow = new MainWindow(this);
         floatingWindow = new FloatingWindow(this);
@@ -44,7 +52,7 @@ public sealed class Plugin : IDalamudPlugin
 
         CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
-            HelpMessage = "Open Automator. \"float\" shows or hides the floating window; \"start\", \"pause\" and \"stop\" control the run.",
+            HelpMessage = "Open Automator. \"on\" / \"off\" enable or disable it; \"float\" shows or hides the floating window; \"start\", \"pause\" and \"stop\" control the run.",
         });
 
         PluginInterface.UiBuilder.Draw += windowSystem.Draw;
@@ -64,6 +72,31 @@ public sealed class Plugin : IDalamudPlugin
 
     public void OpenSettings() => mainWindow.OpenTab(mainWindow.Settings);
 
+    public bool IsEnabled => Configuration.Enabled;
+
+    /// <summary>
+    /// The master switch. Off stops any run, unhooks every listener and blocks the commands and buttons;
+    /// on hooks everything up again.
+    /// </summary>
+    public void SetEnabled(bool enabled)
+    {
+        if (Configuration.Enabled == enabled) return;
+        if (enabled)
+        {
+            Configuration.Enabled = true;
+            switchables.ForEach(s => s.Enable());
+        }
+        else
+        {
+            // Disable in reverse order, then mark as off so the stop message above still reaches chat.
+            for (var i = switchables.Count - 1; i >= 0; i--)
+                switchables[i].Disable();
+            Configuration.Enabled = false;
+        }
+        SaveConfig();
+        ChatGui.Print(enabled ? "Enabled." : "Disabled: everything is switched off until you enable it again.", "Automator");
+    }
+
     public void SetFloatingWindowVisible(bool visible)
     {
         if (Configuration.ShowFloatingWindow == visible) return;
@@ -79,8 +112,23 @@ public sealed class Plugin : IDalamudPlugin
 
     private void OnCommand(string command, string args)
     {
-        switch (args.Trim().ToLowerInvariant())
+        var arg = args.Trim().ToLowerInvariant();
+        if (!IsEnabled && arg is "start" or "pause" or "stop" or "float" or "floating")
         {
+            ChatGui.PrintError("Automator is disabled. \"/automator on\" or the switch in the main window enables it.", "Automator");
+            return;
+        }
+
+        switch (arg)
+        {
+            case "on":
+            case "enable":
+                SetEnabled(true);
+                break;
+            case "off":
+            case "disable":
+                SetEnabled(false);
+                break;
             case "start":
                 if (Controller.IsPaused) Controller.Resume();
                 else Controller.Start();
@@ -118,5 +166,6 @@ public sealed class Plugin : IDalamudPlugin
         windowSystem.RemoveAllWindows();
         Controller.Dispose();
         Dependencies.Dispose();
+        switchables.Clear();
     }
 }

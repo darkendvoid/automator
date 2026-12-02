@@ -5,15 +5,20 @@ Start / Pause / Stop panel. No automations are in it yet; this is the base they 
 
 ## Windows
 
-**Main window** (`/automator`): tabs for Dashboard, Plugins, Settings and About. Each tab lays out its content in panes
+**Main window** (`/automator`): tabs for Dashboard, Settings, Plugins and About, with an **Enabled** switch in
+the top right. Each tab lays out its content in panes
 that sit side by side when the window is wide enough and wrap onto more rows when it isn't. A pane, or the whole
 tab, gets a scroll bar only when its content doesn't fit. The title bar button shows or hides the floating window.
 
+- **Enabled switch**: the master on/off. Off stops any run, unhooks every game and Dalamud listener (the framework
+  update, the plugin-change event), hides the floating window, blocks Start / Pause / Stop and installs, and
+  greys out the tabs. On hooks everything up again. It is remembered between sessions; `/automator on` and
+  `/automator off` do the same.
 - **Dashboard**: current state, elapsed time, Start / Pause / Stop, and an activity log.
+- **Settings**: *Show floating window*, *Lock position*, chat messages on start / pause / stop.
 - **Plugins**: AutoRetainer, GatherBuddy Reborn, Artisan and vnavmesh as cards. The name button is **green** when the
   plugin is installed and loaded (click it to open that plugin's window) and **orange** when it isn't, with a
   separate **Install** button under it (or *Enable in /xlplugins* when it is installed but switched off).
-- **Settings**: *Show floating window*, *Lock position*, chat messages on start / pause / stop.
 - **About**: version and commands.
 
 **Floating window**: state, elapsed time, the current step and Start / Pause (Resume) / Stop. The cog opens the
@@ -25,6 +30,7 @@ main window. The close button hides it and unticks *Show floating window*; tick 
 | Command | What it does |
 | --- | --- |
 | `/automator` | open or close the main window |
+| `/automator on` / `off` | enable or disable Automator |
 | `/automator float` | show or hide the floating window |
 | `/automator plugins` | open the Plugins tab |
 | `/automator settings` | open the Settings tab |
@@ -36,6 +42,7 @@ main window. The close button hides it and unticks *Show floating window*; tick 
 
 | Path | What's there |
 | --- | --- |
+| `Core/ISwitchable.cs` | what the Enabled switch drives: `Enable()` hooks a part up, `Disable()` stops it and removes its handlers |
 | `Core/AutomationController.cs` | Start / Pause / Resume / Stop, elapsed time, ticks the selected automation every frame |
 | `Core/IAutomation.cs` | what an automation implements: `OnStart`, `Tick`, `OnPause`, `OnResume`, `OnStop`, `Status` |
 | `Core/ActivityLog.cs` | capped log shown on the Dashboard |

@@ -15,7 +15,7 @@ public enum RunState
 /// Owns the Start / Pause / Resume / Stop lifecycle and drives the selected <see cref="IAutomation"/>
 /// from the framework update, so automations run on the game thread.
 /// </summary>
-public sealed class AutomationController : IDisposable
+public sealed class AutomationController : ISwitchable, IDisposable
 {
     private readonly IFramework framework;
     private readonly IPluginLog log;
@@ -25,7 +25,24 @@ public sealed class AutomationController : IDisposable
     {
         this.framework = framework;
         this.log = log;
+    }
+
+    /// <summary>Off: nothing runs and the framework update isn't hooked.</summary>
+    public bool IsEnabled { get; private set; }
+
+    public void Enable()
+    {
+        if (IsEnabled) return;
+        IsEnabled = true;
         framework.Update += OnUpdate;
+    }
+
+    public void Disable()
+    {
+        if (!IsEnabled) return;
+        Stop("Stopped: Automator disabled");
+        framework.Update -= OnUpdate;
+        IsEnabled = false;
     }
 
     public RunState State { get; private set; } = RunState.Stopped;
@@ -48,6 +65,7 @@ public sealed class AutomationController : IDisposable
 
     public string Status => State switch
     {
+        RunState.Stopped when !IsEnabled => "Disabled",
         RunState.Stopped => Selected == null ? "Idle: no automation selected" : "Idle",
         RunState.Paused => "Paused",
         _ => Selected?.Status is { Length: > 0 } s ? s : "Running",
@@ -61,7 +79,7 @@ public sealed class AutomationController : IDisposable
 
     public void Start()
     {
-        if (IsActive) return;
+        if (IsActive || !IsEnabled) return;
         State = RunState.Running;
         StartedAt = DateTime.Now;
         elapsed.Restart();
@@ -135,7 +153,7 @@ public sealed class AutomationController : IDisposable
 
     public void Dispose()
     {
-        framework.Update -= OnUpdate;
         Stop("Plugin unloaded");
+        Disable();
     }
 }
