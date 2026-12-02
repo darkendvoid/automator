@@ -6,6 +6,7 @@ using Automator.Integrations.Artisan;
 using Automator.Integrations.AutoRetainer;
 using Automator.Integrations.GatherBuddy;
 using Automator.Core.Buying;
+using Automator.Core.Collectables;
 using Automator.Core.Selling;
 using Automator.Integrations.Lifestream;
 
@@ -323,6 +324,8 @@ public sealed class SequenceRunner : IAutomation
         "craft" when int.TryParse(node.Parameter, out var id) => CraftRun(c, id, node.ParameterLabel ?? $"list {id}"),
         "sell" => SellRun(c),
         "buy" => BuyRun(c),
+        "collectables-gathered" => CollectablesRun(c, CollectableKind.Gathered),
+        "collectables-crafted" => CollectablesRun(c, CollectableKind.Crafted),
         "gc-turnin" => new GcTurnInStepRun(plugin.AutoRetainer.Ipc, plugin.Lifestream, plugin.Vnavmesh, plugin.GameUi, Plugin.CommandManager),
         _ => null,
     };
@@ -341,17 +344,28 @@ public sealed class SequenceRunner : IAutomation
     }
 
     /// <summary>The Buy step: the Buy tab's list as it is now.</summary>
-    private IStepRun BuyRun(AutomationController c)
+    private IStepRun BuyRun(AutomationController c) => BuyRun(c, BuyListCopy());
+
+    private List<BuyEntry> BuyListCopy() => plugin.Configuration.BuyList.Select(e => new BuyEntry
     {
-        var list = plugin.Configuration.BuyList.Select(e => new BuyEntry
-        {
-            Id = e.Id, ItemId = e.ItemId, ItemName = e.ItemName, Vendor = e.Vendor, Amount = e.Amount,
-        }).ToList();
+        Id = e.Id, ItemId = e.ItemId, ItemName = e.ItemName, Vendor = e.Vendor, Amount = e.Amount,
+    }).ToList();
+
+    /// <summary>Buy for some rows of the Buy list (Collectable Turn-in spending a scrip before its cap).</summary>
+    private IStepRun BuyRun(AutomationController c, IReadOnlyList<BuyEntry> list)
+    {
         return new BuyStepRun(list, plugin.Vendors, plugin.Deals, plugin.Shops, plugin.ShopExit, plugin.Lifestream, plugin.Vnavmesh,
             Plugin.ObjectTable, Plugin.ClientState, trip => Travel(c, trip), () => GoTo(c, Destination.FcHouse), c.Activity.Add);
     }
 
     /// <summary>The Craft step, with the trip from Settings' "Teleport Prior To Crafting" first when it's on.</summary>
+    /// <summary>A Collectable Turn-in step: to the nearest appraiser, spending scrips with the Buy list before the cap.</summary>
+    private IStepRun CollectablesRun(AutomationController c, CollectableKind kind)
+        => new CollectableTurnInStepRun(kind, plugin.Vendors, plugin.Deals, BuyListCopy(), plugin.Collectables, plugin.Shops, plugin.ShopExit,
+            (spot, opened) => new VisitNpcRun(spot, opened, plugin.Vendors, plugin.Shops, plugin.Lifestream, plugin.Vnavmesh,
+                Plugin.ObjectTable, Plugin.ClientState, trip => Travel(c, trip), m => c.Activity.Add(LogLevel.Info, m)),
+            rows => BuyRun(c, rows), c.Activity.Add);
+
     private IStepRun CraftRun(AutomationController c, int listId, string listName)
     {
         var craft = new CraftStepRun(plugin.Artisan, listId, listName);
@@ -448,6 +462,10 @@ public sealed class SequenceRunner : IAutomation
                     runnable++;
                     CheckGcTurnIn(problems);
                     break;
+                case "collectables-gathered" or "collectables-crafted":
+                    runnable++;
+                    CheckCollectables(problems);
+                    break;
                 default:
                     unsupported.Add(StepName(node));
                     break;
@@ -455,7 +473,7 @@ public sealed class SequenceRunner : IAutomation
         }
 
         if (runnable == 0)
-            problems.Add("Nothing in the sequence can run yet: only Gather, Craft, Buy, Sell and Grand Company Turn-in work so far.");
+            problems.Add("Nothing in the sequence can run.");
         else if (unsupported.Count > 0)
             c.Activity.Add(LogLevel.Warning, $"Not working yet, will be skipped: {string.Join(", ", unsupported)}");
         return problems.Distinct().ToList();
@@ -481,6 +499,16 @@ public sealed class SequenceRunner : IAutomation
         var ps = FFXIVClientStructs.FFXIV.Client.Game.UI.PlayerState.Instance();
         if (ps != null && ps->IsLoaded && ps->GrandCompany == 0)
             problems.Add("Grand Company Turn-in: this character isn't in a Grand Company.");
+    }
+
+    private void CheckCollectables(List<string> problems)
+    {
+        if (!plugin.Dependencies.IsLoaded(LifestreamIpc.InternalName))
+            problems.Add("Collectable Turn-in needs Lifestream to travel to the appraiser, and it isn't installed or enabled (Plugins tab).");
+        if (!plugin.Dependencies.IsLoaded("vnavmesh"))
+            problems.Add("Collectable Turn-in needs vnavmesh to walk to the appraiser, and it isn't installed or enabled (Plugins tab).");
+        if (!plugin.Vendors.IsReady)
+            problems.Add("Collectable Turn-in: the game data is still loading; try again in a few seconds.");
     }
 
     private void CheckBuy(List<string> problems)

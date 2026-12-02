@@ -47,8 +47,10 @@ public static class StepCatalog
             "Run an Artisan crafting list until it's done.",
             StepParameter.CraftList, "Artisan"),
 
-        new("collectable-turnin", "Collectable Turn-in", "Turn-ins", FontAwesomeIcon.Award, Violet,
-            "Hand in collectables at the collectables appraiser for scrips."),
+        new("collectables-gathered", "Turn In Gathered Collectables", "Turn-ins", FontAwesomeIcon.Award, Violet,
+            "Hand Miner, Botanist and Fisher collectables to the nearest collectable appraiser for scrips. Near the scrip cap, buys the Buy rows priced in that scrip first."),
+        new("collectables-crafted", "Turn In Crafted Collectables", "Turn-ins", FontAwesomeIcon.Award, Violet,
+            "Hand crafted collectables to the nearest collectable appraiser for scrips. Near the scrip cap, buys the Buy rows priced in that scrip first."),
         new("gc-turnin", "Grand Company Turn-in", "Turn-ins", FontAwesomeIcon.Flag, Blue,
             "AutoRetainer's Grand Company delivery: Expert Delivery hand-ins and its seal exchange plan."),
 
@@ -62,12 +64,13 @@ public static class StepCatalog
 
     /// <summary>
     /// Step ids that were renamed: 0.10 had separate Sell on Market and Sell to NPC steps, now one Sell; Buy from
-    /// NPC became Buy in 0.12.
+    /// NPC became Buy in 0.12; Collectable Turn-in became Turn In Gathered / Crafted Collectables in 0.15.
     /// </summary>
     public static string Migrate(string id) => id switch
     {
         "sell-market" or "sell-npc" => "sell",
         "buy-npc" => "buy",
+        "collectable-turnin" => "collectables-gathered",
         _ => id,
     };
 }

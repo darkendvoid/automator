@@ -371,7 +371,7 @@ public sealed unsafe class ShopScreens
             GameUi.Fire(addon, 1);
             return Acted(now, "answering No");
         }
-        foreach (var name in (string[])[QuantityDialog, ItemDialog, "Shop", ScripWindow])
+        foreach (var name in (string[])[QuantityDialog, ItemDialog, "Shop", ScripWindow, "CollectablesShop"])
         {
             addon = ui.Ready(name);
             if (addon == null) continue;

@@ -20,14 +20,17 @@ public sealed record AetherPoint(uint AetheryteId, uint MainId, uint PlaceNameId
     public bool IsMain => AetheryteId == MainId;
 }
 
-/// <summary>What a vendor takes: gil (a Shop), Grand Company seals (a quartermaster) or scrips (a scrip exchange).</summary>
-public enum VendorKind { Gil, Seals, Scrip }
+/// <summary>
+/// What a vendor takes: gil (a Shop), Grand Company seals (a quartermaster) or scrips (a scrip exchange); or a
+/// collectable appraiser, who takes collectables for scrips.
+/// </summary>
+public enum VendorKind { Gil, Seals, Scrip, Appraiser }
 
 /// <summary>A vendor NPC standing at a fixed spot in a zone, with the aetherytes and shards of that zone.</summary>
 public sealed record VendorSpot(VendorKind Kind, uint NpcId, string NpcName, uint Territory, string Zone, Vector3 Position, IReadOnlyList<AetherPoint> Points)
 {
     /// <summary>How a Buy row names this vendor (see <see cref="BuyEntry.Vendor"/>).</summary>
-    public string Key => $"{(Kind == VendorKind.Scrip ? "scrip" : Kind == VendorKind.Seals ? "gc" : "npc")}:{NpcId}:{Territory}";
+    public string Key => $"{Kind switch { VendorKind.Scrip => "scrip", VendorKind.Seals => "gc", VendorKind.Appraiser => "appraiser", _ => "npc" }}:{NpcId}:{Territory}";
 
     public string Label => $"{NpcName} ({Zone})";
 }
@@ -44,6 +47,28 @@ public sealed record ScripRoute(int Page, int SubPage);
 /// each scrip exchange window (by InclusionShop row).
 /// </summary>
 public sealed record ScripOffer(byte Currency, uint Cost, uint PerPurchase, IReadOnlyDictionary<uint, ScripRoute> Routes);
+
+/// <summary>
+/// A collectable the collectable appraisers take: on which tab of their window (0-7 the crafters in Recipe
+/// CraftType order, 8 Miner, 9 Botanist, 10 Fisher), the collectability each reward tier needs, and the
+/// scrips each tier pays (the game's currency number, see <see cref="Currencies.ScripItem"/>).
+/// </summary>
+public sealed record CollectableInfo(uint ItemId, string Name, int Tab, int Low, int Mid, int High, byte Currency,
+    int LowReward, int MidReward, int HighReward, uint RequiredQuest)
+{
+    public bool Crafted => Tab <= 7;
+
+    /// <summary>The scrips one with this collectability earns, 0 when it's below the lowest tier.</summary>
+    public int Reward(int collectability)
+    {
+        if (High > 0 && collectability >= High) return HighReward;
+        if (Mid > 0 && collectability >= Mid) return MidReward;
+        return collectability >= Low ? LowReward : 0;
+    }
+}
+
+/// <summary>A collectable appraiser, and the quest that lets the character trade with them (0 for none).</summary>
+public sealed record Appraiser(VendorSpot Spot, uint Quest);
 
 /// <summary>An item NPCs sell, for gil, seals or scrips, and where.</summary>
 public sealed class BuyableItem
@@ -116,6 +141,16 @@ public sealed class VendorCatalog
         public Dictionary<byte, uint> Quartermasters { get; } = new();
 
         public Dictionary<byte, VendorSpot> QuartermasterSpots { get; } = new();
+
+        /// <summary>Collectable appraiser NPCs and the quest each needs.</summary>
+        public Dictionary<uint, uint> AppraiserNpcs { get; } = new();
+
+        /// <summary>The CollectablesShop the appraisers open.</summary>
+        public uint AppraiserShop { get; set; }
+
+        public List<Appraiser> Appraisers { get; } = new();
+
+        public Dictionary<uint, CollectableInfo> Collectables { get; } = new();
     }
 
     /// <summary>False until built; the first call starts building.</summary>
@@ -141,6 +176,13 @@ public sealed class VendorCatalog
     /// <summary>The scrip exchange window (InclusionShop row) an NPC opens, or 0.</summary>
     public uint ScripShopOf(uint npcId)
         => IsReady && loading!.Result.ScripNpcs.TryGetValue(npcId, out var s) ? s.Shop : 0;
+
+    /// <summary>What the collectable appraisers give for a collectable, or null when they don't take it.</summary>
+    public CollectableInfo? Collectable(uint itemId)
+        => IsReady && loading!.Result.Collectables.TryGetValue(itemId, out var c) ? c : null;
+
+    /// <summary>The collectable appraisers Buy's travel can reach (their zone has an aetheryte).</summary>
+    public IReadOnlyList<Appraiser> Appraisers => IsReady ? loading!.Result.Appraisers : [];
 
     /// <summary>An aetheryte or shard by its Aetheryte row.</summary>
     public AetherPoint? Point(uint aetheryteId)
@@ -174,10 +216,13 @@ public sealed class VendorCatalog
         {
             BuildShops(built);
             BuildExchanges(built);
-            var vendors = built.NpcShops.Keys.Concat(built.ScripNpcs.Keys).Concat(built.Quartermasters.Values).ToHashSet();
+            BuildCollectables(built);
+            var vendors = built.NpcShops.Keys.Concat(built.ScripNpcs.Keys).Concat(built.Quartermasters.Values)
+                .Concat(built.AppraiserNpcs.Keys).ToHashSet();
             var positions = BuildPositions(vendors);
             BuildPoints(built);
             BuildItems(built, positions);
+            log.Information($"Collectables: {built.Collectables.Count} taken by {built.Appraisers.Count} appraisers");
             log.Information($"Vendor catalog: {built.Items.Count} items ({built.Items.Values.Count(i => i.Seals.Count > 0)} for seals, " +
                             $"{built.Items.Values.Count(i => i.ForScrips)} for scrips) from {vendors.Count} NPCs, {built.Points.Count} aetherytes and shards");
         }
@@ -254,6 +299,61 @@ public sealed class VendorCatalog
                 {
                     built.Quartermasters.TryAdd((byte)gc.GrandCompany.RowId, npc.RowId);
                 }
+            }
+        }
+    }
+
+    /// <summary>
+    /// The collectable appraisers and what they take. The appraisers run one talk script
+    /// (CmnDefRowenasCollectablesShop), whose arguments name each appraiser (NPC_x) and the quest it needs
+    /// (PREQUEST_x, else the first one, PREQUEST_LAK); that first quest is also the one the appraisers' shop needs,
+    /// which is how the shop is found. Each of the shop's item lists is one tab of the window.
+    /// </summary>
+    private void BuildCollectables(Built built)
+    {
+        uint baseQuest = 0;
+        foreach (var talk in data.GetExcelSheet<CustomTalk>())
+        {
+            if (!talk.Name.ExtractText().StartsWith("CmnDefRowenasCollectablesShop", StringComparison.Ordinal)) continue;
+            var args = new Dictionary<string, uint>();
+            foreach (var sc in talk.Script)
+            {
+                var name = sc.ScriptInstruction.ExtractText();
+                if (name.Length > 0) args.TryAdd(name, sc.ScriptArg);
+            }
+            baseQuest = args.GetValueOrDefault("PREQUEST_LAK");
+            foreach (var (name, npc) in args)
+            {
+                if (!name.StartsWith("NPC_", StringComparison.Ordinal) || npc == 0) continue;
+                var quest = args.GetValueOrDefault("PREQUEST_" + name[4..], baseQuest);
+                built.AppraiserNpcs.TryAdd(npc, quest);
+            }
+            break;
+        }
+
+        var shops = data.GetExcelSheet<CollectablesShop>();
+        var shop = shops.FirstOrDefault(s => baseQuest != 0 && s.Quest.RowId == baseQuest && s.RewardType == 1);
+        if (shop.RowId == 0) shop = shops.Where(s => s.RewardType == 1).OrderByDescending(s => s.ShopItems.Count(i => i.RowId != 0)).FirstOrDefault();
+        if (shop.RowId == 0) return;
+        built.AppraiserShop = shop.RowId;
+
+        var items = data.GetExcelSheet<Item>();
+        var rows = data.GetSubrowExcelSheet<CollectablesShopItem>();
+        for (var tab = 0; tab < shop.ShopItems.Count; tab++)
+        {
+            if (shop.ShopItems[tab].RowId == 0 || !rows.TryGetRow(shop.ShopItems[tab].RowId, out var list)) continue;
+            foreach (var r in list)
+            {
+                if (r.Item.RowId == 0 || built.Collectables.ContainsKey(r.Item.RowId)) continue;
+                var refine = r.CollectablesShopRefine.ValueNullable;
+                var reward = r.CollectablesShopRewardScrip.ValueNullable;
+                if (refine == null || reward == null || reward.Value.Currency == 0 || refine.Value.LowCollectability == 0) continue;
+                var name = Clean(items.GetRowOrDefault(r.Item.RowId)?.Name.ExtractText());
+                if (name.Length == 0) continue;
+                built.Collectables[r.Item.RowId] = new CollectableInfo(r.Item.RowId, name, tab,
+                    refine.Value.LowCollectability, refine.Value.MidCollectability, refine.Value.HighCollectability,
+                    (byte)reward.Value.Currency, reward.Value.LowReward, reward.Value.MidReward, reward.Value.HighReward,
+                    r.RequiredQuest.RowId);
             }
         }
     }
@@ -388,6 +488,10 @@ public sealed class VendorCatalog
             var spot = SpotsOf(npc, VendorKind.Seals).FirstOrDefault();
             if (spot != null) built.QuartermasterSpots[gc] = spot;
         }
+
+        foreach (var (npc, quest) in built.AppraiserNpcs)
+            foreach (var spot in SpotsOf(npc, VendorKind.Appraiser))
+                built.Appraisers.Add(new Appraiser(spot, quest));
 
         var seals = BuildSeals();
         var scrips = BuildScrips();

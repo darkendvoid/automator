@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Automator.Core;
 using Automator.Core.Dependencies;
 using Automator.Core.Buying;
+using Automator.Core.Collectables;
 using Automator.Core.GameData;
 using Automator.Core.Selling;
 using Automator.Core.Sequencing;
@@ -54,6 +55,7 @@ public sealed class Plugin : IDalamudPlugin
     public VendorCatalog Vendors { get; }
     public ShopScreens Shops { get; }
     public Deals Deals { get; }
+    public CollectableScreens Collectables { get; }
     public ShopExit ShopExit { get; }
     public SequenceRunner Runner { get; }
     public ItemCatalog Items { get; }
@@ -88,12 +90,13 @@ public sealed class Plugin : IDalamudPlugin
         Vendors = new VendorCatalog(DataManager, Log);
         Shops = new ShopScreens(GameUi, Condition, DataManager, Log);
         Deals = new Deals(DataManager);
+        Collectables = new CollectableScreens(GameUi);
         ShopExit = new ShopExit(Framework, Shops);
         _ = Vendors.IsReady; // start reading the vendor data in the background
         if (Configuration.Sequence.MigrateStepTypes())
         {
             Configuration.SequenceSnapshot = Configuration.SequenceSnapshot?
-                .Replace("\"sell-market\"", "\"sell\"").Replace("\"sell-npc\"", "\"sell\"").Replace("\"buy-npc\"", "\"buy\"");
+                .Replace("\"sell-market\"", "\"sell\"").Replace("\"sell-npc\"", "\"sell\"").Replace("\"buy-npc\"", "\"buy\"").Replace("\"collectable-turnin\"", "\"collectables-gathered\"");
             SaveConfig();
         }
         Logout = new Logout(Framework, ClientState, Condition, Windows, Lifestream, Vnavmesh, Controller.Activity);
