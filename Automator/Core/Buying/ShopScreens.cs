@@ -457,12 +457,8 @@ public sealed unsafe class ShopScreens
         return what;
     }
 
-    /// <summary>How many of the item are in the four bags, normal and high quality.</summary>
-    public static int Count(uint itemId)
-    {
-        var inv = InventoryManager.Instance();
-        return inv == null ? 0 : inv->GetInventoryItemCount(itemId) + inv->GetInventoryItemCount(itemId, true);
-    }
+    /// <summary>How many of the item the character has: normal, high quality and collectable.</summary>
+    public static int Count(uint itemId) => (int)System.Math.Min(int.MaxValue, GameState.ItemCount(itemId));
 
     public static long Gil()
     {
