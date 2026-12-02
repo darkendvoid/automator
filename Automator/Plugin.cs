@@ -72,7 +72,7 @@ public sealed class Plugin : IDalamudPlugin
         GatherBuddy = new GatherBuddyIpc(PluginInterface, Log);
         Lifestream = new LifestreamIpc(PluginInterface, Log);
         Vnavmesh = new VnavmeshIpc(PluginInterface, Log);
-        Windows = new GameWindows(GameGui, Condition);
+        Windows = new GameWindows(GameGui, Condition, Log);
         Logout = new Logout(Framework, ClientState, Condition, Windows, Lifestream, Vnavmesh, Controller.Activity);
         Controller.Failed += OnFailed;
         Runner = new SequenceRunner(this);

@@ -14,61 +14,100 @@ public sealed unsafe class GameWindows
     private static readonly TimeSpan Throttle = TimeSpan.FromMilliseconds(500);
 
     /// <summary>Windows closed with callback -1, in the order to close them (the collectable window sits on the gathering one).</summary>
-    private static readonly (string Addon, string Name)[] Closable =
+    private static readonly (string Addon, string Name, bool ForGathering)[] Closable =
     [
-        ("GatheringMasterpiece", "collectable gathering"),
-        ("Gathering", "gathering"),
-        ("RecipeNote", "crafting log"),
-        ("WKSRecipeNotebook", "crafting log"),
+        ("GatheringMasterpiece", "collectable gathering", true),
+        ("Gathering", "gathering", true),
+        ("RecipeNote", "crafting log", false),
+        ("WKSRecipeNotebook", "crafting log", false),
     ];
+
+    /// <summary>Stop trying to close windows after this long, so nothing waits on them forever.</summary>
+    private static readonly TimeSpan GiveUp = TimeSpan.FromSeconds(15);
 
     private readonly IGameGui gui;
     private readonly ICondition condition;
     private DateTime lastAction = DateTime.MinValue;
     private DateTime closedGatheringAt = DateTime.MinValue;
+    private string lastWhat = "closing windows";
+    private DateTime? tryingSince;
+    private bool reportedStuck;
+    private readonly IPluginLog log;
 
-    public GameWindows(IGameGui gui, ICondition condition)
+    public GameWindows(IGameGui gui, ICondition condition, IPluginLog log)
     {
         this.gui = gui;
         this.condition = condition;
+        this.log = log;
     }
 
     /// <summary>
     /// One step towards having no crafting or gathering window open. Returns what it's waiting on, or null
     /// once they're all closed. Call every frame until it returns null.
     /// </summary>
+    /// <remarks>
+    /// The game's conditions decide whether a window is really open: the game can keep a closed window
+    /// loaded and still flagged as shown, and closing that one again does nothing. If the windows haven't
+    /// closed after <see cref="GiveUp"/>, it stops trying (returns null) and logs what was stuck.
+    /// </remarks>
     public string? CloseCraftingAndGathering(DateTime now)
     {
+        var waitingOn = Step(now);
+        if (waitingOn == null)
+        {
+            tryingSince = null;
+            reportedStuck = false;
+            return null;
+        }
+        tryingSince ??= now;
+        if (now - tryingSince < GiveUp) return waitingOn;
+        if (!reportedStuck)
+        {
+            reportedStuck = true;
+            log.Warning("Gave up closing crafting / gathering windows after {Seconds}s: {What}", GiveUp.TotalSeconds, waitingOn);
+        }
+        return null;
+    }
+
+    private string? Step(DateTime now)
+    {
+        var gathering = condition[ConditionFlag.Gathering] || condition[ConditionFlag.ExecutingGatheringAction];
+        var crafting = condition[ConditionFlag.Crafting] || condition[ConditionFlag.PreparingToCraft]
+                       || condition[ConditionFlag.ExecutingCraftingAction];
+        var confirming = now - closedGatheringAt < TimeSpan.FromSeconds(5);
+        if (!gathering && !crafting && !confirming) return null;
+
         // Mid-synthesis the log can't be closed: the craft has to end first.
-        if (Visible("Synthesis") != null || Visible("SynthesisSimple") != null || condition[ConditionFlag.ExecutingCraftingAction])
+        if (condition[ConditionFlag.ExecutingCraftingAction] || (crafting && (Visible("Synthesis") != null || Visible("SynthesisSimple") != null)))
             return "waiting for the current craft to finish";
 
-        if (now - lastAction < Throttle) return "closing windows";
+        if (now - lastAction < Throttle) return lastWhat;
 
         // "Quit gathering?" after closing the gathering window.
-        var yesno = Visible("SelectYesno");
-        if (now - closedGatheringAt < TimeSpan.FromSeconds(5) && yesno != null)
+        if (confirming)
         {
-            Fire(yesno, 0);
-            lastAction = now;
-            return "confirming";
+            var yesno = Visible("SelectYesno");
+            if (yesno != null)
+            {
+                Fire(yesno, 0);
+                lastAction = now;
+                return lastWhat = "confirming the gathering window closing";
+            }
+            if (!gathering && !crafting) return null;
         }
 
-        foreach (var (addon, name) in Closable)
+        foreach (var (addon, name, forGathering) in Closable)
         {
+            if (forGathering ? !gathering : !crafting) continue;
             var window = Visible(addon);
             if (window == null) continue;
             Fire(window, -1);
             lastAction = now;
-            if (addon.StartsWith("Gathering", StringComparison.Ordinal)) closedGatheringAt = now;
-            return $"closing the {name} window";
+            if (forGathering) closedGatheringAt = now;
+            return lastWhat = $"closing the {name} window ({addon})";
         }
 
-        if (condition[ConditionFlag.Gathering] || condition[ConditionFlag.ExecutingGatheringAction])
-            return "waiting for the gathering window to close";
-        if (condition[ConditionFlag.Crafting] || condition[ConditionFlag.PreparingToCraft])
-            return "waiting for the crafting log to close";
-        return null;
+        return gathering ? "waiting for the gathering window to close" : "waiting for the crafting log to close";
     }
 
     /// <summary>The Yes button of a visible Yes / No prompt. Returns false when there isn't one.</summary>

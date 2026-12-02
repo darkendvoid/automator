@@ -113,7 +113,8 @@ happened at each step and each loop check.
 Before starting it checks that every Gather and Craft step has a list chosen and that GatherBuddy Reborn and
 Artisan (and Lifestream, when *Teleport Prior To Crafting* is on) are loaded. A Free Company with no house stops
 the run. Between steps, and before an AutoRetainer handover, a crafting log or gathering window left open is
-closed. Automations that don't work yet (turn-ins, buying and selling) are skipped, with a warning.
+closed. The game's crafting / gathering state decides whether one is really open, and closing gives up after
+15 seconds; the wait between steps gives up after 60 seconds and logs what it was waiting on. Automations that don't work yet (turn-ins, buying and selling) are skipped, with a warning.
 Between steps it waits until the character is free (out of the gathering or crafting window, not casting or
 moving).
 

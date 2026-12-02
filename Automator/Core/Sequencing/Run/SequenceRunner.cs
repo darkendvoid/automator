@@ -25,6 +25,9 @@ public sealed class SequenceRunner : IAutomation
 
     private const int FastPassLimit = 3;
 
+    /// <summary>Waiting between steps for the character to be free goes on at most this long.</summary>
+    private static readonly TimeSpan BetweenStepsLimit = TimeSpan.FromSeconds(60);
+
     private readonly Plugin plugin;
     private readonly PlayerReadiness readiness;
 
@@ -37,6 +40,7 @@ public sealed class SequenceRunner : IAutomation
     private IStepRun? step;
     private SequenceNode? stepNode;
     private bool waitForCharacter;
+    private DateTime? waitingSince;
     private int round;
 
     public SequenceRunner(Plugin plugin)
@@ -89,6 +93,7 @@ public sealed class SequenceRunner : IAutomation
         frames.Add(new Frame(Sequence.Nodes, null, DateTime.Now));
         round = 1;
         waitForCharacter = true;
+        waitingSince = null;
         Status = "Starting";
     }
 
@@ -108,18 +113,20 @@ public sealed class SequenceRunner : IAutomation
 
         if (waitForCharacter)
         {
+            waitingSince ??= now;
             // Artisan leaves the crafting log open after a list; a node can leave the gathering window up.
-            if (plugin.Windows.CloseCraftingAndGathering(now) is { } closing)
+            var why = plugin.Windows.CloseCraftingAndGathering(now) is { } closing
+                ? $"Between steps: {closing}"
+                : readiness.Blocker(now) is { } blocker ? $"Waiting: {blocker}" : null;
+            if (why != null && now - waitingSince < BetweenStepsLimit)
             {
-                Status = $"Between steps: {closing}";
+                Status = why;
                 return;
             }
-            if (readiness.Blocker(now) is { } why)
-            {
-                Status = $"Waiting: {why}";
-                return;
-            }
+            if (why != null)
+                c.Activity.Add(LogLevel.Warning, $"Carrying on after waiting {BetweenStepsLimit.TotalSeconds:0} seconds ({why})");
             waitForCharacter = false;
+            waitingSince = null;
         }
 
         for (var moves = 0; moves < MovesPerFrame && c.IsRunning && step == null; moves++)
@@ -132,6 +139,7 @@ public sealed class SequenceRunner : IAutomation
     {
         step?.Resume(DateTime.Now);
         waitForCharacter = step == null;
+        waitingSince = null;
     }
 
     public void OnStop(AutomationController c)
@@ -306,6 +314,7 @@ public sealed class SequenceRunner : IAutomation
         step = null;
         stepNode = null;
         waitForCharacter = true;
+        waitingSince = null;
 
         if (outcome == StepOutcome.Failed)
         {
