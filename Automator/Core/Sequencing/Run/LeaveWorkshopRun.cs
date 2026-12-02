@@ -14,13 +14,16 @@ using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 namespace Automator.Core.Sequencing.Run;
 
 /// <summary>
-/// From the FC workshop into the house itself: walks to the workshop exit, uses it and answers "Leave the
+/// From the FC workshop into the house itself: walks to the workshop exit (or the stairway to the main hall), uses it and answers "Leave the
 /// company workshop?" with Yes. Done straight away when already in the house.
 /// </summary>
 public sealed unsafe class LeaveWorkshopRun : IStepRun
 {
-    /// <summary>EObjName / EObj row of the "workshop exit" door.</summary>
-    private const uint WorkshopExit = 2002502;
+    /// <summary>
+    /// EObj rows of the ways out of the workshop into the house, both running the CmnDefHousingWorkshopExit
+    /// talk ("Leave the company workshop?"): the "workshop exit" door and the "stairway to main hall".
+    /// </summary>
+    private static readonly uint[] WorkshopExits = [2002502, 2005124];
 
     private const float InteractRange = 3f;
     private static readonly TimeSpan PhaseTimeout = TimeSpan.FromSeconds(20);
@@ -172,7 +175,7 @@ public sealed unsafe class LeaveWorkshopRun : IStepRun
     {
         var me = objects.LocalPlayer;
         return objects
-            .Where(o => o.ObjectKind == ObjectKind.EventObj && o.BaseId == WorkshopExit && o.IsTargetable)
+            .Where(o => o.ObjectKind == ObjectKind.EventObj && WorkshopExits.Contains(o.BaseId) && o.IsTargetable)
             .OrderBy(o => me == null ? 0 : Vector3.DistanceSquared(o.Position, me.Position))
             .FirstOrDefault();
     }
