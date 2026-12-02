@@ -7,5 +7,6 @@
     "automation",
     "utility"
   ],
-  "RepoUrl": "https://git.lab.coylebox.net/acoyle/automator"
+  "RepoUrl": "https://git.lab.coylebox.net/acoyle/automator",
+  "IconUrl": "https://git.lab.coylebox.net/acoyle/automator/raw/branch/main/Automator/images/icon.png"
 }

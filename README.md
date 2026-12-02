@@ -337,6 +337,11 @@ Every member is looked up by name when Automator loads. If Dalamud changes them,
 
 An automation that throws is stopped and the error goes to the activity log and `/xllog`.
 
+## Icon
+
+`Automator/images/icon.png` (512×512): a conveyor belt carrying the Gather, Craft and Sell step icons. It's drawn
+by `tools/icon/make.py` (Pillow, with the FontAwesome font Dalamud ships) and listed in the manifest's `IconUrl`.
+
 ## Install
 
 From my plugin repository (see [ffxiv-plugins](https://git.lab.coylebox.net/acoyle/ffxiv-plugins)): add
