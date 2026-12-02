@@ -314,7 +314,8 @@ public sealed class SequenceRunner : IAutomation
         }
         step = run;
         stepNode = node;
-        c.Activity.Add(LogLevel.Info, $"{StepName(node)}: {node.ParameterLabel ?? node.Parameter}");
+        var choice = node.ParameterLabel ?? node.Parameter;
+        c.Activity.Add(LogLevel.Info, string.IsNullOrEmpty(choice) ? StepName(node) : $"{StepName(node)}: {choice}");
         run.Start(now);
         Status = run.Status;
     }

@@ -138,8 +138,18 @@ public sealed unsafe class GameUi
     private static string Flatten(string s) => string.Join(' ', s.Split((char[])[' ', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries));
 
     /// <summary>Index of the entry equal to <paramref name="text"/> (case and surrounding spaces ignored), or -1.</summary>
+    /// <summary>
+    /// The menu entry with this text, or else the first that starts with it: some entries carry a live figure
+    /// after the text ("Entrust or withdraw gil. (Gil entrusted: 3,300,960)").
+    /// </summary>
     public static int Find(List<string> entries, string text)
-        => entries.FindIndex(e => string.Equals(e.Trim(), text.Trim(), StringComparison.OrdinalIgnoreCase));
+    {
+        var want = text.Trim();
+        var exact = entries.FindIndex(e => string.Equals(e.Trim(), want, StringComparison.OrdinalIgnoreCase));
+        return exact >= 0 || want.Length == 0
+            ? exact
+            : entries.FindIndex(e => e.TrimStart().StartsWith(want, StringComparison.OrdinalIgnoreCase));
+    }
 
     public static string Text(byte* s)
     {
