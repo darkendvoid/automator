@@ -1,0 +1,137 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Dalamud.Interface;
+using Dalamud.Plugin;
+using Dalamud.Plugin.Services;
+
+namespace Automator.Core.Dependencies;
+
+/// <summary>What's known about one dependency right now.</summary>
+public sealed record DependencyInfo(PluginDependency Dependency, DependencyState State, Version? Version, IExposedPlugin? Plugin);
+
+/// <summary>
+/// Tracks whether each <see cref="PluginDependency"/> is installed and loaded, from Dalamud's public
+/// installed-plugin list, and installs missing ones.
+/// </summary>
+public sealed class DependencyService : IDisposable
+{
+    private readonly IDalamudPluginInterface pi;
+    private readonly IPluginLog log;
+    private readonly DalamudInstaller installer;
+    private readonly ConcurrentDictionary<string, string> installing = new();
+    private readonly ConcurrentDictionary<string, string> lastError = new();
+    private Dictionary<string, DependencyInfo> current = new();
+    private volatile bool dirty = true;
+    private DateTime refreshedAt;
+
+    public DependencyService(IDalamudPluginInterface pi, IPluginLog log)
+    {
+        this.pi = pi;
+        this.log = log;
+        installer = new DalamudInstaller(log);
+        pi.ActivePluginsChanged += OnActivePluginsChanged;
+    }
+
+    /// <summary>False when Install can only open /xlplugins (Dalamud internals not as expected).</summary>
+    public bool CanInstallDirectly => installer.IsSupported;
+
+    public IReadOnlyList<DependencyInfo> All
+    {
+        get
+        {
+            // The change event covers load/unload; the timed refresh is a safety net.
+            if (dirty || DateTime.UtcNow - refreshedAt > TimeSpan.FromSeconds(2)) Refresh();
+            return PluginDependency.All.Select(d => current[d.InternalName]).ToList();
+        }
+    }
+
+    public DependencyInfo Get(PluginDependency dep)
+    {
+        if (dirty) Refresh();
+        return current[dep.InternalName];
+    }
+
+    /// <summary>"Installing ...", "Adding repository ..." while an install runs, otherwise null.</summary>
+    public string? Progress(PluginDependency dep) => installing.TryGetValue(dep.InternalName, out var s) ? s : null;
+
+    public string? Error(PluginDependency dep) => lastError.TryGetValue(dep.InternalName, out var s) ? s : null;
+
+    /// <summary>True when installing needs its repository added to or switched on in Dalamud first.</summary>
+    public bool NeedsRepoChange(PluginDependency dep)
+    {
+        if (!installer.IsSupported) return false;
+        var (listed, enabled) = installer.RepoStatus(dep.RepoUrl);
+        return !listed || !enabled;
+    }
+
+    /// <summary>Start installing. Returns at once; <see cref="Progress"/> and <see cref="Error"/> report how it goes.</summary>
+    public void Install(PluginDependency dep, bool allowRepoChange)
+    {
+        if (!installer.IsSupported)
+        {
+            OpenInInstaller(dep);
+            return;
+        }
+        if (!installing.TryAdd(dep.InternalName, allowRepoChange && NeedsRepoChange(dep) ? "Adding repository..." : "Installing..."))
+            return;
+        lastError.TryRemove(dep.InternalName, out _);
+
+        _ = RunInstall(dep, allowRepoChange);
+    }
+
+    private async Task RunInstall(PluginDependency dep, bool allowRepoChange)
+    {
+        try
+        {
+            var error = await installer.InstallAsync(dep, allowRepoChange);
+            if (error != null)
+            {
+                lastError[dep.InternalName] = error;
+                log.Warning("Installing {Plugin}: {Error}", dep.InternalName, error);
+            }
+        }
+        catch (Exception ex)
+        {
+            var inner = ex is System.Reflection.TargetInvocationException { InnerException: { } ie } ? ie : ex;
+            lastError[dep.InternalName] = inner.Message;
+            log.Error(inner, "Installing {Plugin} failed", dep.InternalName);
+        }
+        finally
+        {
+            installing.TryRemove(dep.InternalName, out _);
+            dirty = true;
+        }
+    }
+
+    /// <summary>Opens /xlplugins searching for the plugin.</summary>
+    public void OpenInInstaller(PluginDependency dep, PluginInstallerOpenKind kind = PluginInstallerOpenKind.AllPlugins)
+        => pi.OpenPluginInstallerTo(kind, dep.DisplayName);
+
+    public void Refresh()
+    {
+        dirty = false;
+        refreshedAt = DateTime.UtcNow;
+        var installed = pi.InstalledPlugins.ToList();
+        var next = new Dictionary<string, DependencyInfo>();
+        foreach (var dep in PluginDependency.All)
+        {
+            // Prefer a loaded copy when there are several (e.g. a dev build and a repo build).
+            var plugin = installed
+                .Where(p => string.Equals(p.InternalName, dep.InternalName, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(p => p.IsLoaded)
+                .FirstOrDefault();
+            var state = plugin == null ? DependencyState.NotInstalled
+                : plugin.IsLoaded ? DependencyState.Loaded
+                : DependencyState.Disabled;
+            next[dep.InternalName] = new DependencyInfo(dep, state, plugin?.Version, plugin);
+        }
+        current = next;
+    }
+
+    private void OnActivePluginsChanged(IActivePluginsChangedEventArgs args) => dirty = true;
+
+    public void Dispose() => pi.ActivePluginsChanged -= OnActivePluginsChanged;
+}

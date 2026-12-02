@@ -21,6 +21,7 @@ public static class Theme
     public static readonly Vector4 Danger       = new(0.90f, 0.32f, 0.34f, 1.00f);
     public static readonly Vector4 DangerHover  = new(0.98f, 0.42f, 0.44f, 1.00f);
     public static readonly Vector4 DangerActive = new(0.74f, 0.22f, 0.24f, 1.00f);
+    public static readonly Vector4 Orange       = new(0.96f, 0.56f, 0.16f, 1.00f);
     public static readonly Vector4 Idle         = new(0.55f, 0.58f, 0.62f, 1.00f);
 
     public static readonly Vector4 WindowBg     = new(0.075f, 0.085f, 0.10f, 0.97f);
@@ -123,6 +124,14 @@ public static class Theme
         => min + (max - min) * (MathF.Sin((float)ImGui.GetTime() * speed) + 1f) * 0.5f;
 
     public static Vector4 WithAlpha(Vector4 c, float a) => new(c.X, c.Y, c.Z, a);
+
+    /// <summary>The colour moved towards white (positive) or black (negative) by <paramref name="amount"/>.</summary>
+    public static Vector4 Shade(Vector4 c, float amount)
+    {
+        var target = amount >= 0 ? 1f : 0f;
+        var t = MathF.Abs(amount);
+        return new Vector4(c.X + (target - c.X) * t, c.Y + (target - c.Y) * t, c.Z + (target - c.Z) * t, c.W);
+    }
 
     private static void Color(ImGuiCol col, Vector4 value)
     {

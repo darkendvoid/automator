@@ -25,9 +25,11 @@ public sealed class MainWindow : Window
         Flags = ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse;
 
         Settings = new SettingsTab(plugin);
+        Plugins = new PluginsTab(plugin.Dependencies);
         tabs = new List<ITab>
         {
             new DashboardTab(plugin),
+            Plugins,
             Settings,
             new AboutTab(plugin),
         };
@@ -42,6 +44,8 @@ public sealed class MainWindow : Window
     }
 
     public SettingsTab Settings { get; }
+
+    public PluginsTab Plugins { get; }
 
     /// <summary>Open the window on a given tab.</summary>
     public void OpenTab(ITab tab)

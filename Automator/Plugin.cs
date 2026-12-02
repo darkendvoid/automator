@@ -1,4 +1,5 @@
 using Automator.Core;
+using Automator.Core.Dependencies;
 using Automator.Windows;
 using Dalamud.Game.Command;
 using Dalamud.Interface.Windowing;
@@ -20,6 +21,7 @@ public sealed class Plugin : IDalamudPlugin
 
     public Configuration Configuration { get; }
     public AutomationController Controller { get; }
+    public DependencyService Dependencies { get; }
     public string Version { get; }
 
     private readonly WindowSystem windowSystem = new("Automator");
@@ -33,6 +35,7 @@ public sealed class Plugin : IDalamudPlugin
 
         Controller = new AutomationController(Framework, Log);
         Controller.StateChanged += OnStateChanged;
+        Dependencies = new DependencyService(PluginInterface, Log);
 
         mainWindow = new MainWindow(this);
         floatingWindow = new FloatingWindow(this);
@@ -92,6 +95,9 @@ public sealed class Plugin : IDalamudPlugin
             case "floating":
                 SetFloatingWindowVisible(!Configuration.ShowFloatingWindow);
                 break;
+            case "plugins":
+                mainWindow.OpenTab(mainWindow.Plugins);
+                break;
             case "settings":
             case "config":
                 OpenSettings();
@@ -111,5 +117,6 @@ public sealed class Plugin : IDalamudPlugin
         Controller.StateChanged -= OnStateChanged;
         windowSystem.RemoveAllWindows();
         Controller.Dispose();
+        Dependencies.Dispose();
     }
 }

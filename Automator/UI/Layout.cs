@@ -77,6 +77,34 @@ public static class Layout
     /// </summary>
     public static bool PaneFillsHeight { get; private set; } = true;
 
+    /// <summary>
+    /// Equal-width cards in as many columns as fit (each at least <paramref name="minCellWidth"/>), wrapping
+    /// onto more rows. Cards in a row share the height of the tallest one.
+    /// </summary>
+    public static void Grid(string id, float minCellWidth, IReadOnlyList<Pane> cells)
+    {
+        if (cells.Count == 0) return;
+        var spacing = ImGui.GetStyle().ItemSpacing.X;
+        var availX = ImGui.GetContentRegionAvail().X;
+        var columns = Math.Clamp((int)((availX + spacing) / (minCellWidth * ImGuiHelpers.GlobalScale + spacing)), 1, cells.Count);
+        var cellW = MathF.Floor((availX - spacing * (columns - 1)) / columns);
+
+        for (var start = 0; start < cells.Count; start += columns)
+        {
+            var end = Math.Min(start + columns, cells.Count);
+            var rowH = 0f;
+            for (var i = start; i < end; i++)
+                rowH = Math.Max(rowH, MeasuredHeights.GetValueOrDefault($"{id}{i}"));
+
+            for (var i = start; i < end; i++)
+            {
+                if (i > start) ImGui.SameLine();
+                var w = i == end - 1 && end - start == columns ? ImGui.GetContentRegionAvail().X : cellW;
+                DrawPane($"{id}{i}", cells[i], new Vector2(w, rowH), fixedHeight: false);
+            }
+        }
+    }
+
     private static float MinRowWidth(Pane[] panes, int columns, float scale, float spacing)
     {
         // Widest row when panes are wrapped into `columns` columns.
@@ -100,8 +128,10 @@ public static class Layout
         var flags = ImGuiWindowFlags.AlwaysUseWindowPadding;
         if (!fixedHeight)
         {
-            // Stacked: as tall as the content was last frame, so the pane never scrolls on its own.
-            size.Y = MeasuredHeights.TryGetValue(id, out var h) ? h : ImGui.GetFrameHeightWithSpacing() * 3;
+            // Stacked: as tall as the content was last frame (or the height given, e.g. the tallest card
+            // in a grid row), so the pane never scrolls on its own.
+            if (size.Y <= 0)
+                size.Y = MeasuredHeights.TryGetValue(id, out var h) ? h : ImGui.GetFrameHeightWithSpacing() * 3;
             flags |= ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse;
         }
 

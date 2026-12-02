@@ -45,6 +45,16 @@ public static class Widgets
         return ImGui.Button(label, size);
     }
 
+    /// <summary>A button filled with <paramref name="color"/>, dark text on top.</summary>
+    public static bool ColorButton(string label, Vector4 color, Vector2 size = default)
+    {
+        using var _ = ImRaii.PushColor(ImGuiCol.Button, color)
+            .Push(ImGuiCol.ButtonHovered, Theme.Shade(color, 0.15f))
+            .Push(ImGuiCol.ButtonActive, Theme.Shade(color, -0.15f))
+            .Push(ImGuiCol.Text, new Vector4(0.06f, 0.06f, 0.06f, 1f));
+        return ImGui.Button(label, size);
+    }
+
     /// <summary>A button with a FontAwesome icon before the label.</summary>
     public static bool IconLabelButton(FontAwesomeIcon icon, string label, Vector2 size, ButtonKind kind = ButtonKind.Normal)
     {
