@@ -328,6 +328,8 @@ public sealed class SequenceRunner : IAutomation
         "buy" when plugin.BuyLists.For(node.Parameter) is { } list => BuyRun(c, list),
         "collectables-gathered" when plugin.BuyLists.For(node.Parameter) is { } list => CollectablesRun(c, CollectableKind.Gathered, list),
         "collectables-crafted" when plugin.BuyLists.For(node.Parameter) is { } list => CollectablesRun(c, CollectableKind.Crafted, list),
+        "withdraw-gil" => new WithdrawGilStepRun(() => plugin.Configuration.RetainerGilToLeave, GoTo(c, plugin.Configuration.RetainerLocation),
+            plugin.RetainerScreens, plugin.RetainerExit, plugin.GameUi, plugin.Vnavmesh, Plugin.ObjectTable, c.Activity.Add),
         "gc-turnin" => new GcTurnInStepRun(plugin.AutoRetainer.Ipc, plugin.Lifestream, plugin.Vnavmesh, plugin.GameUi, Plugin.CommandManager),
         _ => null,
     };
@@ -476,6 +478,10 @@ public sealed class SequenceRunner : IAutomation
                     runnable++;
                     CheckBuy(node, problems);
                     break;
+                case "withdraw-gil":
+                    runnable++;
+                    CheckWithdrawGil(problems);
+                    break;
                 case "gc-turnin":
                     runnable++;
                     CheckGcTurnIn(problems);
@@ -509,6 +515,15 @@ public sealed class SequenceRunner : IAutomation
             problems.Add($"Sell needs Lifestream to get to the Retainer Location ({DestinationText.Name(cfg.RetainerLocation)}), and it isn't installed or enabled (Plugins tab).");
         if (!plugin.Dependencies.IsLoaded("vnavmesh"))
             problems.Add("Sell needs vnavmesh to walk to the summoning bell, and it isn't installed or enabled (Plugins tab).");
+    }
+
+    private void CheckWithdrawGil(List<string> problems)
+    {
+        var cfg = plugin.Configuration;
+        if (!plugin.Dependencies.IsLoaded(LifestreamIpc.InternalName))
+            problems.Add($"Withdraw Gil needs Lifestream to get to the Retainer Location ({DestinationText.Name(cfg.RetainerLocation)}), and it isn't installed or enabled (Plugins tab).");
+        if (!plugin.Dependencies.IsLoaded("vnavmesh"))
+            problems.Add("Withdraw Gil needs vnavmesh to walk to the summoning bell, and it isn't installed or enabled (Plugins tab).");
     }
 
     private unsafe void CheckGcTurnIn(List<string> problems)

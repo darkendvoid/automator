@@ -68,6 +68,8 @@ public static class StepCatalog
         new("buy", "Buy", "Buying & selling", FontAwesomeIcon.ShoppingCart, Lime,
             "Top up a Buy list from NPC vendors and the market board: travels to each and buys what's missing.",
             StepParameter.BuyList),
+        new("withdraw-gil", "Withdraw Gil", "Buying & selling", FontAwesomeIcon.MoneyBillWave, Gold,
+            "At a summoning bell, take each retainer's gil above the amount Settings say to leave on it."),
     ];
 
     public static StepDefinition? Get(string id) => All.FirstOrDefault(s => s.Id == Migrate(id));

@@ -18,6 +18,7 @@ public sealed class RetainerTexts
         var call = data.GetExcelSheet<RawRow>(name: "custom/000/CmnDefRetainerCall_00010");
         SellFromInventory = Row(call, 157, "Sell items in your inventory on the market.");
         Quit = Row(call, 160, "Quit.");
+        EntrustGil = Row(call, 156, "Entrust or withdraw gil.");
         BuybackWarning = Row(call, 215, "Your retainer will be unable to process item buyback requests once recalled. Are you sure you wish to proceed?");
         var addon = data.GetExcelSheet<Addon>();
         PutUpForSale = addon.GetRowOrDefault(99)?.Text.ExtractText() ?? "Put Up for Sale";
@@ -29,6 +30,9 @@ public sealed class RetainerTexts
 
     /// <summary>Retainer menu: "Sell items in your inventory on the market."</summary>
     public string SellFromInventory { get; }
+
+    /// <summary>Retainer menu: "Entrust or withdraw gil."</summary>
+    public string EntrustGil { get; }
 
     /// <summary>Retainer menu: "Quit."</summary>
     public string Quit { get; }
@@ -156,6 +160,13 @@ public sealed unsafe class RetainerScreens
         {
             if (!GameUi.ClickButton(addon, 22)) addon->Close(true);
             return Acted(now, "cancelling the listing window");
+        }
+        addon = ui.Ready("Bank");
+        if (addon != null)
+        {
+            // The retainer's gil window: Cancel, moving nothing.
+            if (!GameUi.ClickButton(addon, 36)) addon->Close(true);
+            return Acted(now, "closing the gil window");
         }
         addon = ui.Ready("SelectYesno");
         if (addon != null)

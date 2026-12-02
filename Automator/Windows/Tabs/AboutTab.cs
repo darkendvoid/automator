@@ -78,6 +78,9 @@ public sealed class AboutTab : ITab
             Term("Sell", "Sells a Sell list through your retainers: vendor items to the retainer's vendor, then market " +
                          "items put up for sale.");
             Term("Buy", "Tops a Buy list up: NPC vendors first, then the market board.");
+            Term("Withdraw Gil", "At a summoning bell of the Retainer Location, takes each retainer's gil above the " +
+                                 "amount Settings say to leave on it. Put it before Buy in a loop so the gil keeps " +
+                                 "coming back from your retainers' sales.");
         });
 
         Section("Buy lists", false, () =>
@@ -121,6 +124,8 @@ public sealed class AboutTab : ITab
                             "teleport before crafting.");
             Term("AutoRetainer", "With the integration on, a run pauses when retainers are ready, lets AutoRetainer " +
                                  "handle them, then carries on.");
+            Term("Retainers", "The Retainer Location (where Sell and Withdraw Gil go to a summoning bell) and the " +
+                              "gil to leave on each retainer.");
             Term("Market board", "The city, home world or cross-world, the minimum saving worth a trip, and the " +
                                  "average multiple for rows with no max price.");
             Term("Floating window", "A small always-on-top window with the run controls.");

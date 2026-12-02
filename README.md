@@ -25,7 +25,7 @@ tab, gets a scroll bar only when its content doesn't fit. The title bar button s
   *Log out on error*, *At the scrip cap, keep collectables and carry on*, *Debug Logging* (also write the Activity stream to the Dalamud log, marked `[Activity]`),
   *Teleport Prior To Crafting* (a checkbox and where to: FC Workshop or FC House),
   *Retainer Location* (where Sell goes to find a summoning bell: FC Workshop or FC House; FC House is `/li ws`,
-  then out through the workshop exit into the house), and
+  then out through the workshop exit into the house), *Gil to leave on each retainer* (for Withdraw Gil), and
   *Enable AutoRetainer integration* (see below) with its live status.
 - **Plugins**: AutoRetainer, GatherBuddy Reborn, Artisan, vnavmesh and Lifestream as cards. The name button is **green** when the
   plugin is installed and loaded (click it to open that plugin's window) and **orange** when it isn't, with a
@@ -82,6 +82,7 @@ main window's title bar button.
 | `Core/GameData/GameUi.cs` | driving game windows: find, fire callbacks, click buttons, advance dialogue, read menus |
 | `Core/Selling/*` | the Sell list model; retainer texts from game data, bag and retainer reading, leaving the bell |
 | `Core/Sequencing/Run/SellStepRun.cs` | the Sell automation |
+| `Core/Sequencing/Run/WithdrawGilStepRun.cs` | the Withdraw Gil automation |
 | `Core/Lists/NamedLists.cs`, `UI/ListBar.cs` | the named Buy and Sell lists, which one is in use; the bar above them (pick, New, Duplicate, Rename, Delete) |
 | `Windows/Tabs/SellTab.cs`, `UI/ItemPicker.cs` | the Sell tab; the searchable item picker it shares with the While loop and the Buy tab |
 | `Core/Buying/VendorCatalog.cs` | what NPCs sell for gil, seals and scrips, who sells it, where they stand, and every zone's aetherytes and shards (game data) |
@@ -108,7 +109,7 @@ Three columns:
 
 | Left (narrow) | Middle | Right |
 | --- | --- | --- |
-| Loop types: **Repeat** and **While** | The sequence (gold): blocks run top to bottom, then start again, until stopped | Automations: Gather, Craft; Turn In Gathered Collectables, Turn In Crafted Collectables, Grand Company Turn-in; Sell, Buy |
+| Loop types: **Repeat** and **While** | The sequence (gold): blocks run top to bottom, then start again, until stopped | Automations: Gather, Craft; Turn In Gathered Collectables, Turn In Crafted Collectables, Grand Company Turn-in; Sell, Buy, Withdraw Gil |
 
 - Drag a loop or an automation into the sequence, into the gaps between blocks or into a loop. Clicking a loop
   type, or double-clicking an automation, adds it at the end.
@@ -203,6 +204,15 @@ window (price, quantity, Confirm). An item whose menu lacks the entry (untradeab
 skipped. Pause or Stop leaves the bell in the background; Resume plans again from the bags and starts over.
 
 Old sequences with *Sell on Market* or *Sell to NPC* steps load with the single **Sell** step.
+
+### Withdraw Gil
+
+The **Withdraw Gil** step keeps a long-running loop in gil: put it before Buy so what your retainers made selling
+comes back to the character. It travels to the *Retainer Location*, opens the nearest summoning bell, and for each
+retainer holding more than *Gil to leave on each retainer* (Settings; 0 takes it all) opens "Entrust or withdraw
+gil." and withdraws the difference. Retainers at or under that amount aren't called. It never takes the character
+past the 999,999,999 gil cap. The gil window is checked to be in withdraw mode, and that its limit matches the
+retainer's gil, before the amount is set; anything unexpected cancels the window without moving gil.
 
 ## Buy tab
 

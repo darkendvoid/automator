@@ -129,4 +129,7 @@ public sealed class Configuration : IPluginConfiguration
     /// (a warning) rather than stop the run with an error.
     /// </summary>
     public bool CollectablesSkipAtCap { get; set; } = true;
+
+    /// <summary>Withdraw Gil leaves this much on each retainer and takes the rest.</summary>
+    public int RetainerGilToLeave { get; set; }
 }

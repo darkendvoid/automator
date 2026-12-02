@@ -261,5 +261,22 @@ public sealed class SettingsTab : ITab
                 }
             }
         }
+
+        ImGui.Spacing();
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted("Gil to leave on each retainer");
+        Widgets.HelpMarker(
+            "The Withdraw Gil step goes to a summoning bell at the Retainer Location and takes each retainer's gil " +
+            "above this amount, so a long-running sequence has gil for Buy and the market board. Retainers with this " +
+            "much or less aren't touched. 0 takes all of it. It never takes you past the 999,999,999 gil cap.");
+        ImGui.SetNextItemWidth(Math.Min(160f * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X));
+        var leave = cfg.RetainerGilToLeave;
+        if (ImGui.InputInt("##retainerGilToLeave", ref leave, 0, 0))
+        {
+            cfg.RetainerGilToLeave = Math.Clamp(leave, 0, 999_999_999);
+            plugin.SaveConfig();
+        }
+        ImGui.SameLine();
+        ImGui.TextDisabled("gil");
     }
 }
