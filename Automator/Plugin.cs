@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Automator.Core;
 using Automator.Core.Dependencies;
+using Automator.Core.GameData;
 using Automator.Core.Sequencing;
 using Automator.Integrations.Artisan;
 using Automator.Integrations.AutoRetainer;
@@ -25,6 +26,7 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static ICondition Condition { get; private set; } = null!;
     [PluginService] internal static IObjectTable ObjectTable { get; private set; } = null!;
     [PluginService] internal static IPlayerState PlayerState { get; private set; } = null!;
+    [PluginService] internal static IDataManager DataManager { get; private set; } = null!;
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
 
     public Configuration Configuration { get; }
@@ -34,6 +36,7 @@ public sealed class Plugin : IDalamudPlugin
     public SequenceLibrary Sequences { get; }
     public GatherListSource GatherLists { get; }
     public ArtisanIpc Artisan { get; }
+    public ItemCatalog Items { get; }
     public string Version { get; }
 
     private readonly WindowSystem windowSystem = new("Automator");
@@ -54,6 +57,7 @@ public sealed class Plugin : IDalamudPlugin
         Sequences = new SequenceLibrary(PluginInterface.ConfigDirectory, Log);
         GatherLists = new GatherListSource(PluginInterface.ConfigDirectory.Parent!, Log);
         Artisan = new ArtisanIpc(PluginInterface, Log);
+        Items = new ItemCatalog(DataManager, Log);
         AutoRetainer = new AutoRetainerIntegration(PluginInterface, Configuration, Controller, Dependencies,
             Framework, Condition, ObjectTable, PlayerState, Log);
         switchables.Add(Controller);

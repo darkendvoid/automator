@@ -23,10 +23,10 @@ public sealed class AutomateTab : ITab
 
     private static readonly (LoopKind Kind, FontAwesomeIcon Icon, string Caption, string Name, string Tooltip)[] LoopTypes =
     [
-        (LoopKind.Times, FontAwesomeIcon.Redo, "× N", "Loop × times",
-            "Loop a number of times.\nDrag into the sequence, or click to add it at the end."),
-        (LoopKind.Forever, FontAwesomeIcon.Infinity, "forever", "Loop forever",
-            "Loop until stopped.\nDrag into the sequence, or click to add it at the end."),
+        (LoopKind.Times, SequenceEditor.RepeatIcon, "repeat", "Repeat",
+            "Repeat what's inside a number of times.\nDrag into the sequence, or click to add it at the end."),
+        (LoopKind.While, SequenceEditor.WhileIcon, "while", "While",
+            "Repeat what's inside while a condition holds: gil, company seals or an item count\ncompared with a value.\nDrag into the sequence, or click to add it at the end."),
     ];
 
     private readonly Plugin plugin;

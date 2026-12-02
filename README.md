@@ -55,6 +55,7 @@ main window's title bar button.
 | `Integrations/AutoRetainer/AutoRetainerIntegration.cs` | the pause, hand over, wait, resume flow |
 | `Core/Sequencing/SequenceNode.cs` | the sequence model: loops (with children) and steps |
 | `Core/Sequencing/StepCatalog.cs` | the automations offered in the palette |
+| `Core/GameData/ItemCatalog.cs` | item names from the game data, for item pickers |
 | `Core/Sequencing/SequenceLibrary.cs` | saving and loading sequences as JSON files |
 | `Windows/Tabs/AutomateTab.cs`, `Windows/Automate/*` | the Automate tab: palettes, block editor, drag and drop |
 | `Integrations/GatherBuddy/GatherListSource.cs` | reads GatherBuddy Reborn's gather list names |
@@ -71,11 +72,15 @@ Three columns:
 
 | Left (narrow) | Middle | Right |
 | --- | --- | --- |
-| Loop types: **Loop × times** and **Loop forever** | The sequence (gold): blocks run top to bottom, once | Automations: Gather, Craft; Collectable Turn-in, Grand Company Turn-in; Sell on Market, Sell to NPC, Buy from NPC |
+| Loop types: **Repeat** and **While** | The sequence (gold): blocks run top to bottom, then start again, until stopped | Automations: Gather, Craft; Collectable Turn-in, Grand Company Turn-in; Sell on Market, Sell to NPC, Buy from NPC |
 
 - Drag a loop or an automation into the sequence, into the gaps between blocks or into a loop. Clicking a loop
   type, or double-clicking an automation, adds it at the end.
-- Loops (green) nest. Their bottom line is the "do while": *Repeat N times* or *Forever* (until stopped).
+- Loops (green) nest. Their bottom line says how long they go on:
+  - **Repeat** `[N −+] times`;
+  - **While** `[Gil | Company Seals | Item Count] [> >= < <= == !=] [value −+]`. Item Count adds a searchable
+    picker of every item in the game. The +/− steps suit the amount (1,000 gil, 100 seals, 1 item; Ctrl for
+    bigger steps).
 - Steps (blue) carry their choice: **Gather** picks a GatherBuddy Reborn auto-gather list (read from its
   `auto_gather_lists.json`, since it has no IPC for them), **Craft** picks an Artisan crafting list
   (`Artisan.GetLists` IPC).

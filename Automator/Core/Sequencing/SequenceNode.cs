@@ -15,8 +15,53 @@ public enum LoopKind
     /// <summary>Run the body <see cref="SequenceNode.Count"/> times.</summary>
     Times,
 
-    /// <summary>Run the body until the run is stopped.</summary>
-    Forever,
+    /// <summary>Run the body while the condition holds (checked before each pass).</summary>
+    While,
+}
+
+/// <summary>What a While loop compares.</summary>
+public enum WhileMetric
+{
+    Gil,
+    CompanySeals,
+    ItemCount,
+}
+
+public enum Comparison
+{
+    Greater,
+    GreaterOrEqual,
+    Less,
+    LessOrEqual,
+    Equal,
+    NotEqual,
+}
+
+public static class ConditionText
+{
+    public static string Name(WhileMetric m) => m switch
+    {
+        WhileMetric.Gil => "Gil",
+        WhileMetric.CompanySeals => "Company Seals",
+        _ => "Item Count",
+    };
+
+    public static string Symbol(Comparison c) => c switch
+    {
+        Comparison.Greater => ">",
+        Comparison.GreaterOrEqual => ">=",
+        Comparison.Less => "<",
+        Comparison.LessOrEqual => "<=",
+        Comparison.Equal => "==",
+        _ => "!=",
+    };
+
+    /// <summary>"Gil < 100,000", "Maple Log >= 500".</summary>
+    public static string Describe(SequenceNode n)
+    {
+        var subject = n.Metric == WhileMetric.ItemCount ? n.ItemName ?? "item count" : Name(n.Metric);
+        return $"{subject} {Symbol(n.Comparison)} {n.Value:N0}";
+    }
 }
 
 /// <summary>
@@ -33,6 +78,15 @@ public sealed class SequenceNode
     public LoopKind Loop { get; set; } = LoopKind.Times;
     public int Count { get; set; } = 3;
     public List<SequenceNode> Children { get; set; } = new();
+
+    // While loop condition
+    public WhileMetric Metric { get; set; } = WhileMetric.Gil;
+    public Comparison Comparison { get; set; } = Comparison.Less;
+    public int Value { get; set; } = 100_000;
+
+    /// <summary>For <see cref="WhileMetric.ItemCount"/>: the item's row id and its name when picked.</summary>
+    public uint ItemId { get; set; }
+    public string? ItemName { get; set; }
 
     // Step
     /// <summary>Which automation, an id from <see cref="StepCatalog"/>.</summary>
@@ -54,6 +108,11 @@ public sealed class SequenceNode
         Kind = Kind,
         Loop = Loop,
         Count = Count,
+        Metric = Metric,
+        Comparison = Comparison,
+        Value = Value,
+        ItemId = ItemId,
+        ItemName = ItemName,
         StepType = StepType,
         Parameter = Parameter,
         ParameterLabel = ParameterLabel,
@@ -64,7 +123,7 @@ public sealed class SequenceNode
     public bool Contains(Guid id) => Id == id || Children.Any(c => c.Contains(id));
 }
 
-/// <summary>The sequence built on the Automate tab: its top-level blocks run in order, once.</summary>
+/// <summary>The sequence built on the Automate tab: its top-level blocks run in order, over and over until stopped.</summary>
 [Serializable]
 public sealed class Sequence
 {

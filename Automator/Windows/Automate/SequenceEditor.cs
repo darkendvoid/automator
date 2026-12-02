@@ -21,6 +21,8 @@ public sealed class SequenceEditor
     public static readonly Vector4 RootColor = new(0.98f, 0.78f, 0.26f, 1f);
     public static readonly Vector4 LoopColor = new(0.36f, 0.84f, 0.48f, 1f);
     public static readonly Vector4 StepColor = new(0.42f, 0.62f, 1.00f, 1f);
+    public const FontAwesomeIcon RepeatIcon = FontAwesomeIcon.Redo;
+    public const FontAwesomeIcon WhileIcon = FontAwesomeIcon.SyncAlt;
 
     private static readonly Guid RootId = Guid.Empty;
 
@@ -70,12 +72,14 @@ public sealed class SequenceEditor
         var rowStart = ImGui.GetCursorScreenPos();
         ImGui.AlignTextToFramePadding();
         using (ImRaii.PushFont(UiBuilder.IconFont))
-            ImGui.TextColored(RootColor, FontAwesomeIcon.ListOl.ToIconString());
+            ImGui.TextColored(RootColor, FontAwesomeIcon.Infinity.ToIconString());
         ImGui.SameLine();
         ImGui.TextUnformatted("Sequence");
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("The whole sequence runs top to bottom, then starts again, until you press Stop.");
         ImGui.SameLine();
         var count = Sequence.Count;
-        ImGui.TextDisabled(count == 0 ? "· empty" : $"· {count} block{(count == 1 ? "" : "s")} · runs top to bottom");
+        ImGui.TextDisabled(count == 0 ? "· empty" : $"· {count} block{(count == 1 ? "" : "s")} · repeats forever");
 
         if (count == 0) return;
         // Placed in screen space: SameLine(x) inside a group counts from the group's edge, not the window's.
@@ -114,59 +118,144 @@ public sealed class SequenceEditor
 
     private void DrawLoop(List<SequenceNode> list, int index, SequenceNode node, float width)
     {
-        var icon = node.Loop == LoopKind.Forever ? FontAwesomeIcon.Infinity : FontAwesomeIcon.Redo;
+        var isWhile = node.Loop == LoopKind.While;
         Frame(node.Id, width, LoopColor, inner =>
         {
-            Header(list, index, node, inner, icon, LoopColor, "Loop",
-                node.Loop == LoopKind.Forever ? "forever" : $"{node.Count}×");
+            Header(list, index, node, inner, isWhile ? WhileIcon : RepeatIcon, LoopColor, isWhile ? "While" : "Repeat",
+                isWhile ? ConditionText.Describe(node) : $"{node.Count}×");
             DrawChildren(node.Children, node, inner);
             DrawLoopFooter(node, inner);
         });
     }
 
-    /// <summary>The "do while" line at the bottom of a loop: how often it repeats.</summary>
+    /// <summary>
+    /// The line at the bottom of a loop that says how long it goes on: "Repeat [3] times", or
+    /// "While [Gil] [&lt;] [100,000]" (with an item picker under it for Item Count).
+    /// </summary>
     private void DrawLoopFooter(SequenceNode node, float width)
     {
         var scale = ImGuiHelpers.GlobalScale;
+        var right = ImGui.GetCursorScreenPos().X + width;
+
         ImGui.AlignTextToFramePadding();
-        ImGui.TextColored(Theme.WithAlpha(LoopColor, 0.85f), "do while");
-        ImGui.SameLine();
-
-        var kindW = 96f * scale;
-        ImGui.SetNextItemWidth(kindW);
-        using (var combo = ImRaii.Combo("##loopKind", node.Loop == LoopKind.Forever ? "Forever" : "Repeat"))
+        if (node.Loop == LoopKind.Times)
         {
-            if (combo)
-            {
-                if (ImGui.Selectable("Repeat", node.Loop == LoopKind.Times)) SetLoop(node, LoopKind.Times);
-                if (ImGui.Selectable("Forever", node.Loop == LoopKind.Forever)) SetLoop(node, LoopKind.Forever);
-            }
-        }
-
-        if (node.Loop == LoopKind.Forever)
-        {
+            ImGui.TextColored(LoopColor, "Repeat");
             ImGui.SameLine();
-            ImGui.TextDisabled("until stopped");
+            ImGui.SetNextItemWidth(110f * scale);
+            var count = node.Count;
+            if (ImGui.InputInt("##loopCount", ref count, 1, 10))
+            {
+                node.Count = Math.Clamp(count, 1, 9999);
+                plugin.SaveConfig();
+            }
+            ImGui.SameLine();
+            ImGui.TextDisabled("times");
             return;
         }
 
-        ImGui.SameLine();
-        var countW = Math.Clamp(width - kindW - ImGui.CalcTextSize("do while times").X - 4 * ImGui.GetStyle().ItemSpacing.X, 60f * scale, 110f * scale);
-        ImGui.SetNextItemWidth(countW);
-        var count = node.Count;
-        if (ImGui.InputInt("##loopCount", ref count, 1, 10))
+        ImGui.TextColored(LoopColor, "While");
+
+        var metricW = 126f * scale;
+        NextOnRow(metricW, right);
+        ImGui.SetNextItemWidth(metricW);
+        using (var combo = ImRaii.Combo("##metric", ConditionText.Name(node.Metric)))
         {
-            node.Count = Math.Clamp(count, 1, 9999);
+            if (combo)
+            {
+                foreach (var m in Enum.GetValues<WhileMetric>())
+                {
+                    if (!ImGui.Selectable(ConditionText.Name(m), node.Metric == m) || node.Metric == m) continue;
+                    node.Metric = m;
+                    node.Value = m switch { WhileMetric.Gil => 100_000, WhileMetric.CompanySeals => 10_000, _ => 100 };
+                    plugin.SaveConfig();
+                }
+            }
+        }
+
+        var opW = 56f * scale;
+        NextOnRow(opW, right);
+        ImGui.SetNextItemWidth(opW);
+        using (var combo = ImRaii.Combo("##comparison", ConditionText.Symbol(node.Comparison)))
+        {
+            if (combo)
+            {
+                foreach (var c in Enum.GetValues<Comparison>())
+                {
+                    if (!ImGui.Selectable(ConditionText.Symbol(c), node.Comparison == c)) continue;
+                    node.Comparison = c;
+                    plugin.SaveConfig();
+                }
+            }
+        }
+
+        // +/- steps that make sense for the amount.
+        var (step, stepFast) = node.Metric switch
+        {
+            WhileMetric.Gil => (1_000, 100_000),
+            WhileMetric.CompanySeals => (100, 1_000),
+            _ => (1, 10),
+        };
+        var valueW = 140f * scale;
+        NextOnRow(valueW, right);
+        ImGui.SetNextItemWidth(valueW);
+        var value = node.Value;
+        if (ImGui.InputInt("##value", ref value, step, stepFast))
+        {
+            node.Value = Math.Clamp(value, 0, 999_999_999);
             plugin.SaveConfig();
         }
-        ImGui.SameLine();
-        ImGui.TextDisabled("times");
+
+        if (node.Metric == WhileMetric.ItemCount)
+            ItemPicker(node, width);
     }
 
-    private void SetLoop(SequenceNode node, LoopKind kind)
+    /// <summary>SameLine, or a new line when an item <paramref name="w"/> wide wouldn't fit before <paramref name="right"/>.</summary>
+    private static void NextOnRow(float w, float right)
     {
-        node.Loop = kind;
-        plugin.SaveConfig();
+        ImGui.SameLine();
+        if (ImGui.GetCursorScreenPos().X + w > right)
+            ImGui.NewLine();
+    }
+
+    private string itemFilter = "";
+
+    /// <summary>Searchable list of every item in the game, for Item Count.</summary>
+    private void ItemPicker(SequenceNode node, float width)
+    {
+        var items = plugin.Items;
+        ImGui.SetNextItemWidth(width);
+        using var combo = ImRaii.Combo("##item", node.ItemName ?? "Choose an item...", ImGuiComboFlags.HeightLarge);
+        if (!combo) return;
+
+        if (ImGui.IsWindowAppearing())
+        {
+            itemFilter = "";
+            ImGui.SetKeyboardFocusHere();
+        }
+        ImGui.SetNextItemWidth(-1);
+        ImGui.InputTextWithHint("##itemFilter", "Search items...", ref itemFilter, 64);
+
+        if (!items.IsReady)
+        {
+            ImGui.TextDisabled("Loading the item list...");
+            return;
+        }
+        if (itemFilter.Trim().Length < 2)
+        {
+            ImGui.TextDisabled("Type at least two letters.");
+            return;
+        }
+        var matches = items.Search(itemFilter);
+        if (matches.Count == 0) ImGui.TextDisabled("No items match.");
+        foreach (var item in matches)
+        {
+            if (!ImGui.Selectable($"{item.Name}##{item.Id}", node.ItemId == item.Id)) continue;
+            node.ItemId = item.Id;
+            node.ItemName = item.Name;
+            plugin.SaveConfig();
+        }
+        if (matches.Count == 100) ImGui.TextDisabled("Showing the first 100; type more to narrow it down.");
     }
 
     // ---------------------------------------------------------------- steps
@@ -298,6 +387,7 @@ public sealed class SequenceEditor
         if (badge != null)
         {
             x += ImGui.CalcTextSize(title).X + 7f * ImGuiHelpers.GlobalScale;
+            badge = Widgets.Ellipsize(badge, pos.X + handleW - x - 4f * ImGuiHelpers.GlobalScale);
             dl.AddText(new Vector2(x, textY), ImGui.GetColorU32(Theme.TextDim), badge);
         }
 
