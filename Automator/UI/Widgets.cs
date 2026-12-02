@@ -103,6 +103,11 @@ public static class Widgets
         var textSize = ImGui.CalcTextSize(visible);
         var spacing = 6f * ImGuiHelpers.GlobalScale;
 
+        // Width 0 means "fit the contents", as for ImGui's own buttons: the button itself has no visible
+        // label (the icon and text are drawn over it), so it can't size itself.
+        if (size.X == 0)
+            size.X = iconSize.X + spacing + textSize.X + 2 * ImGui.GetStyle().FramePadding.X;
+
         var pos = ImGui.GetCursorScreenPos();
         var clicked = kind switch
         {
