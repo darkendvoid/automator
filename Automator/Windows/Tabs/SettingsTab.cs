@@ -25,7 +25,7 @@ public sealed class SettingsTab : ITab
         var show = cfg.ShowFloatingWindow;
         if (ImGui.Checkbox("Show floating window", ref show))
             plugin.SetFloatingWindowVisible(show);
-        Widgets.HelpMarker("The small Start / Pause / Stop window. Its close button unticks this; /automator float toggles it too.");
+        Widgets.HelpMarker("The small Start / Pause / Stop window. Its close button unticks this.");
 
         var locked = cfg.LockFloatingWindow;
         if (ImGui.Checkbox("Lock position", ref locked))

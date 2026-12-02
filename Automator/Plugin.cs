@@ -52,7 +52,7 @@ public sealed class Plugin : IDalamudPlugin
 
         CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
-            HelpMessage = "Open Automator. \"on\" / \"off\" enable or disable it; \"float\" shows or hides the floating window; \"start\", \"pause\" and \"stop\" control the run.",
+            HelpMessage = "Open Automator. /automator start | pause | stop runs it; /automator on | off enables or disables it.",
         });
 
         PluginInterface.UiBuilder.Draw += windowSystem.Draw;
@@ -113,7 +113,7 @@ public sealed class Plugin : IDalamudPlugin
     private void OnCommand(string command, string args)
     {
         var arg = args.Trim().ToLowerInvariant();
-        if (!IsEnabled && arg is "start" or "pause" or "stop" or "float" or "floating")
+        if (!IsEnabled && arg is "start" or "pause" or "stop")
         {
             ChatGui.PrintError("Automator is disabled. \"/automator on\" or the switch in the main window enables it.", "Automator");
             return;
@@ -121,12 +121,13 @@ public sealed class Plugin : IDalamudPlugin
 
         switch (arg)
         {
+            case "":
+                OpenMainWindow();
+                break;
             case "on":
-            case "enable":
                 SetEnabled(true);
                 break;
             case "off":
-            case "disable":
                 SetEnabled(false);
                 break;
             case "start":
@@ -139,19 +140,8 @@ public sealed class Plugin : IDalamudPlugin
             case "stop":
                 Controller.Stop();
                 break;
-            case "float":
-            case "floating":
-                SetFloatingWindowVisible(!Configuration.ShowFloatingWindow);
-                break;
-            case "plugins":
-                mainWindow.OpenTab(mainWindow.Plugins);
-                break;
-            case "settings":
-            case "config":
-                OpenSettings();
-                break;
             default:
-                ToggleMainWindow();
+                ChatGui.PrintError($"Unknown option \"{args.Trim()}\". Use /automator, or /automator start | pause | stop | on | off.", "Automator");
                 break;
         }
     }

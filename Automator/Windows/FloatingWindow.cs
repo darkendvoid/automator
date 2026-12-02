@@ -35,7 +35,7 @@ public sealed class FloatingWindow : Window
         });
     }
 
-    /// <summary>Follows the setting, so the Settings checkbox and /automator float drive it.
+    /// <summary>Follows the setting, so the Settings checkbox and the main window's title bar button drive it.
     /// Hidden while Automator is disabled.</summary>
     public override void PreOpenCheck() => IsOpen = plugin.IsEnabled && plugin.Configuration.ShowFloatingWindow;
 

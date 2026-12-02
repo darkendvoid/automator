@@ -16,27 +16,25 @@ tab, gets a scroll bar only when its content doesn't fit. The title bar button s
   `/automator off` do the same.
 - **Dashboard**: current state, elapsed time, Start / Pause / Stop, and an activity log.
 - **Settings**: *Show floating window*, *Lock position*, chat messages on start / pause / stop.
-- **Plugins**: AutoRetainer, GatherBuddy Reborn, Artisan and vnavmesh as cards. The name button is **green** when the
+- **Plugins**: AutoRetainer, GatherBuddy Reborn, Artisan, vnavmesh and Lifestream as cards. The name button is **green** when the
   plugin is installed and loaded (click it to open that plugin's window) and **orange** when it isn't, with a
   separate **Install** button under it (or *Enable in /xlplugins* when it is installed but switched off).
 - **About**: version and commands.
 
 **Floating window**: state, elapsed time, the current step and Start / Pause (Resume) / Stop. The cog opens the
-main window. The close button hides it and unticks *Show floating window*; tick it again in Settings or use
-`/automator float`.
+main window. The close button hides it and unticks *Show floating window*; tick it again in Settings or use the
+main window's title bar button.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
-| `/automator` | open or close the main window |
-| `/automator on` / `off` | enable or disable Automator |
-| `/automator float` | show or hide the floating window |
-| `/automator plugins` | open the Plugins tab |
-| `/automator settings` | open the Settings tab |
+| `/automator` | open the main window |
 | `/automator start` | start (or resume when paused) |
 | `/automator pause` | pause, or resume when paused |
 | `/automator stop` | stop |
+| `/automator on` | enable Automator |
+| `/automator off` | disable Automator |
 
 ## Layout of the code
 

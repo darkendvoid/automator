@@ -17,6 +17,8 @@ public sealed record PluginDependency(string InternalName, string DisplayName, s
             "Crafting lists, macros and endurance crafting."),
         new("vnavmesh", "vnavmesh", "https://puni.sh/api/repository/veyn",
             "Navigation mesh pathfinding, used to move around automatically."),
+        new("Lifestream", "Lifestream", "https://raw.githubusercontent.com/NightmareXIV/MyDalamudPlugins/main/pluginmaster.json",
+            "Aethernet travel, world and data center changes, and housing travel."),
     ];
 }
 

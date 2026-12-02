@@ -30,13 +30,12 @@ public sealed class AboutTab : ITab
 
     private static void DrawCommands()
     {
-        Command("/automator", "Open or close this window");
-        Command("/automator on | off", "Enable or disable Automator");
-        Command("/automator float", "Show or hide the floating window");
-        Command("/automator plugins", "Open the Plugins tab");
-        Command("/automator start", "Start");
+        Command("/automator", "Open this window");
+        Command("/automator start", "Start, or resume when paused");
         Command("/automator pause", "Pause, or resume when paused");
         Command("/automator stop", "Stop");
+        Command("/automator on", "Enable Automator");
+        Command("/automator off", "Disable Automator");
     }
 
     private static void Command(string cmd, string what)
