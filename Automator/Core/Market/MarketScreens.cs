@@ -2,7 +2,10 @@ using System;
 using System.Collections.Generic;
 using Automator.Core.GameData;
 using FFXIVClientStructs.FFXIV.Client.UI;
+using Dalamud.Game.Network.Structures;
+using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
+using FFXIVClientStructs.FFXIV.Client.UI.Info;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 
 namespace Automator.Core.Market;
@@ -17,14 +20,68 @@ public readonly record struct BoardListing(int Index, ulong ListingId, uint Unit
 /// The market board's windows: ItemSearch (search box and results) and ItemSearchResult (an item's listings).
 /// Clicks go through the windows' own lists, as a mouse click would. Game thread only.
 /// </summary>
-public sealed unsafe class MarketScreens
+public sealed unsafe class MarketScreens : IDisposable
 {
     public const string SearchWindow = "ItemSearch";
     public const string ListingsWindow = "ItemSearchResult";
 
-    private readonly GameUi ui;
+    /// <summary>Listings arrive from the server in pages of ten; this long with no new page means they're all in.</summary>
+    private static readonly TimeSpan PageQuiet = TimeSpan.FromMilliseconds(1200);
 
-    public MarketScreens(GameUi ui) => this.ui = ui;
+    private readonly GameUi ui;
+    private readonly IMarketBoard board;
+    private readonly IPluginLog log;
+    private readonly object gate = new();
+
+    // Listings Dalamud read from the server's replies, for the item last opened.
+    private uint expected;
+    private readonly List<BoardListing> offered = new();
+    private DateTime lastPage = DateTime.MinValue;
+
+    public MarketScreens(GameUi ui, IMarketBoard board, IPluginLog log)
+    {
+        this.ui = ui;
+        this.board = board;
+        this.log = log;
+        board.OfferingsReceived += OnOfferings;
+    }
+
+    public void Dispose() => board.OfferingsReceived -= OnOfferings;
+
+    /// <summary>Call just before opening an item's listings: forgets any listings read for an earlier request.</summary>
+    public void Expect(uint itemId)
+    {
+        lock (gate)
+        {
+            expected = itemId;
+            offered.Clear();
+            lastPage = DateTime.MinValue;
+        }
+    }
+
+    private void OnOfferings(IMarketBoardCurrentOfferings offers)
+    {
+        lock (gate)
+        {
+            foreach (var l in offers.ItemListings)
+            {
+                if (l.ItemId != expected || l.ItemQuantity == 0) continue;
+                offered.Add(new BoardListing(offered.Count, l.ListingId, l.PricePerUnit, l.ItemQuantity,
+                    (long)l.PricePerUnit * l.ItemQuantity + l.TotalTax, l.IsHq));
+            }
+            lastPage = DateTime.UtcNow;
+        }
+    }
+
+    /// <summary>The game's item search proxy (through the info module, falling back to the agent's pointer).</summary>
+    private static InfoProxyItemSearch* Proxy()
+    {
+        var module = InfoModule.Instance();
+        var proxy = module == null ? null : (InfoProxyItemSearch*)module->GetInfoProxyById(InfoProxyId.ItemSearch);
+        if (proxy != null) return proxy;
+        var agent = AgentItemSearch.Instance();
+        return agent == null ? null : agent->InfoProxyItemSearch;
+    }
 
     public AtkUnitBase* Search() => ui.Ready(SearchWindow);
 
@@ -63,15 +120,40 @@ public sealed unsafe class MarketScreens
     }
 
     /// <summary>
-    /// The listings shown for <paramref name="itemId"/>, cheapest first as the window lists them; null while they're
-    /// still loading (or the window shows another item).
+    /// The listings shown for <paramref name="itemId"/>, in the window's order; null while they're still loading.
+    /// Read from the game's item search proxy, or else from the server's replies as Dalamud parsed them.
     /// </summary>
-    public static List<BoardListing>? ListingsOf(uint itemId)
+    public List<BoardListing>? ListingsOf(uint itemId)
     {
+        var fromGame = FromProxy(itemId);
+        if (fromGame is { Count: > 0 }) return fromGame;
+        lock (gate)
+        {
+            if (expected == itemId && lastPage != DateTime.MinValue && DateTime.UtcNow - lastPage >= PageQuiet)
+                return new List<BoardListing>(offered);
+        }
+        return fromGame; // empty (truly no listings) or null (still loading)
+    }
+
+    /// <summary>What both sources say, for the log when listings don't load.</summary>
+    public string Diagnose(uint itemId)
+    {
+        var module = InfoModule.Instance();
+        var viaModule = module == null ? null : (InfoProxyItemSearch*)module->GetInfoProxyById(InfoProxyId.ItemSearch);
         var agent = AgentItemSearch.Instance();
-        if (agent == null || agent->InfoProxyItemSearch == null) return null;
-        var proxy = agent->InfoProxyItemSearch;
-        if (proxy->WaitingForListings || proxy->SearchItemId != itemId) return null;
+        var viaAgent = agent == null ? null : agent->InfoProxyItemSearch;
+        var p = Proxy();
+        var proxy = p == null ? "no proxy"
+            : $"searchItem {p->SearchItemId}, listings {p->ListingCount}, entries {p->EntryCount}, waiting {p->WaitingForListings}";
+        lock (gate)
+            return $"want {itemId}; proxy via module {(nint)viaModule:X}, via agent {(nint)viaAgent:X}: {proxy}; " +
+                   $"Dalamud offerings for {expected}: {offered.Count} (last page {(lastPage == DateTime.MinValue ? "never" : $"{(DateTime.UtcNow - lastPage).TotalSeconds:0.0}s ago")})";
+    }
+
+    private static List<BoardListing>? FromProxy(uint itemId)
+    {
+        var proxy = Proxy();
+        if (proxy == null || proxy->WaitingForListings || proxy->SearchItemId != itemId) return null;
         var listings = new List<BoardListing>();
         var count = Math.Min(proxy->ListingCount, 100u);
         for (var i = 0; i < count; i++)

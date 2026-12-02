@@ -436,6 +436,7 @@ public sealed unsafe class MarketStepRun : IStepRun
             return SkipItem(now);
         }
         if (now - lastRequest < RequestGap) return StepOutcome.Running;
+        screens.Expect(w.Entry.ItemId);
         if (!MarketScreens.OpenResult(search, index)) return Fail("Couldn't open the item's listings.");
         lastRequest = now;
         Enter(Phase.Listings, now);
@@ -447,11 +448,12 @@ public sealed unsafe class MarketStepRun : IStepRun
         var w = Current!;
         Status = $"Reading the listings for {w.Item.Name}";
         var addon = screens.Listings();
-        var listings = addon == null ? null : MarketScreens.ListingsOf(w.Entry.ItemId);
+        var listings = addon == null ? null : screens.ListingsOf(w.Entry.ItemId);
         if (listings == null)
         {
             if (now - phaseSince < WindowTimeout) return StepOutcome.Running;
             if (addon != null) MarketScreens.Describe(addon, "ItemSearchResult (listings didn't load)", pluginLog);
+            pluginLog.Warning("Market listings didn't load: {State}", screens.Diagnose(w.Entry.ItemId));
             log(LogLevel.Warning, $"Not buying {w.Item.Name}: its listings didn't load");
             return SkipItem(now);
         }

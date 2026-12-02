@@ -38,6 +38,7 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static IClientState ClientState { get; private set; } = null!;
     [PluginService] internal static IGameGui GameGui { get; private set; } = null!;
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
+    [PluginService] internal static IMarketBoard MarketBoard { get; private set; } = null!;
 
     public Configuration Configuration { get; }
     public AutomationController Controller { get; }
@@ -101,7 +102,7 @@ public sealed class Plugin : IDalamudPlugin
         Shops = new ShopScreens(GameUi, Condition, DataManager, Log);
         Deals = new Deals(DataManager);
         Collectables = new CollectableScreens(GameUi);
-        Market = new MarketScreens(GameUi);
+        Market = new MarketScreens(GameUi, MarketBoard, Log);
         ShopExit = new ShopExit(Framework, Shops);
         _ = Vendors.IsReady; // start reading the vendor data in the background
         if (Configuration.Sequence.MigrateStepTypes())
@@ -278,6 +279,7 @@ public sealed class Plugin : IDalamudPlugin
         Logout.Dispose();
         RetainerExit.Dispose();
         ShopExit.Dispose();
+        Market.Dispose();
         windowSystem.RemoveAllWindows();
         AutoRetainer.Dispose();
         Controller.Dispose();
