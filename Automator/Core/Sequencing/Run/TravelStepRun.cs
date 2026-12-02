@@ -101,6 +101,12 @@ public sealed class TravelStepRun : IStepRun
     /// reports itself idle for moments between its own tasks, so idle alone means nothing.
     /// </summary>
     private static readonly TimeSpan QuietToGiveUp = TimeSpan.FromSeconds(10);
+    /// <summary>
+    /// How long Lifestream may say it's busy while nothing happens (the character standing still, not casting,
+    /// loading or in a menu, no path) before the try counts as stuck: Lifestream can wait at a door for its own
+    /// timeout, most of a minute, without getting in.
+    /// </summary>
+    private static readonly TimeSpan StuckToGiveUp = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan PrepareLimit = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan Settle = TimeSpan.FromSeconds(2);
 
@@ -121,6 +127,7 @@ public sealed class TravelStepRun : IStepRun
     private bool seenBusy;
     private DateTime? arrivedAt;
     private DateTime? quietSince;
+    private DateTime? stuckSince;
     private uint lastTerritory;
 
     public TravelStepRun(LifestreamIpc lifestream, VnavmeshIpc vnavmesh, GameWindows windows, PlayerReadiness readiness,
@@ -197,6 +204,7 @@ public sealed class TravelStepRun : IStepRun
                 }
                 seenBusy = false;
                 quietSince = null;
+                stuckSince = null;
                 lastTerritory = clientState.TerritoryType;
                 Enter(Phase.Travelling, now);
                 return StepOutcome.Running;
@@ -213,6 +221,11 @@ public sealed class TravelStepRun : IStepRun
                 // Anything happening at all (Lifestream tasks, a path, a zone change, the character moving,
                 // casting a teleport or in a menu) means the trip is still going.
                 var territory = clientState.TerritoryType;
+                // Lifestream busy with the character standing idle (still, no cast, load, menu or path): stuck.
+                var idle = !BetweenAreas() && !vnavmesh.Moving && territory == lastTerritory && readiness.Blocker(now) == null;
+                stuckSince = busy == true && idle ? stuckSince ?? now : null;
+                if (stuckSince is { } s && now - s > StuckToGiveUp)
+                    return Retry(now, $"Lifestream was busy but the character stood still for {StuckToGiveUp.TotalSeconds:0} seconds");
                 var active = busy == true || BetweenAreas() || vnavmesh.Moving || territory != lastTerritory
                              || readiness.Blocker(now) != null;
                 lastTerritory = territory;
