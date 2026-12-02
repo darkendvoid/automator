@@ -19,7 +19,6 @@ public sealed class LifestreamIpc
     private readonly ICallGateSubscriber<bool?> hasFcHouse;
     private readonly ICallGateSubscriber<uint, byte, bool> teleport;
     private readonly ICallGateSubscriber<uint, bool> aethernetByPlaceName;
-    private readonly ICallGateSubscriber<int, int?, object> propertyShortcut;
     private readonly IPluginLog log;
 
     public LifestreamIpc(IDalamudPluginInterface pi, IPluginLog log)
@@ -31,7 +30,6 @@ public sealed class LifestreamIpc
         hasFcHouse = pi.GetIpcSubscriber<bool?>("Lifestream.HasFreeCompanyHouse");
         teleport = pi.GetIpcSubscriber<uint, byte, bool>("Lifestream.Teleport");
         aethernetByPlaceName = pi.GetIpcSubscriber<uint, bool>("Lifestream.AethernetTeleportByPlaceNameId");
-        propertyShortcut = pi.GetIpcSubscriber<int, int?, object>("Lifestream.EnqueuePropertyShortcut");
     }
 
     /// <summary>Runs a <c>/li</c> command, e.g. "ws" for the FC workshop. Returns false when Lifestream didn't take it.</summary>
@@ -77,25 +75,6 @@ public sealed class LifestreamIpc
         {
             log.Warning("Lifestream.AethernetTeleportByPlaceNameId failed: {Message}", ex.Message);
             return false;
-        }
-    }
-
-    /// <summary>
-    /// Goes into the Free Company house (not the workshop), using the path to its door set up in Lifestream.
-    /// Falls back on <c>/li fc</c>, which goes as far as the house's own setting says.
-    /// </summary>
-    public bool EnterFcHouse()
-    {
-        try
-        {
-            // Lifestream's own enums, which IPC converts from numbers: PropertyType.FC = 2, HouseEnterMode.Enter_house = 2.
-            propertyShortcut.InvokeAction(2, 2);
-            return true;
-        }
-        catch (Exception ex)
-        {
-            log.Warning("Lifestream.EnqueuePropertyShortcut failed ({Message}); using /li fc", ex.Message);
-            return Execute("fc");
         }
     }
 

@@ -21,7 +21,8 @@ tab, gets a scroll bar only when its content doesn't fit. The title bar button s
 - **Buy**: the list the Buy automation keeps topped up from NPC vendors (see below), and **Buy now**.
 - **Settings**: *Show floating window*, *Lock position*, chat messages on start / pause / stop,
   *Log out on error*, *Teleport Prior To Crafting* (a checkbox and where to: FC Workshop or FC House),
-  *Retainer Location* (where Sell goes to find a summoning bell: FC Workshop or FC House), and
+  *Retainer Location* (where Sell goes to find a summoning bell: FC Workshop or FC House; FC House is `/li ws`,
+  then out through the workshop exit into the house), and
   *Enable AutoRetainer integration* (see below) with its live status.
 - **Plugins**: AutoRetainer, GatherBuddy Reborn, Artisan, vnavmesh and Lifestream as cards. The name button is **green** when the
   plugin is installed and loaded (click it to open that plugin's window) and **orange** when it isn't, with a
@@ -79,6 +80,7 @@ main window's title bar button.
 | `Core/Buying/VendorRoutes.cs` | the nearest attuned aetheryte or shard to a vendor, and the trips there |
 | `Core/Buying/ShopScreens.cs` | the Buy row model; NPC menus, the Shop window, bags and gil; leaving a vendor |
 | `Core/Sequencing/Run/BuyStepRun.cs`, `Windows/Tabs/BuyTab.cs` | the Buy automation; the Buy tab |
+| `Core/Sequencing/Run/LeaveWorkshopRun.cs` | from the FC workshop into the house, through the workshop exit |
 | `Integrations/Lifestream/LifestreamIpc.cs` | Lifestream's travel commands, busy state and abort |
 | `Core/Sequencing/Run/TravelStepRun.cs`, `ChainRun.cs` | travel before crafting; running parts of a step one after another |
 | `Integrations/Artisan/ArtisanIpc.cs` | Artisan's crafting lists over IPC: list them, start, pause, watch, cancel |
@@ -188,8 +190,8 @@ step in a sequence does the same.
 - **Auto** (the default): the FC house's staff if one of them sells it (a junkmonger sells Grade 6 Dark
   Matter, for instance), otherwise a vendor in the zone you're in, otherwise the vendor closest to an aetheryte
   or aethernet shard you've attuned to.
-- **FC House**: into the Free Company house with Lifestream (going inside needs the path to the door set up in
-  Lifestream, as `/li ws` does), then to whichever of the house's staff sells it.
+- **FC House**: to the FC workshop with Lifestream (`/li ws`), out through the workshop exit into the house
+  (answering *Leave the company workshop?* with Yes), then to whichever of the house's staff sells it.
 - **A named vendor** (*name (zone)*): teleports with Lifestream to the attuned aetheryte nearest them, takes the
   aethernet to the shard nearest them when that's closer, then walks there with vnavmesh. Already in their zone,
   it just walks unless an aetheryte is much closer. Vendors in zones without an attuned aetheryte are greyed out.

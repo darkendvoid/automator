@@ -25,12 +25,24 @@ public static class DestinationText
         _ => t.ToString(),
     };
 
-    /// <summary>How Lifestream gets there, for help texts.</summary>
-    public static string How(Destination t) => t switch
+}
+
+/// <summary>Where in the Free Company house the character is.</summary>
+public static unsafe class HouseState
+{
+    public static bool InWorkshop(IClientState clientState)
     {
-        Destination.FcWorkshop => "Lifestream's \"/li ws\"",
-        _ => "Lifestream's FC house shortcut, going inside (it needs the path to the door set up in Lifestream, as \"/li ws\" does)",
-    };
+        var housing = HousingManager.Instance();
+        return LifestreamIpc.WorkshopTerritories.Contains(clientState.TerritoryType)
+               || (housing != null && housing->IsInWorkshop());
+    }
+
+    /// <summary>Inside a house, out of its workshop: the house's own rooms.</summary>
+    public static bool InFcHouse(IClientState clientState)
+    {
+        var housing = HousingManager.Instance();
+        return housing != null && housing->IsInside() && !InWorkshop(clientState);
+    }
 }
 
 /// <summary>
@@ -39,23 +51,21 @@ public static class DestinationText
 /// </summary>
 public sealed record Trip(string Name, Func<bool> Go, Func<bool> IsThere, Func<string?>? CantGo = null)
 {
-    /// <summary>The trip to one of the <see cref="Destination"/>s.</summary>
-    public static unsafe Trip To(Destination destination, LifestreamIpc lifestream, IClientState clientState)
+    /// <summary>
+    /// The Lifestream part of the trip to one of the <see cref="Destination"/>s: <c>/li ws</c> to the workshop.
+    /// For the FC House that's the first half (already in the house counts as there too); stepping out of the
+    /// workshop into the house is <see cref="LeaveWorkshopRun"/>.
+    /// </summary>
+    public static Trip To(Destination destination, LifestreamIpc lifestream, IClientState clientState)
     {
-        var name = $"the {DestinationText.Name(destination)}";
         string? NoHouse() => lifestream.HasFreeCompanyHouse == false
             ? "this character's Free Company has no house."
             : null;
         return destination switch
         {
-            Destination.FcHouse => new Trip(name, lifestream.EnterFcHouse, () =>
-            {
-                var housing = HousingManager.Instance();
-                return housing != null && housing->IsInside() && !housing->IsInWorkshop()
-                       && !LifestreamIpc.WorkshopTerritories.Contains(clientState.TerritoryType);
-            }, NoHouse),
-            _ => new Trip(name, () => lifestream.Execute("ws"),
-                () => LifestreamIpc.WorkshopTerritories.Contains(clientState.TerritoryType), NoHouse),
+            Destination.FcHouse => new Trip("the FC Workshop (on the way into the FC House)", () => lifestream.Execute("ws"),
+                () => HouseState.InWorkshop(clientState) || HouseState.InFcHouse(clientState), NoHouse),
+            _ => new Trip("the FC Workshop", () => lifestream.Execute("ws"), () => HouseState.InWorkshop(clientState), NoHouse),
         };
     }
 }

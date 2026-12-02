@@ -333,7 +333,7 @@ public sealed class SequenceRunner : IAutomation
         {
             Id = e.Id, ItemId = e.ItemId, ItemName = e.ItemName, Target = e.Target, Amount = e.Amount, Price = e.Price,
         }).ToList();
-        var travel = Travel(c, Trip.To(cfg.RetainerLocation, plugin.Lifestream, Plugin.ClientState));
+        var travel = GoTo(c, cfg.RetainerLocation);
         return new SellStepRun(list, travel, plugin.RetainerScreens, plugin.RetainerExit, plugin.GameUi, plugin.Vnavmesh,
             Plugin.ObjectTable, plugin.Items.NameOf, c.Activity.Add);
     }
@@ -346,7 +346,7 @@ public sealed class SequenceRunner : IAutomation
             Id = e.Id, ItemId = e.ItemId, ItemName = e.ItemName, Vendor = e.Vendor, Amount = e.Amount,
         }).ToList();
         return new BuyStepRun(list, plugin.Vendors, plugin.Shops, plugin.ShopExit, plugin.Lifestream, plugin.Vnavmesh,
-            Plugin.ObjectTable, Plugin.ClientState, trip => Travel(c, trip), c.Activity.Add);
+            Plugin.ObjectTable, Plugin.ClientState, trip => Travel(c, trip), () => GoTo(c, Destination.FcHouse), c.Activity.Add);
     }
 
     /// <summary>The Craft step, with the trip from Settings' "Teleport Prior To Crafting" first when it's on.</summary>
@@ -355,9 +355,22 @@ public sealed class SequenceRunner : IAutomation
         var craft = new CraftStepRun(plugin.Artisan, listId, listName);
         var cfg = plugin.Configuration;
         if (!cfg.TeleportBeforeCrafting) return craft;
-        var travel = Travel(c, Trip.To(cfg.TeleportBeforeCraftingTo, plugin.Lifestream, Plugin.ClientState));
+        var travel = GoTo(c, cfg.TeleportBeforeCraftingTo);
         return new ChainRun([travel, craft], (outcome, message)
             => c.Activity.Add(outcome == StepOutcome.Done ? LogLevel.Success : LogLevel.Warning, message));
+    }
+
+    /// <summary>
+    /// Getting to one of the <see cref="Destination"/>s. The FC House is the workshop with Lifestream, then out
+    /// through the workshop exit into the house (Lifestream's own way in follows the house's path setting,
+    /// which may lead to the workshop).
+    /// </summary>
+    private IStepRun GoTo(AutomationController c, Destination destination)
+    {
+        var travel = Travel(c, Trip.To(destination, plugin.Lifestream, Plugin.ClientState));
+        if (destination != Destination.FcHouse) return travel;
+        var leave = new LeaveWorkshopRun(Plugin.ObjectTable, plugin.Vnavmesh, plugin.GameUi, Plugin.Condition, Plugin.ClientState, Plugin.DataManager);
+        return new ChainRun([travel, leave], (_, m) => c.Activity.Add(LogLevel.Info, m));
     }
 
     /// <summary>A trip with Lifestream, with the usual retries.</summary>

@@ -1,0 +1,210 @@
+using System;
+using System.Linq;
+using System.Numerics;
+using Automator.Core.GameData;
+using Automator.Integrations.Vnavmesh;
+using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Game.ClientState.Objects.Enums;
+using Dalamud.Game.ClientState.Objects.Types;
+using Dalamud.Plugin.Services;
+using FFXIVClientStructs.FFXIV.Client.Game.Control;
+using Lumina.Excel;
+using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
+
+namespace Automator.Core.Sequencing.Run;
+
+/// <summary>
+/// From the FC workshop into the house itself: walks to the workshop exit, uses it and answers "Leave the
+/// company workshop?" with Yes. Done straight away when already in the house.
+/// </summary>
+public sealed unsafe class LeaveWorkshopRun : IStepRun
+{
+    /// <summary>EObjName / EObj row of the "workshop exit" door.</summary>
+    private const uint WorkshopExit = 2002502;
+
+    private const float InteractRange = 3f;
+    private static readonly TimeSpan PhaseTimeout = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan WalkTimeout = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan Settle = TimeSpan.FromSeconds(2);
+
+    private enum Phase { Find, Walk, Interact, Leaving }
+
+    private readonly IObjectTable objects;
+    private readonly VnavmeshIpc vnavmesh;
+    private readonly GameUi ui;
+    private readonly ICondition condition;
+    private readonly IClientState clientState;
+    private readonly string prompt;
+
+    private Phase phase;
+    private DateTime phaseSince;
+    private DateTime nextAction;
+    private DateTime? arrivedAt;
+    private int tries;
+    private bool failed;
+    private bool done;
+
+    public LeaveWorkshopRun(IObjectTable objects, VnavmeshIpc vnavmesh, GameUi ui, ICondition condition, IClientState clientState, IDataManager data)
+    {
+        this.objects = objects;
+        this.vnavmesh = vnavmesh;
+        this.ui = ui;
+        this.condition = condition;
+        this.clientState = clientState;
+        prompt = ReadPrompt(data);
+    }
+
+    public string Status { get; private set; } = "";
+    public string? Message { get; private set; }
+
+    public void Start(DateTime now)
+    {
+        if (HouseState.InFcHouse(clientState))
+        {
+            Message = "In the FC House.";
+            done = true;
+            return;
+        }
+        Enter(Phase.Find, now);
+    }
+
+    public StepOutcome Tick(DateTime now)
+    {
+        if (failed) return StepOutcome.Failed;
+        if (done) return StepOutcome.Done;
+        if (now < nextAction) return StepOutcome.Running;
+
+        switch (phase)
+        {
+            case Phase.Find:
+            {
+                Status = "Looking for the workshop exit";
+                if (!HouseState.InWorkshop(clientState))
+                    return Fail("Not in the FC workshop, so there's no way into the house from here.");
+                if (Exit() != null)
+                {
+                    Enter(Phase.Walk, now);
+                    return StepOutcome.Running;
+                }
+                return now - phaseSince > TimeSpan.FromSeconds(10) ? Fail("Couldn't find the workshop exit.") : StepOutcome.Running;
+            }
+
+            case Phase.Walk:
+            {
+                var me = objects.LocalPlayer;
+                var exit = Exit();
+                if (me == null || exit == null) return StepOutcome.Running;
+                var distance = Vector3.Distance(me.Position, exit.Position);
+                Status = $"Walking to the workshop exit ({distance:0.0} y)";
+                if (distance <= InteractRange)
+                {
+                    vnavmesh.StopMoving();
+                    Enter(Phase.Interact, now);
+                    return StepOutcome.Running;
+                }
+                if (vnavmesh.MeshProgress != null)
+                {
+                    Status = "Waiting for vnavmesh to map the workshop";
+                    phaseSince = phaseSince.AddMilliseconds(500);
+                    Wait(now, 500);
+                    return StepOutcome.Running;
+                }
+                if (now - phaseSince > WalkTimeout) return Fail("Couldn't walk to the workshop exit.");
+                if (!vnavmesh.Moving) vnavmesh.MoveCloseTo(exit.Position, InteractRange - 1f);
+                Wait(now, 1000);
+                return StepOutcome.Running;
+            }
+
+            case Phase.Interact:
+            {
+                Status = "Leaving the workshop";
+                var yesno = ui.Ready("SelectYesno");
+                if (yesno != null)
+                {
+                    var question = GameUi.YesNoPrompt(yesno);
+                    var ours = GameUi.SameText(question, prompt);
+                    GameUi.Fire(yesno, ours ? 0 : 1);
+                    if (!ours) return Fail($"Using the workshop exit asked something unexpected (\"{question}\"), answered No.");
+                    Enter(Phase.Leaving, now);
+                    Wait(now, 1000);
+                    return StepOutcome.Running;
+                }
+                if (now - phaseSince > PhaseTimeout || tries >= 4) return Fail("The workshop exit didn't respond.");
+                var exit = Exit();
+                if (exit != null && !condition[ConditionFlag.OccupiedInEvent])
+                {
+                    tries++;
+                    TargetSystem.Instance()->InteractWithObject((GameObjectStruct*)exit.Address, false);
+                }
+                Wait(now, 2000);
+                return StepOutcome.Running;
+            }
+
+            default: // Leaving
+            {
+                Status = "Going into the FC House";
+                var zoning = condition[ConditionFlag.BetweenAreas] || condition[ConditionFlag.BetweenAreas51];
+                if (zoning || !HouseState.InFcHouse(clientState))
+                {
+                    arrivedAt = null;
+                    return now - phaseSince > PhaseTimeout ? Fail("Didn't get from the workshop into the house.") : StepOutcome.Running;
+                }
+                arrivedAt ??= now;
+                if (now - arrivedAt < Settle) return StepOutcome.Running;
+                Message = "In the FC House.";
+                done = true;
+                return StepOutcome.Done;
+            }
+        }
+    }
+
+    public void Pause() => vnavmesh.StopMoving();
+
+    public void Resume(DateTime now)
+    {
+        tries = 0;
+        Start(now);
+    }
+
+    public void Stop() => vnavmesh.StopMoving();
+
+    private IGameObject? Exit()
+    {
+        var me = objects.LocalPlayer;
+        return objects
+            .Where(o => o.ObjectKind == ObjectKind.EventObj && o.BaseId == WorkshopExit && o.IsTargetable)
+            .OrderBy(o => me == null ? 0 : Vector3.DistanceSquared(o.Position, me.Position))
+            .FirstOrDefault();
+    }
+
+    private StepOutcome Fail(string message)
+    {
+        Message = message;
+        failed = true;
+        vnavmesh.StopMoving();
+        return StepOutcome.Failed;
+    }
+
+    private void Enter(Phase next, DateTime now)
+    {
+        phase = next;
+        phaseSince = now;
+    }
+
+    private void Wait(DateTime now, int ms) => nextAction = now + TimeSpan.FromMilliseconds(ms);
+
+    /// <summary>"Leave the company workshop?", in the client's language.</summary>
+    private static string ReadPrompt(IDataManager data)
+    {
+        const string fallback = "Leave the company workshop?";
+        try
+        {
+            var text = data.GetExcelSheet<RawRow>(name: "custom/002/CmnDefHousingWorkshopExit_00225").GetRow(0).ReadStringColumn(1).ExtractText();
+            return text.Length > 0 ? text : fallback;
+        }
+        catch
+        {
+            return fallback;
+        }
+    }
+}

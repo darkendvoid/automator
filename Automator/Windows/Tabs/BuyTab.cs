@@ -68,8 +68,8 @@ public sealed class BuyTab : ITab
             "Amount.\n\nVendor: who to buy from.\n" +
             "  Auto: the FC house's staff (a junkmonger, say) if one of them sells it; otherwise a vendor in the " +
             "zone you're in; otherwise the vendor closest to an aetheryte or aethernet shard you've attuned to.\n" +
-            "  FC House: into the FC house with Lifestream (it needs the path to the door set up there, as for " +
-            "\"/li ws\"), then to whichever of the staff sells it.\n" +
+            "  FC House: to the FC workshop with Lifestream (\"/li ws\"), out through the workshop exit into the " +
+            "house, then to whichever of the staff sells it.\n" +
             "  A named vendor: teleports to the attuned aetheryte nearest them, takes the aethernet to the " +
             "nearest shard if that's closer, then walks there with vnavmesh.\n\n" +
             "Each vendor is visited once, buying everything on the list that's going to them, 99 at a time.");

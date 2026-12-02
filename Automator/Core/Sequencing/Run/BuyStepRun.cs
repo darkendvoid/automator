@@ -53,6 +53,7 @@ public sealed unsafe class BuyStepRun : IStepRun
     private readonly IObjectTable objects;
     private readonly IClientState clientState;
     private readonly Func<Trip, IStepRun> travelTo;
+    private readonly Func<IStepRun> toFcHouse;
     private readonly Action<LogLevel, string> log;
 
     private readonly List<Visit> visits = new();
@@ -83,7 +84,7 @@ public sealed unsafe class BuyStepRun : IStepRun
 
     public BuyStepRun(IReadOnlyList<BuyEntry> list, VendorCatalog catalog, ShopScreens shops, ShopExit exit,
         LifestreamIpc lifestream, VnavmeshIpc vnavmesh, IObjectTable objects, IClientState clientState,
-        Func<Trip, IStepRun> travelTo, Action<LogLevel, string> log)
+        Func<Trip, IStepRun> travelTo, Func<IStepRun> toFcHouse, Action<LogLevel, string> log)
     {
         this.list = list;
         this.catalog = catalog;
@@ -94,6 +95,7 @@ public sealed unsafe class BuyStepRun : IStepRun
         this.objects = objects;
         this.clientState = clientState;
         this.travelTo = travelTo;
+        this.toFcHouse = toFcHouse;
         this.log = log;
     }
 
@@ -262,7 +264,7 @@ public sealed unsafe class BuyStepRun : IStepRun
         var spot = visit.Spot;
         if (spot == null)
         {
-            travel = travelTo(Trip.To(Destination.FcHouse, lifestream, clientState));
+            travel = toFcHouse();
         }
         else
         {
