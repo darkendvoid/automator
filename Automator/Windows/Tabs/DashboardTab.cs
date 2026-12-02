@@ -1,7 +1,6 @@
 using System.Numerics;
 using System;
 using Automator.Core;
-using Automator.Core.Lists;
 using Automator.UI;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
@@ -63,12 +62,12 @@ public sealed class DashboardTab : ITab
 
         ImGui.Spacing();
         ImGui.PushTextWrapPos(0);
-        ImGui.TextDisabled("Start runs the chosen automation over and over until you stop it, with the chosen Sell and Buy lists. " +
-                           "Choosing here also switches the Automate, Sell and Buy tabs.");
+        ImGui.TextDisabled("Start runs the chosen automation over and over until you stop it. Choosing one here also " +
+                           "switches the Automate tab. Each Sell and Buy step picks its own list in the sequence.");
         ImGui.PopTextWrapPos();
     }
 
-    /// <summary>The automation (a saved sequence) and the Sell and Buy lists a run uses.</summary>
+    /// <summary>The automation (a saved sequence) a run uses.</summary>
     private void DrawChoices()
     {
         var scale = ImGuiHelpers.GlobalScale;
@@ -93,14 +92,6 @@ public sealed class DashboardTab : ITab
                 }
             }
         }
-
-        Label("Sell list", labelW);
-        ImGui.SetNextItemWidth(-1);
-        ListBar<SellListData>.Combo(plugin.SellLists, "##dashSell");
-
-        Label("Buy list", labelW);
-        ImGui.SetNextItemWidth(-1);
-        ListBar<BuyListData>.Combo(plugin.BuyLists, "##dashBuy");
     }
 
     private static void Label(string text, float width)

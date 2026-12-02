@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using Automator.Core.Lists;
 using Automator.Core.Sequencing;
 using Automator.UI;
 using Dalamud.Bindings.ImGui;
@@ -256,6 +257,17 @@ public sealed class SequenceEditor
                 case StepParameter.CraftList:
                     CraftListPicker(node, inner);
                     break;
+                case StepParameter.SellList:
+                    OwnListPicker(node, inner, plugin.SellLists, "Sell");
+                    break;
+                case StepParameter.BuyList:
+                    if (node.StepType != "buy")
+                    {
+                        ImGui.AlignTextToFramePadding();
+                        ImGui.TextDisabled("Near the scrip cap, buy from");
+                    }
+                    OwnListPicker(node, inner, plugin.BuyLists, "Buy");
+                    break;
                 default:
                     ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + inner);
                     ImGui.TextDisabled(def.Description);
@@ -323,6 +335,49 @@ public sealed class SequenceEditor
         }
         if (node.Parameter != null && current == null && lists.Count > 0)
             ImGui.TextColored(Theme.Orange, "That list isn't in Artisan any more.");
+    }
+
+    /// <summary>
+    /// A Sell or Buy list for the step: one of Automator's own lists, or none for whichever the tab is on when the
+    /// step runs.
+    /// </summary>
+    private void OwnListPicker<T>(SequenceNode node, float width, ListBook<T> book, string kind) where T : class, INamedList
+    {
+        var current = book.For(node.Parameter);
+        var preview = node.Parameter == null
+            ? $"The {kind} tab's list ({book.Active.Name})"
+            : current?.Name ?? $"{node.ParameterLabel} (deleted)";
+        ImGui.SetNextItemWidth(width);
+        using (var combo = ImRaii.Combo($"##{kind}List", preview))
+        {
+            if (combo)
+            {
+                if (ImGui.Selectable($"The {kind} tab's list ({book.Active.Name})##tab", node.Parameter == null))
+                {
+                    node.Parameter = null;
+                    node.ParameterLabel = null;
+                    plugin.SaveConfig();
+                }
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip($"Whichever list the {kind} tab is on when the step runs.");
+                ImGui.Separator();
+                foreach (var l in book.All)
+                {
+                    var n = l.ItemCount();
+                    if (!ImGui.Selectable($"{l.Name}  ({n} item{(n == 1 ? "" : "s")})##{l.Id}", node.Parameter == l.Id.ToString())) continue;
+                    node.Parameter = l.Id.ToString();
+                    node.ParameterLabel = l.Name;
+                    plugin.SaveConfig();
+                }
+            }
+        }
+        if (node.Parameter != null && current == null)
+            ImGui.TextColored(Theme.Orange, $"That {kind} list was deleted.");
+        else if (current != null && node.Parameter != null && node.ParameterLabel != current.Name)
+        {
+            node.ParameterLabel = current.Name; // renamed on its tab
+            plugin.SaveConfig();
+        }
     }
 
     // ---------------------------------------------------------------- shared pieces
@@ -492,7 +547,22 @@ public sealed class SequenceEditor
     {
         SequenceNode? node = null;
         if (item.NewLoop is { } kind) node = SequenceNode.NewLoop(kind);
-        else if (item.NewStep is { } step) node = SequenceNode.NewStep(step);
+        else if (item.NewStep is { } step)
+        {
+            node = SequenceNode.NewStep(step);
+            // A new Sell or Buy block starts on the list its tab is on now, so switching that tab later doesn't change it.
+            INamedList? start = StepCatalog.Get(step)?.Parameter switch
+            {
+                StepParameter.SellList => plugin.SellLists.Active,
+                StepParameter.BuyList => plugin.BuyLists.Active,
+                _ => null,
+            };
+            if (start != null)
+            {
+                node.Parameter = start.Id.ToString();
+                node.ParameterLabel = start.Name;
+            }
+        }
         else if (item.Existing is { } id && Sequence.Locate(id) is var (from, fromIndex))
         {
             node = from[fromIndex];

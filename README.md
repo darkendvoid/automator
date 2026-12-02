@@ -14,9 +14,9 @@ tab, gets a scroll bar only when its content doesn't fit. The title bar button s
   update, the plugin-change event), hides the floating window, blocks Start / Pause / Stop and installs, and
   greys out the tabs. On hooks everything up again. It is remembered between sessions; `/automator on` and
   `/automator off` do the same.
-- **Dashboard**: current state, elapsed time, Start / Pause / Stop, pickers for the **Automation** (a saved
-  sequence), **Sell list** and **Buy list** a run uses (choosing one also switches the Automate, Sell or Buy tab;
-  locked while running), and an activity log. A run logs which sequence and lists it is using.
+- **Dashboard**: current state, elapsed time, Start / Pause / Stop, a picker for the **Automation** (a saved
+  sequence; choosing one loads it onto the Automate tab, asking first if that has unsaved changes; locked while
+  running), and an activity log.
 - **Automate**: build a sequence of loops and automations by drag and drop (see below). **Start** runs it.
   Gather, Craft, Sell and Buy run so far; the other automations are skipped.
 - **Sell**: the Sell lists (see below), and **Sell now** to run the one in use once.
@@ -116,7 +116,10 @@ Three columns:
     bigger steps).
 - Steps (blue) carry their choice: **Gather** picks a GatherBuddy Reborn auto-gather list (read from its
   `auto_gather_lists.json`, since it has no IPC for them), **Craft** picks an Artisan crafting list
-  (`Artisan.GetLists` IPC).
+  (`Artisan.GetLists` IPC), **Sell** and **Buy** pick one of the Sell or Buy tab's lists, and the two Collectable
+  Turn-in steps pick the Buy list they spend scrips with near the cap. A new Sell or Buy block starts on the list
+  its tab is on; *The Sell/Buy tab's list* instead follows whatever the tab is on when the step runs (what
+  sequences from before 0.18 use). Each step logs which list it's using; a deleted list stops the run from starting.
 - Drag a block by its header to move it; drop it on the automations column to remove it. Each block has duplicate
   and remove buttons. Ctrl+click *Clear* empties the sequence.
 
@@ -144,7 +147,7 @@ moving).
 | Step | What it does | Done when |
 | --- | --- | --- |
 | **Gather** | Switches on only the chosen list in GatherBuddy Reborn (the others go off for the duration and are put back afterwards) and turns auto-gather on | the inventory holds every quantity on the list (NQ + HQ, as GatherBuddy Reborn counts); each item is logged as it reaches its quantity. Auto-gather then stays on until the character leaves the gathering window (up to 60 seconds), so the node in hand is finished. When everything still needed is on timed nodes or fish that are down, it asks GatherBuddy Reborn when the next comes up and waits for it (the status shows which and when), as long as that's within the Settings tab's *Wait for timed nodes up to* (90 minutes by default; an Eorzean day is 70). It moves on, with a warning, if auto-gather is turned off, if the next window is further off than that, if an item has been up 10 minutes without being gathered, or if it has had nothing to gather for 15 minutes with nothing timed due |
-| **Turn In Gathered Collectables** / **Turn In Crafted Collectables** | Hands the collectables in the bags (gathered: Miner, Botanist, Fisher; crafted: the eight crafters) to the collectable appraiser: the one this character has unlocked (*Inscrutable Tastes*, and later quests for Idyllshire, Rhalgr's Reach, Eulmore, Radz-at-Han and Solution Nine) that's closest to an attuned aetheryte, or one in the zone you're in. Travels and walks there like Buy, opens the appraiser's window, then for each collectable picks its job tab and the item and trades it, logging the scrips it earned. Collectables below the appraiser's lowest collectability stay in the bags (logged at the start). Before a hand-in that would take a scrip over its cap (or when the appraiser warns that it would), it answers No, leaves, runs the Buy tab's rows priced in that scrip at a scrip exchange, and comes back. If there are no such rows, or buying them didn't make room, it stops with an error rather than lose scrips | No collectables of its kind the appraiser takes are left in the bags. The summary gives the scrips earned |
+| **Turn In Gathered Collectables** / **Turn In Crafted Collectables** | Hands the collectables in the bags (gathered: Miner, Botanist, Fisher; crafted: the eight crafters) to the collectable appraiser: the one this character has unlocked (*Inscrutable Tastes*, and later quests for Idyllshire, Rhalgr's Reach, Eulmore, Radz-at-Han and Solution Nine) that's closest to an attuned aetheryte, or one in the zone you're in. Travels and walks there like Buy, opens the appraiser's window, then for each collectable picks its job tab and the item and trades it, logging the scrips it earned. Collectables below the appraiser's lowest collectability stay in the bags (logged at the start). Before a hand-in that would take a scrip over its cap (or when the appraiser warns that it would), it answers No, leaves, runs the rows of the step's Buy list priced in that scrip at a scrip exchange, and comes back. If there are no such rows, or buying them didn't make room, it stops with an error rather than lose scrips | No collectables of its kind the appraiser takes are left in the bags. The summary gives the scrips earned |
 | **Grand Company Turn-in** | Sends `/autoretainer deliver`: AutoRetainer travels to your Grand Company with Lifestream (`/li gc`), spends seals at the quartermaster by its exchange plan and hands in Expert Delivery items at the personnel officer, repeating until nothing is left. Needs AutoRetainer and Lifestream, a Grand Company, and the character's GC delivery mode in AutoRetainer not *Disabled*. Pause and Stop call `AutoRetainer.PluginState.AbortAllTasks`, stop Lifestream and vnavmesh and close the delivery windows; Resume asks again | AutoRetainer (`PluginState.IsBusy`) has been idle for 5 seconds. Fails if it hasn't started within 20 seconds (it says why in chat), or after 30 minutes |
 | **Craft** | With *Teleport Prior To Crafting* on (Settings → General), first travels with Lifestream and waits until the character has arrived (FC Workshop: `/li ws` through `Lifestream.ExecuteCommand`; skipped when already in a workshop). Before each try it closes crafting and gathering windows and stops movement (Lifestream abort, vnavmesh stop). A try has failed only when the trip has gone completely quiet outside the workshop for 10 seconds (Lifestream idle, no vnavmesh path, no zone change, the character still and not casting), since Lifestream reports itself idle for moments between its own tasks; or after 3 minutes. After 3 failed tries the run stops with an error. Then starts the chosen Artisan list (`Artisan.StartListById`) | Artisan has finished the list. If Artisan pauses the list on its own for 30 seconds (usually out of materials), the list is cancelled and the sequence moves on |
 
@@ -167,8 +170,8 @@ couldn't cancel is left paused in Artisan.
 
 ## Sell tab
 
-There can be several Sell lists. The bar on top picks the one in use (also on the Dashboard), which the tab shows
-and runs use, and has **New**, **Duplicate** (a copy of the list in use, switched to), **Rename** and **Delete**
+There can be several Sell lists. The bar on top picks the one the tab shows (and that *Sell now* and Sell steps set to
+follow the tab use), and has **New**, **Duplicate** (a copy of the list in use, switched to), **Rename** and **Delete**
 (Ctrl+click; the last list stays). Lists are saved with the configuration as they're edited. The single Sell list
 of earlier versions becomes the first, "Sell list".
 
@@ -197,9 +200,9 @@ Old sequences with *Sell on Market* or *Sell to NPC* steps load with the single 
 
 ## Buy tab
 
-Buy lists work like Sell lists: several of them, the one in use picked on the tab or the Dashboard, and **New**,
-**Duplicate**, **Rename** and **Delete**. The earlier single list becomes "Buy list". Collectable Turn-in spends
-scrips with the Buy list in use.
+Buy lists work like Sell lists: several of them, the one shown picked on the tab, and **New**,
+**Duplicate**, **Rename** and **Delete**. The earlier single list becomes "Buy list". Each Buy and Collectable Turn-in
+step in a sequence picks its own Buy list.
 
 A list of items to keep topped up from NPC vendors, for gil, Grand Company seals or scrips: **Item**
 (searchable, and only items some NPC sells for gil, a Grand Company quartermaster trades for seals, or a scrip

@@ -7,6 +7,7 @@ using Automator.Integrations.AutoRetainer;
 using Automator.Integrations.GatherBuddy;
 using Automator.Core.Buying;
 using Automator.Core.Collectables;
+using Automator.Core.Lists;
 using Automator.Core.Selling;
 using Automator.Integrations.Lifestream;
 
@@ -113,7 +114,6 @@ public sealed class SequenceRunner : IAutomation
             c.Stop(problems.Count == 1 ? $"Can't start: {problems[0]}" : $"Can't start: {problems.Count} problems (see the Dashboard log)");
             return;
         }
-        LogLists(c);
         frames.Add(new Frame(nodes, null, DateTime.Now));
         round = 1;
         waitForCharacter = true;
@@ -324,19 +324,20 @@ public sealed class SequenceRunner : IAutomation
             => new GatherStepRun(plugin.GatherBuddy, plugin.GatherLists, list, c.Activity.Add, plugin.Items.NameOf, Plugin.Condition,
                 () => TimeSpan.FromMinutes(plugin.Configuration.MaxTimedWaitMinutes)),
         "craft" when int.TryParse(node.Parameter, out var id) => CraftRun(c, id, node.ParameterLabel ?? $"list {id}"),
-        "sell" => SellRun(c),
-        "buy" => BuyRun(c),
-        "collectables-gathered" => CollectablesRun(c, CollectableKind.Gathered),
-        "collectables-crafted" => CollectablesRun(c, CollectableKind.Crafted),
+        "sell" when plugin.SellLists.For(node.Parameter) is { } list => SellRun(c, list),
+        "buy" when plugin.BuyLists.For(node.Parameter) is { } list => BuyRun(c, list),
+        "collectables-gathered" when plugin.BuyLists.For(node.Parameter) is { } list => CollectablesRun(c, CollectableKind.Gathered, list),
+        "collectables-crafted" when plugin.BuyLists.For(node.Parameter) is { } list => CollectablesRun(c, CollectableKind.Crafted, list),
         "gc-turnin" => new GcTurnInStepRun(plugin.AutoRetainer.Ipc, plugin.Lifestream, plugin.Vnavmesh, plugin.GameUi, Plugin.CommandManager),
         _ => null,
     };
 
-    /// <summary>The Sell step: the Sell tab's list as it is now, sold at the bell of the Retainer Location.</summary>
-    private IStepRun SellRun(AutomationController c)
+    /// <summary>The Sell step: its Sell list as it is now, sold at the bell of the Retainer Location.</summary>
+    private IStepRun SellRun(AutomationController c, SellListData sell)
     {
         var cfg = plugin.Configuration;
-        var list = plugin.SellLists.Active.Items.Select(e => new SellEntry
+        c.Activity.Add(LogLevel.Info, $"Selling the Sell list \"{sell.Name}\"");
+        var list = sell.Items.Select(e => new SellEntry
         {
             Id = e.Id, ItemId = e.ItemId, ItemName = e.ItemName, Target = e.Target, Amount = e.Amount, Price = e.Price,
         }).ToList();
@@ -345,10 +346,14 @@ public sealed class SequenceRunner : IAutomation
             Plugin.ObjectTable, plugin.Items.NameOf, c.Activity.Add);
     }
 
-    /// <summary>The Buy step: the Buy tab's list as it is now.</summary>
-    private IStepRun BuyRun(AutomationController c) => BuyRun(c, BuyListCopy());
+    /// <summary>The Buy step: its Buy list as it is now.</summary>
+    private IStepRun BuyRun(AutomationController c, BuyListData buy)
+    {
+        c.Activity.Add(LogLevel.Info, $"Buying the Buy list \"{buy.Name}\"");
+        return BuyRun(c, Copy(buy));
+    }
 
-    private List<BuyEntry> BuyListCopy() => plugin.BuyLists.Active.Items.Select(e => new BuyEntry
+    private static List<BuyEntry> Copy(BuyListData buy) => buy.Items.Select(e => new BuyEntry
     {
         Id = e.Id, ItemId = e.ItemId, ItemName = e.ItemName, Vendor = e.Vendor, Amount = e.Amount,
     }).ToList();
@@ -360,14 +365,14 @@ public sealed class SequenceRunner : IAutomation
             Plugin.ObjectTable, Plugin.ClientState, trip => Travel(c, trip), () => GoTo(c, Destination.FcHouse), c.Activity.Add);
     }
 
-    /// <summary>The Craft step, with the trip from Settings' "Teleport Prior To Crafting" first when it's on.</summary>
-    /// <summary>A Collectable Turn-in step: to the nearest appraiser, spending scrips with the Buy list before the cap.</summary>
-    private IStepRun CollectablesRun(AutomationController c, CollectableKind kind)
-        => new CollectableTurnInStepRun(kind, plugin.Vendors, plugin.Deals, BuyListCopy(), plugin.Collectables, plugin.Shops, plugin.ShopExit,
+    /// <summary>A Collectable Turn-in step: to the nearest appraiser, spending scrips with its Buy list before the cap.</summary>
+    private IStepRun CollectablesRun(AutomationController c, CollectableKind kind, BuyListData buy)
+        => new CollectableTurnInStepRun(kind, plugin.Vendors, plugin.Deals, Copy(buy), plugin.Collectables, plugin.Shops, plugin.ShopExit,
             (spot, opened) => new VisitNpcRun(spot, opened, plugin.Vendors, plugin.Shops, plugin.Lifestream, plugin.Vnavmesh,
                 Plugin.ObjectTable, Plugin.ClientState, trip => Travel(c, trip), m => c.Activity.Add(LogLevel.Info, m)),
             rows => BuyRun(c, rows), c.Activity.Add);
 
+    /// <summary>The Craft step, with the trip from Settings' "Teleport Prior To Crafting" first when it's on.</summary>
     private IStepRun CraftRun(AutomationController c, int listId, string listName)
     {
         var craft = new CraftStepRun(plugin.Artisan, listId, listName);
@@ -454,11 +459,11 @@ public sealed class SequenceRunner : IAutomation
                     break;
                 case "sell":
                     runnable++;
-                    CheckSell(problems);
+                    CheckSell(node, problems);
                     break;
                 case "buy":
                     runnable++;
-                    CheckBuy(problems);
+                    CheckBuy(node, problems);
                     break;
                 case "gc-turnin":
                     runnable++;
@@ -466,7 +471,7 @@ public sealed class SequenceRunner : IAutomation
                     break;
                 case "collectables-gathered" or "collectables-crafted":
                     runnable++;
-                    CheckCollectables(problems);
+                    CheckCollectables(node, problems);
                     break;
                 default:
                     unsupported.Add(StepName(node));
@@ -481,23 +486,14 @@ public sealed class SequenceRunner : IAutomation
         return problems.Distinct().ToList();
     }
 
-    /// <summary>Names the Buy and Sell lists the run will use, when it has a step that uses them.</summary>
-    private void LogLists(AutomationController c)
-    {
-        var steps = All(nodes).Select(n => n.StepType).ToHashSet();
-        var used = new List<string>();
-        if (!once && plugin.Configuration.SequenceName is { } seq) used.Add($"sequence \"{seq}\"");
-        if (steps.Contains("sell")) used.Add($"Sell list \"{plugin.SellLists.Active.Name}\"");
-        if (steps.Contains("buy") || steps.Contains("collectables-gathered") || steps.Contains("collectables-crafted"))
-            used.Add($"Buy list \"{plugin.BuyLists.Active.Name}\"");
-        if (used.Count > 0) c.Activity.Add(LogLevel.Info, $"Using {string.Join(", ", used)}");
-    }
-
-    private void CheckSell(List<string> problems)
+    private void CheckSell(SequenceNode node, List<string> problems)
     {
         var cfg = plugin.Configuration;
-        if (!plugin.SellLists.Active.Items.Any(e => e.ItemId != 0))
-            problems.Add($"Sell: the Sell list \"{plugin.SellLists.Active.Name}\" is empty.");
+        var list = plugin.SellLists.For(node.Parameter);
+        if (list == null)
+            problems.Add($"A Sell step's list \"{node.ParameterLabel}\" was deleted; pick another on the Automate tab.");
+        else if (!list.Items.Any(e => e.ItemId != 0))
+            problems.Add($"Sell: the Sell list \"{list.Name}\" is empty.");
         if (!plugin.Dependencies.IsLoaded(LifestreamIpc.InternalName))
             problems.Add($"Sell needs Lifestream to get to the Retainer Location ({DestinationText.Name(cfg.RetainerLocation)}), and it isn't installed or enabled (Plugins tab).");
         if (!plugin.Dependencies.IsLoaded("vnavmesh"))
@@ -515,8 +511,10 @@ public sealed class SequenceRunner : IAutomation
             problems.Add("Grand Company Turn-in: this character isn't in a Grand Company.");
     }
 
-    private void CheckCollectables(List<string> problems)
+    private void CheckCollectables(SequenceNode node, List<string> problems)
     {
+        if (plugin.BuyLists.For(node.Parameter) == null)
+            problems.Add($"A Collectable Turn-in step's Buy list \"{node.ParameterLabel}\" was deleted; pick another on the Automate tab.");
         if (!plugin.Dependencies.IsLoaded(LifestreamIpc.InternalName))
             problems.Add("Collectable Turn-in needs Lifestream to travel to the appraiser, and it isn't installed or enabled (Plugins tab).");
         if (!plugin.Dependencies.IsLoaded("vnavmesh"))
@@ -525,10 +523,13 @@ public sealed class SequenceRunner : IAutomation
             problems.Add("Collectable Turn-in: the game data is still loading; try again in a few seconds.");
     }
 
-    private void CheckBuy(List<string> problems)
+    private void CheckBuy(SequenceNode node, List<string> problems)
     {
-        if (!plugin.BuyLists.Active.Items.Any(e => e.ItemId != 0))
-            problems.Add($"Buy: the Buy list \"{plugin.BuyLists.Active.Name}\" is empty.");
+        var list = plugin.BuyLists.For(node.Parameter);
+        if (list == null)
+            problems.Add($"A Buy step's list \"{node.ParameterLabel}\" was deleted; pick another on the Automate tab.");
+        else if (!list.Items.Any(e => e.ItemId != 0))
+            problems.Add($"Buy: the Buy list \"{list.Name}\" is empty.");
         if (!plugin.Dependencies.IsLoaded(LifestreamIpc.InternalName))
             problems.Add("Buy needs Lifestream to travel to vendors, and it isn't installed or enabled (Plugins tab).");
         if (!plugin.Dependencies.IsLoaded("vnavmesh"))

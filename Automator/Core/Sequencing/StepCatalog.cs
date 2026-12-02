@@ -15,6 +15,12 @@ public enum StepParameter
 
     /// <summary>An Artisan crafting list, by id.</summary>
     CraftList,
+
+    /// <summary>One of the Sell tab's lists, by id; none means the one the Sell tab is on.</summary>
+    SellList,
+
+    /// <summary>One of the Buy tab's lists, by id; none means the one the Buy tab is on.</summary>
+    BuyList,
 }
 
 /// <summary>An automation that can be dragged into a sequence.</summary>
@@ -48,16 +54,20 @@ public static class StepCatalog
             StepParameter.CraftList, "Artisan"),
 
         new("collectables-gathered", "Turn In Gathered Collectables", "Turn-ins", FontAwesomeIcon.Award, Violet,
-            "Hand Miner, Botanist and Fisher collectables to the nearest collectable appraiser for scrips. Near the scrip cap, buys the Buy rows priced in that scrip first."),
+            "Hand Miner, Botanist and Fisher collectables to the nearest collectable appraiser for scrips. Near the scrip cap, buys the rows of the chosen Buy list priced in that scrip first.",
+            StepParameter.BuyList),
         new("collectables-crafted", "Turn In Crafted Collectables", "Turn-ins", FontAwesomeIcon.Award, Violet,
-            "Hand crafted collectables to the nearest collectable appraiser for scrips. Near the scrip cap, buys the Buy rows priced in that scrip first."),
+            "Hand crafted collectables to the nearest collectable appraiser for scrips. Near the scrip cap, buys the rows of the chosen Buy list priced in that scrip first.",
+            StepParameter.BuyList),
         new("gc-turnin", "Grand Company Turn-in", "Turn-ins", FontAwesomeIcon.Flag, Blue,
             "AutoRetainer's Grand Company delivery: Expert Delivery hand-ins and its seal exchange plan."),
 
         new("sell", "Sell", "Buying & selling", FontAwesomeIcon.Coins, Gold,
-            "Sell the Sell tab's list through your retainers: NPC items to a vendor first, then Market items listed."),
+            "Sell a Sell list through your retainers: NPC items to a vendor first, then Market items listed.",
+            StepParameter.SellList),
         new("buy", "Buy", "Buying & selling", FontAwesomeIcon.ShoppingCart, Lime,
-            "Top up the Buy tab's list from NPC vendors: travels to each vendor and buys what's missing."),
+            "Top up a Buy list from NPC vendors: travels to each vendor and buys what's missing.",
+            StepParameter.BuyList),
     ];
 
     public static StepDefinition? Get(string id) => All.FirstOrDefault(s => s.Id == Migrate(id));

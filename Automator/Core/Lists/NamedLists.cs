@@ -99,6 +99,16 @@ public sealed class ListBook<T> where T : class, INamedList
         }
     }
 
+    /// <summary>
+    /// The list a sequence step names (its id, as text), or the one in use when it names none. Null when the
+    /// named list was deleted.
+    /// </summary>
+    public T? For(string? id)
+    {
+        if (id == null) return Active;
+        return Guid.TryParse(id, out var g) ? All.FirstOrDefault(l => l.Id == g) : null;
+    }
+
     public void Select(Guid id)
     {
         if (id == getActive() || lists().All(l => l.Id != id)) return;
