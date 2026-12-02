@@ -22,6 +22,13 @@ public sealed class MainWindow : Window
     private bool drew;
     private bool seenFrame;
     private bool restoringCollapsed;
+    private bool restoredWithoutFocus;
+
+    // A change in collapsed is only remembered once it has held this many frames in a row (about half a second),
+    // so a one-off frame without a Draw (a hitch, the window appearing) isn't taken for collapsing it.
+    private const int SteadyFrames = 30;
+    private bool? pendingCollapsed;
+    private int pendingFrames;
 
     public MainWindow(Plugin plugin) : base("Automator###AutomatorMain")
     {
@@ -45,6 +52,13 @@ public sealed class MainWindow : Window
 
         // Back the way it was left: closed, open, or open and collapsed.
         IsOpen = plugin.Configuration.MainWindowOpen;
+        if (IsOpen)
+        {
+            // Reopened on its own: don't take keyboard focus, or the Esc meant for whatever you're using (the
+            // plugin installer, after an update) would close this window instead.
+            Flags |= ImGuiWindowFlags.NoFocusOnAppearing;
+            restoredWithoutFocus = true;
+        }
         if (IsOpen && plugin.Configuration.MainWindowCollapsed)
         {
             Collapsed = true;
@@ -83,7 +97,12 @@ public sealed class MainWindow : Window
                 Collapsed = null;
                 restoringCollapsed = false;
             }
-            Remember(true, !drew);
+            if (restoredWithoutFocus)
+            {
+                Flags &= ~ImGuiWindowFlags.NoFocusOnAppearing;
+                restoredWithoutFocus = false;
+            }
+            NoteCollapsed(!drew);
         }
         seenFrame = true;
         drew = false;
@@ -92,7 +111,26 @@ public sealed class MainWindow : Window
     public override void OnClose()
     {
         seenFrame = false;
+        pendingCollapsed = null;
         Remember(false, plugin.Configuration.MainWindowCollapsed);
+    }
+
+    /// <summary>Remembers a collapsed state once it has held steady (see <see cref="SteadyFrames"/>).</summary>
+    private void NoteCollapsed(bool collapsed)
+    {
+        if (collapsed == plugin.Configuration.MainWindowCollapsed && plugin.Configuration.MainWindowOpen)
+        {
+            pendingCollapsed = null;
+            return;
+        }
+        if (pendingCollapsed != collapsed)
+        {
+            pendingCollapsed = collapsed;
+            pendingFrames = 0;
+        }
+        if (++pendingFrames < SteadyFrames) return;
+        pendingCollapsed = null;
+        Remember(true, collapsed);
     }
 
     private void Remember(bool open, bool collapsed)
@@ -102,6 +140,7 @@ public sealed class MainWindow : Window
         cfg.MainWindowOpen = open;
         cfg.MainWindowCollapsed = collapsed;
         plugin.SaveConfig();
+        Plugin.Log.Information("Main window remembered as {State}", !open ? "closed" : collapsed ? "collapsed" : "open");
     }
 
     public override void PreDraw() => Theme.Push();
