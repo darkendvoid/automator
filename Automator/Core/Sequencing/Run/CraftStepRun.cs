@@ -1,11 +1,19 @@
 using System;
+using System.Collections.Generic;
+using System.Numerics;
+using Automator.Core.GameData;
 using Automator.Integrations.Artisan;
+using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Plugin.Services;
 
 namespace Automator.Core.Sequencing.Run;
 
 /// <summary>
 /// Craft: starts an Artisan crafting list and waits for Artisan to finish it. If Artisan pauses the list
-/// on its own for a while (out of materials, usually), the list is cancelled and the sequence moves on.
+/// on its own for a while (out of materials, usually), the list is cancelled and the sequence moves on. The same
+/// when Artisan keeps the list running but crafts nothing for a while (it does that when it won't craft a recipe,
+/// for want of food or a potion). Before starting, the list isn't started at all when Artisan is set to use food,
+/// potions or manuals the character doesn't have.
 /// </summary>
 public sealed class CraftStepRun : IStepRun
 {
@@ -13,7 +21,19 @@ public sealed class CraftStepRun : IStepRun
     private static readonly TimeSpan SelfPauseLimit = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan IdleToFinish = TimeSpan.FromSeconds(2);
 
+    /// <summary>
+    /// How long the list may run with nothing happening (no synthesis, repair or materia window, no crafting
+    /// action, the character not moving) before it counts as stuck.
+    /// </summary>
+    private static readonly TimeSpan StallLimit = TimeSpan.FromSeconds(90);
+
+    private static readonly string[] WorkWindows = ["Synthesis", "SynthesisSimple", "Repair", "Materialize", "MaterializeDialog"];
+
     private readonly ArtisanIpc artisan;
+    private readonly Func<List<string>> missingConsumables;
+    private readonly GameUi ui;
+    private readonly ICondition condition;
+    private readonly IObjectTable objects;
     private readonly int listId;
     private readonly string listName;
 
@@ -23,10 +43,18 @@ public sealed class CraftStepRun : IStepRun
     private DateTime? selfPausedSince;
     private DateTime? idleSince;
     private bool active;
+    private bool skipped;
+    private DateTime lastProgress;
+    private Vector3 lastPosition;
 
-    public CraftStepRun(ArtisanIpc artisan, int listId, string listName)
+    public CraftStepRun(ArtisanIpc artisan, int listId, string listName, Func<List<string>> missingConsumables, GameUi ui,
+        ICondition condition, IObjectTable objects)
     {
         this.artisan = artisan;
+        this.missingConsumables = missingConsumables;
+        this.ui = ui;
+        this.condition = condition;
+        this.objects = objects;
         this.listId = listId;
         this.listName = listName;
     }
@@ -48,12 +76,21 @@ public sealed class CraftStepRun : IStepRun
             Message = "Artisan is already running a list.";
             return;
         }
+        var missing = missingConsumables();
+        if (missing.Count > 0)
+        {
+            Message = $"Not starting {listName}: Artisan is set to use {string.Join("; ", missing)}, and there's " +
+                      "none in the bags (nor the buff up). Artisan wouldn't craft those.";
+            skipped = true;
+            return;
+        }
         Message = artisan.StartList(listId) is { } why ? $"Artisan wouldn't start {listName}: {why}" : null;
         active = Message == null;
     }
 
     public StepOutcome Tick(DateTime now)
     {
+        if (skipped) return StepOutcome.DoneWithWarning;
         if (Message != null && !active) return StepOutcome.Failed;
 
         var running = artisan.ListRunning;
@@ -69,6 +106,7 @@ public sealed class CraftStepRun : IStepRun
             if (running == true)
             {
                 seenRunning = true;
+                lastProgress = now;
             }
             else if (now - startedAt > StartTimeout)
             {
@@ -97,6 +135,7 @@ public sealed class CraftStepRun : IStepRun
 
         if (artisan.ListPaused == true && !pausedByUs)
         {
+            lastProgress = now;
             selfPausedSince ??= now;
             Status = $"{listName}: Artisan paused the list";
             if (now - selfPausedSince > SelfPauseLimit)
@@ -109,8 +148,35 @@ public sealed class CraftStepRun : IStepRun
         }
 
         selfPausedSince = null;
-        Status = $"Crafting {listName}";
+        if (Working()) lastProgress = now;
+        if (now - lastProgress > StallLimit)
+        {
+            Stop();
+            Message = $"Artisan kept {listName} running but crafted nothing for {StallLimit.TotalSeconds:0} seconds " +
+                      "(missing food or a potion? Artisan's log says why); cancelled it and moving on.";
+            return StepOutcome.DoneWithWarning;
+        }
+        Status = now - lastProgress > TimeSpan.FromSeconds(15)
+            ? $"{listName}: Artisan isn't crafting ({(now - lastProgress).TotalSeconds:0}s)"
+            : $"Crafting {listName}";
         return StepOutcome.Running;
+    }
+
+    /// <summary>Something is happening: a synthesis, repair or materia window, a crafting action, a load, a step taken.</summary>
+    private bool Working()
+    {
+        var moved = false;
+        if (objects.LocalPlayer is { } me)
+        {
+            moved = Vector3.DistanceSquared(me.Position, lastPosition) > 0.09f;
+            lastPosition = me.Position;
+        }
+        if (moved || condition[ConditionFlag.ExecutingCraftingAction] || condition[ConditionFlag.BetweenAreas]
+            || condition[ConditionFlag.BetweenAreas51])
+            return true;
+        foreach (var w in WorkWindows)
+            if (ui.IsVisible(w)) return true;
+        return false;
     }
 
     public void Pause()
@@ -126,6 +192,7 @@ public sealed class CraftStepRun : IStepRun
         artisan.RequestStop(false);
         pausedByUs = false;
         selfPausedSince = null;
+        lastProgress = now;
     }
 
     public void Stop()

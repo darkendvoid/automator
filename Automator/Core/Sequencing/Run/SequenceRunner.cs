@@ -468,7 +468,8 @@ public sealed class SequenceRunner : IAutomation
     /// <summary>The Craft step, with the trip from Settings' "Teleport Prior To Crafting" first when it's on.</summary>
     private IStepRun CraftRun(AutomationController c, int listId, string listName)
     {
-        var craft = new CraftStepRun(plugin.Artisan, listId, listName);
+        var craft = new CraftStepRun(plugin.Artisan, listId, listName, () => plugin.ArtisanConsumables.MissingFor(listId),
+            plugin.GameUi, Plugin.Condition, Plugin.ObjectTable);
         var cfg = plugin.Configuration;
         if (!cfg.TeleportBeforeCrafting) return craft;
         var travel = GoTo(c, cfg.TeleportBeforeCraftingTo);
