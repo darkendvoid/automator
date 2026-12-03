@@ -53,6 +53,7 @@ public sealed class Plugin : IDalamudPlugin
     /// <summary>What food, potions and manuals Artisan's lists need, and whether the character has them.</summary>
     public ArtisanConsumables ArtisanConsumables { get; }
     public ArtisanIpc Artisan { get; }
+    public Integrations.SomethingNeedDoing.SndIpc Snd { get; }
     public GatherBuddyIpc GatherBuddy { get; }
     public LifestreamIpc Lifestream { get; }
     public VnavmeshIpc Vnavmesh { get; }
@@ -105,6 +106,7 @@ public sealed class Plugin : IDalamudPlugin
         ArtisanConsumables = new ArtisanConsumables(new ArtisanSettings(PluginInterface.ConfigDirectory.Parent!, Log),
             DataManager, ObjectTable, PlayerState);
         Artisan = new ArtisanIpc(PluginInterface, Log);
+        Snd = new Integrations.SomethingNeedDoing.SndIpc(PluginInterface, CommandManager, PluginInterface.ConfigDirectory.Parent!, Log);
         Items = new ItemCatalog(DataManager, Log);
         GatherBuddy = new GatherBuddyIpc(PluginInterface, Log);
         Lifestream = new LifestreamIpc(PluginInterface, Log);

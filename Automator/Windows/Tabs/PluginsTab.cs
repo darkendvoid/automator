@@ -110,7 +110,7 @@ public sealed class PluginsTab : ITab
         {
             DependencyState.Loaded => (Theme.Success, $"Installed · v{info.Version}"),
             DependencyState.Disabled => (Theme.Orange, $"Installed, not enabled · v{info.Version}"),
-            _ => (Theme.Orange, "Not installed"),
+            _ => dep.Optional ? (Theme.TextDim, "Not installed (optional)") : (Theme.Orange, "Not installed"),
         };
         ImGui.TextColored(statusColor, status);
 

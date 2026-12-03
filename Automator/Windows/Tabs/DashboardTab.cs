@@ -142,6 +142,7 @@ public sealed class DashboardTab : ITab
         Group("Sold to vendors", s.SoldToVendor.Select(v => (v.Key, $"{v.Value:N0}×")));
         Group("Crafting lists done", s.Crafted.Select(v => (v.Key, $"{v.Value:N0}×")));
         Group("Gathering lists done", s.Gathered.Select(v => (v.Key, $"{v.Value:N0}×")));
+        Group("SND scripts run", s.Scripts.Select(v => (v.Key, $"{v.Value:N0}×")));
     }
 
     private static void Group(string heading, IEnumerable<(string Key, string Value)> rows)

@@ -329,6 +329,9 @@ public sealed class SequenceEditor
                 case StepParameter.Sequence:
                     SequencePicker(node, inner);
                     break;
+                case StepParameter.SndMacro:
+                    SndMacroPicker(node, inner);
+                    break;
                 case StepParameter.BuyList:
                     if (node.StepType != "buy")
                     {
@@ -347,6 +350,45 @@ public sealed class SequenceEditor
             if (def.RequiresPlugin is { } needed && !plugin.Dependencies.IsLoaded(needed))
                 ImGui.TextColored(Theme.Orange, $"Needs {PluginName(needed)} (Plugins tab)");
         }, accentBar: def?.Color, highlight: plugin.Runner.CurrentStep == node.Id);
+    }
+
+    /// <summary>A SomethingNeedDoing macro for Run SomethingNeedDoing Script, kept by id so a rename follows it.</summary>
+    private void SndMacroPicker(SequenceNode node, float width)
+    {
+        var macros = plugin.Snd.Macros;
+        var current = node.Parameter is { } id ? plugin.Snd.Find(id) : null;
+        ImGui.SetNextItemWidth(width);
+        using (var combo = ImRaii.Combo("##sndMacro", current?.Label ?? node.ParameterLabel ?? "Choose a macro..."))
+        {
+            if (combo)
+            {
+                if (macros.Count == 0) ImGui.TextDisabled("SomethingNeedDoing has no macros.");
+                foreach (var m in macros)
+                {
+                    if (ImGui.Selectable($"{m.Label}##{m.Id}", node.Parameter == m.Id))
+                    {
+                        node.Parameter = m.Id;
+                        node.ParameterLabel = m.Name;
+                        plugin.SaveConfig();
+                    }
+                    if (m.Description.Length > 0 && ImGui.IsItemHovered())
+                        ImGui.SetTooltip(m.Description);
+                }
+            }
+        }
+        if (current != null && current.Name != node.ParameterLabel)
+        {
+            node.ParameterLabel = current.Name; // renamed in SND
+            plugin.SaveConfig();
+        }
+        if (node.Parameter != null && current == null && macros.Count > 0)
+            ImGui.TextColored(Theme.Orange, "That macro isn't in SomethingNeedDoing any more.");
+        else
+        {
+            ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + width);
+            ImGui.TextDisabled("Waits for the macro to end: it needs its own way to finish.");
+            ImGui.PopTextWrapPos();
+        }
     }
 
     /// <summary>A saved sequence for Run Sequence to load and run.</summary>

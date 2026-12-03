@@ -44,7 +44,8 @@ tab, gets a scroll bar only when its content doesn't fit. The title bar button s
     Tuliyollal: the major cities with a market board), *Home world only* or *Cheapest world in my data
     center*, *Only travel to save at least* (gil) and, for rows with no max price, the multiple of the Universalis
     average to pay up to.
-- **Plugins**: AutoRetainer, GatherBuddy Reborn, Artisan, vnavmesh and Lifestream as cards. The name button is **green** when the
+- **Plugins**: AutoRetainer, GatherBuddy Reborn, Artisan, vnavmesh and Lifestream as cards, plus SomethingNeedDoing
+  (optional: only the Run SomethingNeedDoing Script step needs it, so Install All Missing leaves it out). The name button is **green** when the
   plugin is installed and loaded (click it to open that plugin's window) and **orange** when it isn't, with a
   separate **Install** button under it (or *Enable in /xlplugins* when it is installed but switched off).
   **Install All Missing** installs every plugin that isn't installed, one after another.
@@ -117,6 +118,8 @@ main window's title bar button.
 | `Core/Market/MarketMath.cs` | which listings to buy: the least gil in total for the amount, or bulk up to Max stack |
 | `Core/Sequencing/Run/LeaveWorkshopRun.cs` | from the FC workshop into the house, through the workshop exit |
 | `Integrations/Lifestream/LifestreamIpc.cs` | Lifestream's travel commands, busy state and abort |
+| `Integrations/SomethingNeedDoing/SndIpc.cs` | SomethingNeedDoing: its macros (live, or from its saved settings), `/snd` run / pause / resume / stop, one macro's state |
+| `Core/Sequencing/Run/SndStepRun.cs` | the Run SomethingNeedDoing Script step: starts the macro and waits for it to end |
 | `Core/Sequencing/Run/TravelStepRun.cs`, `ChainRun.cs`, `LazyRun.cs` | travel before crafting and to a retainer bell; running parts of a step one after another; a part made only when it starts |
 | `Integrations/Artisan/ArtisanIpc.cs` | Artisan's crafting lists over IPC: list them, start, pause, watch, cancel |
 | `UI/Theme.cs` | colours and style (dark slate with a teal accent), pushed around Automator's windows only |
@@ -133,7 +136,7 @@ Three columns:
 
 | Left (narrow) | Middle | Right |
 | --- | --- | --- |
-| Block types: **Repeat**, **While** and **If** | The sequence (gold): blocks run top to bottom, then start again, until stopped | Automations: Gather, Craft; Turn In Gathered Collectables, Turn In Crafted Collectables, Grand Company Turn-in; Sell, Buy, Withdraw Gil; Run Sequence, Stop, Log Out |
+| Block types: **Repeat**, **While** and **If** | The sequence (gold): blocks run top to bottom, then start again, until stopped | Automations: Gather, Craft; Turn In Gathered Collectables, Turn In Crafted Collectables, Grand Company Turn-in; Sell, Buy, Withdraw Gil; Run Sequence, Run SomethingNeedDoing Script, Stop, Log Out |
 
 - Drag a loop or an automation into the sequence, into the gaps between blocks or into a loop. Clicking a loop
   type, or double-clicking an automation, adds it at the end.
@@ -176,7 +179,8 @@ with no list, a Sell, Buy or Collectable Turn-in step whose list was deleted (or
 loop or If block with no item or scrip chosen, a Grand Company Turn-in for a character in no Grand Company, the game data still
 loading, and any plugin a step needs that isn't loaded (GatherBuddy Reborn for Gather; Artisan for Craft, plus
 Lifestream with *Teleport Prior To Crafting*; Lifestream and vnavmesh for Sell, Buy, Withdraw Gil and the
-collectable turn-ins; AutoRetainer and Lifestream for Grand Company Turn-in). A Free Company with no house stops
+collectable turn-ins; AutoRetainer and Lifestream for Grand Company Turn-in; SomethingNeedDoing for Run
+SomethingNeedDoing Script, whose macro must still be in SND). A Free Company with no house stops
 the run. Between steps, before an AutoRetainer handover and before each trip with Lifestream, a crafting log, gathering
 window or materia extraction window left open is closed. A trip Lifestream refused is tried again 3 seconds later
 (3 tries in all). The game's crafting / gathering state decides whether one is really open; a window that ignores its close
@@ -199,6 +203,22 @@ moving).
   or one can start itself over. The sequence it loads is checked like any other before it runs; a problem stops the
   run. A sequence with a Run Sequence step has to be saved before it starts, since loading another would lose its
   unsaved changes. Switching 3 times in a row under 30 seconds apart stops the run as spinning.
+- **Run SomethingNeedDoing Script** picks a SomethingNeedDoing (SND) macro from a dropdown (folder/name, its
+  description as a tooltip; kept by SND's macro id, so renaming it in SND doesn't break the step). It runs the macro
+  as part of the sequence, for plugins Automator doesn't work with itself, and carries on once the macro ends.
+  - **The macro needs its own exit conditions.** Automator waits for it to end however long that takes, with no
+    time limit: a macro that loops forever keeps the sequence on this step forever (until you press Stop).
+  - It starts the macro with SND's `/snd run "name"`, then watches that one macro's state in SND (running, paused,
+    ended). If SND's state can't be read, it falls back to SND's IPC (`IsAnyMacroRunning`), which only says whether
+    *any* macro is running.
+  - If the macro is already running when the step starts, the step waits for it rather than start it twice.
+  - If SND doesn't show the macro running within 15 seconds, the step ends with a warning and the run carries on.
+    SND says why in chat, for example a plugin the macro needs isn't loaded. A macro that ends at once also shows
+    up this way.
+  - Pausing the run (or an AutoRetainer hand-over) pauses the macro with `/snd pause`, and Resume resumes it.
+    Stopping the run stops it with `/snd stop`. A macro paused in SND itself keeps the step waiting until it's
+    resumed there.
+  - Scripts run to their end are counted on the Dashboard under *SND scripts run*.
 - **Stop** ends the run there, as the Stop button does (not an error, so *Log out on error* doesn't apply).
 - **Log Out** ends the run and logs the character out (stop moving, close windows, `/logout`, confirm).
 

@@ -429,6 +429,7 @@ public sealed class SequenceRunner : IAutomation
         "collectables-crafted" when plugin.BuyLists.For(node.Parameter) is { } list => CollectablesRun(c, CollectableKind.Crafted, list),
         "withdraw-gil" => new WithdrawGilStepRun(() => plugin.Configuration.RetainerGilToLeave, GoTo(c, plugin.Configuration.RetainerLocation),
             plugin.RetainerScreens, plugin.RetainerExit, plugin.GameUi, plugin.Vnavmesh, Plugin.ObjectTable, c.Stats, c.Activity.Add),
+        "snd" when node.Parameter is { } macro => new SndStepRun(plugin.Snd, macro, node.ParameterLabel ?? macro),
         "gc-turnin" => new GcTurnInStepRun(plugin.AutoRetainer.Ipc, plugin.Lifestream, plugin.Vnavmesh, plugin.GameUi, Plugin.CommandManager),
         _ => null,
     };
@@ -564,6 +565,7 @@ public sealed class SequenceRunner : IAutomation
             var name = done.ParameterLabel ?? done.Parameter ?? "";
             if (done.StepType == "craft") c.Stats.Craft(name);
             else if (done.StepType == "gather") c.Stats.Gather(name);
+            else if (done.StepType == "snd") c.Stats.Script(name);
         }
         var message = step!.Message;
         step = null;
@@ -641,6 +643,15 @@ public sealed class SequenceRunner : IAutomation
                         problems.Add($"A Run Sequence step's sequence \"{node.Parameter}\" isn't saved any more; pick another on the Automate tab.");
                     if (!once && plugin.SequenceDirty)
                         problems.Add("The sequence has a Run Sequence step, which loads another sequence in its place: save this one first so its unsaved changes aren't lost.");
+                    break;
+                case "snd":
+                    runnable++;
+                    if (node.Parameter == null)
+                        problems.Add("A Run SomethingNeedDoing Script step has no macro chosen.");
+                    else if (!plugin.Dependencies.IsLoaded(Integrations.SomethingNeedDoing.SndIpc.InternalName))
+                        problems.Add("Run SomethingNeedDoing Script needs SomethingNeedDoing, which isn't installed or enabled (Plugins tab).");
+                    else if (plugin.Snd.Macros.Count > 0 && plugin.Snd.Find(node.Parameter) == null)
+                        problems.Add($"The SomethingNeedDoing macro \"{node.ParameterLabel}\" isn't in SND any more; pick another on the Automate tab.");
                     break;
                 case "withdraw-gil":
                     runnable++;

@@ -34,6 +34,7 @@ public sealed class AboutTab : ITab
             Bullet("Lifestream: teleports, the aethernet, world changes, going home.");
             Bullet("vnavmesh: walking to vendors, appraisers, summoning bells and market boards.");
             Bullet("AutoRetainer: retainer ventures (with the integration on) and Grand Company delivery.");
+            Bullet("SomethingNeedDoing (optional): your own macros, as a step, for plugins Automator doesn't work with.");
             Para("Selling and withdrawing gil at a summoning bell, NPC shops, collectable appraisers and the market " +
                  "board are Automator's own: it drives the game's windows itself.");
             Para("The Plugins tab shows which of these are installed and which steps need them.");
@@ -94,6 +95,12 @@ public sealed class AboutTab : ITab
             Term("Run Sequence", "Loads another saved sequence and runs it from the top in place of this one, to chain " +
                                  "sequences together (or start this one over). Save a sequence before running it if it " +
                                  "has one of these: loading another would lose unsaved changes.");
+            Term("Run SomethingNeedDoing Script", "Runs a SomethingNeedDoing macro, picked from a dropdown, as part of the " +
+                                                  "sequence: support for plugins Automator doesn't work with itself. The " +
+                                                  "sequence carries on once the macro ends. Pausing or stopping the run " +
+                                                  "pauses or stops the macro too.");
+            Warning("The macro needs its own exit conditions. Automator waits for it to end with no time limit, so a " +
+                    "macro that never ends keeps the sequence on this step forever, until you press Stop.");
             Term("Stop", "Ends the run there, like the Stop button.");
             Term("Log Out", "Ends the run and logs the character out.");
             Term("Withdraw Gil", "At a summoning bell of the Retainer Location For Buy/Sell, takes each retainer's gil above the " +
@@ -224,6 +231,15 @@ public sealed class AboutTab : ITab
         ImGui.TextColored(Theme.Accent, $"{n}.");
         ImGui.SameLine();
         ImGui.TextUnformatted(text);
+    }
+
+    /// <summary>An indented line in the warning colour, under the term it's about.</summary>
+    private static void Warning(string text)
+    {
+        using (ImRaii.PushIndent(12f))
+        using (ImRaii.PushColor(ImGuiCol.Text, Theme.Orange))
+            ImGui.TextUnformatted(text);
+        ImGui.Spacing();
     }
 
     private static void Term(string term, string text)

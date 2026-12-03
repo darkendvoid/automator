@@ -52,9 +52,12 @@ public sealed class RunStats
     public Dictionary<string, int> Crafted { get; } = new();
     public Dictionary<string, int> Gathered { get; } = new();
 
+    /// <summary>SomethingNeedDoing macros run to their end, by name.</summary>
+    public Dictionary<string, int> Scripts { get; } = new();
+
     public bool IsEmpty => SequenceRuns.Count == 0 && Spent.Count == 0 && Earned.Count == 0 && Bought.Count == 0
                            && Listed.Count == 0 && SoldToVendor.Count == 0 && Withdrawals == 0 && Crafted.Count == 0
-                           && Gathered.Count == 0;
+                           && Gathered.Count == 0 && Scripts.Count == 0;
 
     public void Reset()
     {
@@ -68,6 +71,7 @@ public sealed class RunStats
         SoldToVendor.Clear();
         Crafted.Clear();
         Gathered.Clear();
+        Scripts.Clear();
         GilWithdrawn = 0;
         Withdrawals = 0;
         CollectablesTurnedIn = 0;
@@ -132,6 +136,8 @@ public sealed class RunStats
     public void Craft(string list) => Crafted[list] = Crafted.GetValueOrDefault(list) + 1;
 
     public void Gather(string list) => Gathered[list] = Gathered.GetValueOrDefault(list) + 1;
+
+    public void Script(string macro) => Scripts[macro] = Scripts.GetValueOrDefault(macro) + 1;
 
     private static void Add(Dictionary<string, long> d, string key, long amount) => d[key] = d.GetValueOrDefault(key) + amount;
 }

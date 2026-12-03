@@ -24,6 +24,9 @@ public enum StepParameter
 
     /// <summary>A saved sequence, by name.</summary>
     Sequence,
+
+    /// <summary>A SomethingNeedDoing macro, by its id (its name in the label).</summary>
+    SndMacro,
 }
 
 /// <summary>An automation that can be dragged into a sequence.</summary>
@@ -79,6 +82,10 @@ public static class StepCatalog
         new("run-sequence", "Run Sequence", "Control", FontAwesomeIcon.Forward, Teal,
             "Load another saved sequence and run it from the top, in place of this one: chain sequences together.",
             StepParameter.Sequence),
+        new("snd", "Run SomethingNeedDoing Script", "Control", FontAwesomeIcon.Code, Teal,
+            "Run a SomethingNeedDoing macro as part of the sequence, and carry on once it ends: support for plugins " +
+            "Automator doesn't work with itself. The macro needs its own way to finish, or it runs forever.",
+            StepParameter.SndMacro, "SomethingNeedDoing"),
         new("stop", "Stop", "Control", FontAwesomeIcon.Stop, Red,
             "End the run here, as if Stop were pressed."),
         new("logout", "Log Out", "Control", FontAwesomeIcon.SignOutAlt, Red,

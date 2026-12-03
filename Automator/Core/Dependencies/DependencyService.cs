@@ -133,7 +133,7 @@ public sealed class DependencyService : ISwitchable, IDisposable
     }
 
     public IReadOnlyList<PluginDependency> Missing
-        => All.Where(i => i.State == DependencyState.NotInstalled).Select(i => i.Dependency).ToList();
+        => All.Where(i => i.State == DependencyState.NotInstalled && !i.Dependency.Optional).Select(i => i.Dependency).ToList();
 
     public bool AnyInstalling => !installing.IsEmpty;
 
