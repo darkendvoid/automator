@@ -54,7 +54,7 @@ public sealed class AboutTab : ITab
                     "and Automator's own Buy and Sell lists on their tabs.");
             Step(3, "Automate tab: build a sequence out of actions and blocks, then Save it with a name.");
             Step(4, "Dashboard: pick the sequence and press Start. The Activity log says what it's doing, and " +
-                    "This run counts sequence passes, gil and scrips spent and earned, withdrawals, listings, " +
+                    "This run counts sequence passes, gil and scrips spent and earned, NPC sales, withdrawals, listings, " +
                     "purchases and the lists and scripts finished.");
             Step(5, "Pause or Stop any time from the Dashboard, the floating window or /automator.");
         });

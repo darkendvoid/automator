@@ -55,7 +55,13 @@ public sealed unsafe class SellStepRun : IStepRun
     private IGameObject? bell;
     private string? retainerName;
     private int npcSold;
+    private long npcGil;
     private int listed;
+
+    // The open retainer's gil when last counted, and whether it has sold anything to a vendor since it opened:
+    // until it has, its inventory gil may still be the last retainer's.
+    private long? saleGilMark;
+    private bool soldHere;
 
     private ItemPhase itemPhase;
     private DateTime itemSince;
@@ -134,6 +140,7 @@ public sealed unsafe class SellStepRun : IStepRun
 
     public void Pause()
     {
+        if (phase == Phase.Selling) CountSaleGil();
         if (phase == Phase.Travel) travel?.Pause();
         vnavmesh.StopMoving();
         if (screens.AtBell) exit.Begin();
@@ -159,6 +166,7 @@ public sealed unsafe class SellStepRun : IStepRun
 
     public void Stop()
     {
+        if (phase == Phase.Selling) CountSaleGil();
         if (phase == Phase.Travel) travel?.Stop();
         vnavmesh.StopMoving();
         if (screens.AtBell) exit.Begin();
@@ -319,6 +327,8 @@ public sealed unsafe class SellStepRun : IStepRun
         if (ui.Ready("RetainerSellList") != null)
         {
             itemPhase = ItemPhase.Idle;
+            saleGilMark = RetainerScreens.ActiveRetainerGil();
+            soldHere = false;
             Enter(Phase.Selling, now);
             return StepOutcome.Running;
         }
@@ -382,6 +392,7 @@ public sealed unsafe class SellStepRun : IStepRun
         var slots = RetainerScreens.SlotsOf(entry.ItemId);
         if (npc)
         {
+            CountSaleGil();
             if (slots.Count == 0)
             {
                 stats.SellToVendor(Name(entry));
@@ -465,6 +476,7 @@ public sealed unsafe class SellStepRun : IStepRun
         if (count < countBefore)
         {
             npcSold += countBefore - count;
+            soldHere = true;
             SetItemPhase(ItemPhase.Idle, now); // next stack, if any
             return StepOutcome.Running;
         }
@@ -580,18 +592,32 @@ public sealed unsafe class SellStepRun : IStepRun
     private string Summary()
     {
         var parts = new List<string>();
-        if (npcSold > 0) parts.Add($"sold {npcSold:N0} item{(npcSold == 1 ? "" : "s")} to a vendor");
+        if (npcSold > 0)
+            parts.Add($"sold {npcSold:N0} item{(npcSold == 1 ? "" : "s")} to a vendor" + (npcGil > 0 ? $" for {npcGil:N0} gil" : ""));
         if (listed > 0) parts.Add($"made {listed} market listing{(listed == 1 ? "" : "s")}");
         return parts.Count == 0 ? "Sell: nothing was sold." : $"Sell: {string.Join(", ", parts)}.";
     }
 
     private StepOutcome Fail(string message)
     {
+        if (phase == Phase.Selling) CountSaleGil();
         Message = message;
         failed = true;
         vnavmesh.StopMoving();
         if (screens.AtBell) exit.Begin();
         return StepOutcome.Failed;
+    }
+
+    /// <summary>Adds what the open retainer's gil has grown by since last counted to the run's NPC sales.</summary>
+    private void CountSaleGil()
+    {
+        if (!soldHere || saleGilMark is not { } mark || RetainerScreens.RetainerInventoryGil() is not { } gil) return;
+        if (gil > mark)
+        {
+            npcGil += gil - mark;
+            stats.NpcSaleGil(gil - mark);
+        }
+        saleGilMark = gil;
     }
 
     private string Name(SellEntry e) => e.ItemName ?? itemName(e.ItemId);
@@ -604,6 +630,11 @@ public sealed unsafe class SellStepRun : IStepRun
 
     private void Enter(Phase next, DateTime now)
     {
+        if (phase == Phase.Selling && next != Phase.Selling)
+        {
+            CountSaleGil();
+            saleGilMark = null;
+        }
         phase = next;
         phaseSince = now;
     }

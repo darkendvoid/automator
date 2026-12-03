@@ -44,6 +44,9 @@ public sealed class RunStats
     /// <summary>Items sold to a vendor through a retainer, by how many sales.</summary>
     public Dictionary<string, int> SoldToVendor { get; } = new();
 
+    /// <summary>Gil retainers made selling items to a vendor (it goes to the retainer, not the character).</summary>
+    public long GilFromNpcSales { get; private set; }
+
     public long GilWithdrawn { get; private set; }
     public int Withdrawals { get; private set; }
     public int CollectablesTurnedIn { get; private set; }
@@ -57,7 +60,7 @@ public sealed class RunStats
 
     public bool IsEmpty => SequenceRuns.Count == 0 && Spent.Count == 0 && Earned.Count == 0 && Bought.Count == 0
                            && Listed.Count == 0 && SoldToVendor.Count == 0 && Withdrawals == 0 && Crafted.Count == 0
-                           && Gathered.Count == 0 && Scripts.Count == 0;
+                           && Gathered.Count == 0 && Scripts.Count == 0 && GilFromNpcSales == 0;
 
     public void Reset()
     {
@@ -72,6 +75,7 @@ public sealed class RunStats
         Crafted.Clear();
         Gathered.Clear();
         Scripts.Clear();
+        GilFromNpcSales = 0;
         GilWithdrawn = 0;
         Withdrawals = 0;
         CollectablesTurnedIn = 0;
@@ -123,6 +127,11 @@ public sealed class RunStats
     }
 
     public void SellToVendor(string item) => SoldToVendor[item] = SoldToVendor.GetValueOrDefault(item) + 1;
+
+    public void NpcSaleGil(long gil)
+    {
+        if (gil > 0) GilFromNpcSales += gil;
+    }
 
     public void Withdraw(long gil)
     {

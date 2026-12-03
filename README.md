@@ -43,7 +43,7 @@ tab, gets a scroll bar only when its content doesn't fit. The title bar button s
   sequence; choosing one loads it onto the Automate tab, asking first if that has unsaved changes; locked while
   running), the run's figures, and an activity log. **This run** (or *Last run*, kept until the next Start)
   counts: finished passes of each sequence (a round, or a turn between Run Sequence switches; how many had a step
-  end with a warning, and the one under way as "+ running"), gil spent and withdrawn, scrips
+  end with a warning, and the one under way as "+ running"), gil (NPC sales through retainers, spent, withdrawn from retainers, and a green or red Total), scrips
   and seals spent and earned, collectables turned in, items listed on the market (hover for listings and their
   value at the asking price), items bought, vendor sales, the crafting and gathering lists finished and the SomethingNeedDoing scripts run. The
   Activity log follows new lines while scrolled to the bottom and stays put while scrolled up; **Clear** sits in

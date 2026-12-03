@@ -100,12 +100,24 @@ public sealed class DashboardTab : ITab
         }
 
         var gilSpent = s.Spent.GetValueOrDefault(RunStats.Gil);
-        if (gilSpent > 0 || s.Withdrawals > 0)
+        if (gilSpent > 0 || s.Withdrawals > 0 || s.GilFromNpcSales > 0)
         {
             Subheading("Gil");
+            if (s.GilFromNpcSales > 0)
+            {
+                Widgets.KeyValue("NPC sales", $"{s.GilFromNpcSales:N0}", Theme.Success);
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip("Gil your retainers made selling items to a vendor. It goes to the retainer, " +
+                                     "not to you, until a Withdraw Gil step takes it.");
+            }
             if (gilSpent > 0) Widgets.KeyValue("Spent", $"{gilSpent:N0}", Theme.Danger);
             if (s.Withdrawals > 0)
-                Widgets.KeyValue($"Withdrawn ({s.Withdrawals:N0}×)", $"{s.GilWithdrawn:N0}", Theme.Success);
+                Widgets.KeyValue($"Withdrawn from retainers ({s.Withdrawals:N0}×)", $"{s.GilWithdrawn:N0}", Theme.Success);
+            var total = s.GilFromNpcSales + s.GilWithdrawn - gilSpent;
+            Widgets.KeyValue("Total", $"{(total > 0 ? "+" : "")}{total:N0}",
+                total > 0 ? Theme.Success : total < 0 ? Theme.Danger : null);
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("NPC sales plus withdrawn from retainers, minus spent.");
         }
 
         var currencies = s.Spent.Keys.Concat(s.Earned.Keys).Where(k => k != RunStats.Gil).Distinct().ToList();
