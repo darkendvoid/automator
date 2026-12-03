@@ -520,7 +520,8 @@ public sealed class SequenceRunner : IAutomation
     /// <summary>
     /// Getting to one of the <see cref="Destination"/>s. The FC House is the workshop with Lifestream, then out
     /// through the workshop exit into the house (Lifestream's own way in follows the house's path setting,
-    /// which may lead to the workshop).
+    /// which may lead to the workshop). The FC Workshop, from inside the house, is a walk through the entrance
+    /// to additional chambers, with Lifestream if that fails.
     /// </summary>
     private IStepRun GoTo(AutomationController c, Destination destination)
     {
@@ -529,7 +530,18 @@ public sealed class SequenceRunner : IAutomation
             var city = plugin.Configuration.RetainerCity;
             return new LazyRun(() => ToCityBell(c, city));
         }
-        var travel = Travel(c, Trip.To(destination, plugin.Lifestream, Plugin.ClientState));
+        var trip = Trip.To(destination, plugin.Lifestream, Plugin.ClientState);
+        if (destination == Destination.FcWorkshop)
+        {
+            // Already in the house (after buying from its staff, say): walk into the workshop instead of a teleport.
+            return new LazyRun(() => !HouseState.InFcHouse(Plugin.ClientState)
+                ? Travel(c, trip)
+                : new FallbackRun(
+                    new EnterWorkshopRun(Plugin.ObjectTable, plugin.Vnavmesh, plugin.GameUi, Plugin.Condition, Plugin.ClientState, Plugin.DataManager),
+                    () => Travel(c, trip),
+                    m => c.Activity.Add(LogLevel.Warning, $"Couldn't walk into the workshop: {m} Using Lifestream instead.")));
+        }
+        var travel = Travel(c, trip);
         if (destination != Destination.FcHouse) return travel;
         var leave = new LeaveWorkshopRun(Plugin.ObjectTable, plugin.Vnavmesh, plugin.GameUi, Plugin.Condition, Plugin.ClientState, Plugin.DataManager);
         return new ChainRun([travel, leave], (_, m) => c.Activity.Add(LogLevel.Info, m));

@@ -134,7 +134,8 @@ public sealed class SettingsTab : ITab
         Widgets.HelpMarker(
             "Where the Sell and Withdraw Gil steps go: they travel there with Lifestream, walk to the nearest " +
             "summoning bell with vnavmesh and work through your retainers.\n" +
-            "FC Workshop: Lifestream's \"/li ws\" (the Free Company house, then into the workshop).\n" +
+            "FC Workshop: Lifestream's \"/li ws\" (the Free Company house, then into the workshop). Already inside " +
+            "the house, it walks in through the entrance to additional chambers instead.\n" +
             "FC House: the house itself, not its workshop: \"/li ws\" to the workshop, then out through the " +
             "workshop exit into the house.\n" +
             "A city: one of the summoning bells there (by the market boards, in most), reached through the attuned " +
@@ -327,7 +328,8 @@ public sealed class SettingsTab : ITab
             "then start the Artisan list. Nothing happens if the character is already there.\n" +
             "Before each try, crafting and gathering windows are closed and movement is stopped. If it fails " +
             $"{TravelStepRun.MaxTries} times the run stops with an error.\n" +
-            "FC Workshop: Lifestream's \"/li ws\" (the Free Company house, then into the workshop).\n" +
+            "FC Workshop: Lifestream's \"/li ws\" (the Free Company house, then into the workshop). Already inside " +
+            "the house, it walks in through the entrance to additional chambers instead.\n" +
             "FC House: the house itself, not its workshop: \"/li ws\" to the workshop, then out through the " +
             "workshop exit into the house.");
 
