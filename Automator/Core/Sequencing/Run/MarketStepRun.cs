@@ -57,6 +57,7 @@ public sealed unsafe class MarketStepRun : IStepRun
     private readonly Configuration config;
     private readonly IPluginLog pluginLog;
     private readonly Action<LogLevel, string> log;
+    private readonly RunStats stats;
 
     private Phase phase;
     private DateTime phaseSince;
@@ -82,7 +83,7 @@ public sealed unsafe class MarketStepRun : IStepRun
 
     public MarketStepRun(IReadOnlyList<Row> rows, VendorCatalog catalog, MarketScreens screens, ShopScreens shops,
         LifestreamIpc lifestream, IObjectTable objects, Func<VendorSpot, Func<bool>, IStepRun> visitNpc, Configuration config,
-        IPluginLog pluginLog, Action<LogLevel, string> log)
+        IPluginLog pluginLog, RunStats stats, Action<LogLevel, string> log)
     {
         this.rows = rows;
         this.catalog = catalog;
@@ -94,6 +95,7 @@ public sealed unsafe class MarketStepRun : IStepRun
         this.config = config;
         this.pluginLog = pluginLog;
         this.log = log;
+        this.stats = stats;
     }
 
     public string Status { get; private set; } = "";
@@ -535,6 +537,8 @@ public sealed unsafe class MarketStepRun : IStepRun
         if (count > countBefore)
         {
             bought[w.Entry.ItemId] = bought.GetValueOrDefault(w.Entry.ItemId) + (count - countBefore);
+            stats.Buy(w.Item.Name, count - countBefore);
+            stats.Spend(RunStats.Gil, l.Total);
             log(LogLevel.Success, $"Bought {l.Quantity:N0}× {w.Item.Name}{(l.Hq ? " (HQ)" : "")} for {l.Total:N0} gil on {CurrentWorld()} ({count:N0}/{w.Entry.Amount:N0})");
             pending = null;
             return w.Need == 0 ? DoneItem(now) : Relist(now);

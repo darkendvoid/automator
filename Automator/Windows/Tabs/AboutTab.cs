@@ -45,7 +45,8 @@ public sealed class AboutTab : ITab
             Step(2, "Set up the lists your steps use: gather lists in GatherBuddy Reborn, crafting lists in Artisan, " +
                     "and Automator's own Buy and Sell lists on their tabs.");
             Step(3, "Automate tab: build a sequence out of steps and loops, then Save it with a name.");
-            Step(4, "Dashboard: pick the automation and press Start. The Activity log says what it's doing.");
+            Step(4, "Dashboard: pick the automation and press Start. The Activity log says what it's doing, and " +
+                    "This run counts sequence runs, gil and scrips spent, withdrawals, listings and purchases.");
             Step(5, "Pause or Stop any time from the Dashboard, the floating window or /automator.");
         });
 

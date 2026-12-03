@@ -43,6 +43,7 @@ public sealed unsafe class SellStepRun : IStepRun
     private readonly IObjectTable objects;
     private readonly Func<uint, string> itemName;
     private readonly Action<LogLevel, string> log;
+    private readonly RunStats stats;
 
     private readonly List<SellEntry> npcQueue = new();
     private readonly List<SellEntry> marketQueue = new();
@@ -62,7 +63,7 @@ public sealed unsafe class SellStepRun : IStepRun
     private int setTries;
 
     public SellStepRun(IReadOnlyList<SellEntry> list, IStepRun? travel, RetainerScreens screens, RetainerExit exit, GameUi ui,
-        VnavmeshIpc vnavmesh, IObjectTable objects, Func<uint, string> itemName, Action<LogLevel, string> log)
+        VnavmeshIpc vnavmesh, IObjectTable objects, Func<uint, string> itemName, RunStats stats, Action<LogLevel, string> log)
     {
         this.list = list;
         this.travel = travel;
@@ -73,6 +74,7 @@ public sealed unsafe class SellStepRun : IStepRun
         this.objects = objects;
         this.itemName = itemName;
         this.log = log;
+        this.stats = stats;
     }
 
     public string Status { get; private set; } = "";
@@ -382,6 +384,7 @@ public sealed unsafe class SellStepRun : IStepRun
         {
             if (slots.Count == 0)
             {
+                stats.SellToVendor(Name(entry));
                 log(LogLevel.Success, $"Sold {Name(entry)} to a vendor through {retainerName}");
                 npcQueue.RemoveAt(0);
                 return StepOutcome.Running;
@@ -501,6 +504,7 @@ public sealed unsafe class SellStepRun : IStepRun
         if (ui.Visible("RetainerSell") == null && count <= countBefore - entry.Amount)
         {
             listed++;
+            stats.List(Name(entry), entry.Amount, entry.Price);
             log(LogLevel.Success, $"Listed {entry.Amount:N0}× {Name(entry)} at {entry.Price:N0} gil each on {retainerName}");
             Drop(false);
             return StepOutcome.Running;

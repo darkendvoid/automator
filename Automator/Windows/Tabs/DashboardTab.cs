@@ -1,5 +1,7 @@
 using System.Numerics;
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Automator.Core;
 using Automator.UI;
 using Dalamud.Bindings.ImGui;
@@ -65,6 +67,82 @@ public sealed class DashboardTab : ITab
         ImGui.TextDisabled("Start runs the chosen automation over and over until you stop it. Choosing one here also " +
                            "switches the Automate tab. Each Sell and Buy step picks its own list in the sequence.");
         ImGui.PopTextWrapPos();
+
+        DrawStats();
+    }
+
+    /// <summary>What the run (or the last one) has done: sequence runs, spending, listings, withdrawals.</summary>
+    private void DrawStats()
+    {
+        var c = plugin.Controller;
+        var s = c.Stats;
+        ImGui.Spacing();
+        Widgets.SectionHeader(c.IsActive ? "This run" : "Last run");
+        if (s.IsEmpty)
+        {
+            ImGui.TextDisabled(c.IsActive ? "Nothing done yet." : "Figures appear here once a run starts.");
+            return;
+        }
+
+        Group("Sequence runs", s.SequenceRuns.Select(r => (r.Name, $"{r.Runs:N0}")));
+
+        var gilSpent = s.Spent.GetValueOrDefault(RunStats.Gil);
+        if (gilSpent > 0 || s.Withdrawals > 0)
+        {
+            Subheading("Gil");
+            if (gilSpent > 0) Widgets.KeyValue("Spent", $"{gilSpent:N0}", Theme.Danger);
+            if (s.Withdrawals > 0)
+                Widgets.KeyValue($"Withdrawn ({s.Withdrawals:N0}×)", $"{s.GilWithdrawn:N0}", Theme.Success);
+        }
+
+        var currencies = s.Spent.Keys.Concat(s.Earned.Keys).Where(k => k != RunStats.Gil).Distinct().ToList();
+        if (currencies.Count > 0)
+        {
+            Subheading("Scrips and seals");
+            foreach (var cur in currencies)
+            {
+                var spent = s.Spent.GetValueOrDefault(cur);
+                var earned = s.Earned.GetValueOrDefault(cur);
+                var parts = new List<string>();
+                if (earned > 0) parts.Add($"+{earned:N0}");
+                if (spent > 0) parts.Add($"-{spent:N0}");
+                Widgets.KeyValue(cur, string.Join("  ", parts));
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip($"{cur}: earned {earned:N0}, spent {spent:N0}");
+            }
+            if (s.CollectablesTurnedIn > 0) Widgets.KeyValue("Collectables turned in", $"{s.CollectablesTurnedIn:N0}");
+        }
+
+        if (s.Listed.Count > 0)
+        {
+            Subheading("Listed on the market");
+            foreach (var (item, (listings, items, value)) in s.Listed)
+            {
+                Widgets.KeyValue(item, $"{items:N0}");
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip($"{listings:N0} listing{(listings == 1 ? "" : "s")}, {value:N0} gil at the asking price");
+            }
+            if (s.Listed.Count > 1 || s.Listed.Values.Any(v => v.Value > 0))
+                Widgets.KeyValue("Asking price, all", $"{s.Listed.Values.Sum(v => v.Value):N0} gil", Theme.TextDim);
+        }
+
+        Group("Bought", s.Bought.Select(b => (b.Key, $"{b.Value:N0}")));
+        Group("Sold to vendors", s.SoldToVendor.Select(v => (v.Key, $"{v.Value:N0}×")));
+        Group("Crafting lists done", s.Crafted.Select(v => (v.Key, $"{v.Value:N0}×")));
+        Group("Gathering lists done", s.Gathered.Select(v => (v.Key, $"{v.Value:N0}×")));
+    }
+
+    private static void Group(string heading, IEnumerable<(string Key, string Value)> rows)
+    {
+        var list = rows.ToList();
+        if (list.Count == 0) return;
+        Subheading(heading);
+        foreach (var (key, value) in list) Widgets.KeyValue(key, value);
+    }
+
+    private static void Subheading(string text)
+    {
+        ImGui.Spacing();
+        ImGui.TextColored(Theme.Accent, text);
     }
 
     /// <summary>The automation (a saved sequence) a run uses.</summary>

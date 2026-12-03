@@ -46,6 +46,7 @@ public sealed unsafe class WithdrawGilStepRun : IStepRun
     private readonly VnavmeshIpc vnavmesh;
     private readonly IObjectTable objects;
     private readonly Action<LogLevel, string> log;
+    private readonly RunStats stats;
 
     private Phase phase;
     private DateTime phaseSince;
@@ -64,7 +65,7 @@ public sealed unsafe class WithdrawGilStepRun : IStepRun
     private int retainersEmptied;
 
     public WithdrawGilStepRun(Func<long> keep, IStepRun? travel, RetainerScreens screens, RetainerExit exit, GameUi ui,
-        VnavmeshIpc vnavmesh, IObjectTable objects, Action<LogLevel, string> log)
+        VnavmeshIpc vnavmesh, IObjectTable objects, RunStats stats, Action<LogLevel, string> log)
     {
         this.keep = keep;
         this.travel = travel;
@@ -74,6 +75,7 @@ public sealed unsafe class WithdrawGilStepRun : IStepRun
         this.vnavmesh = vnavmesh;
         this.objects = objects;
         this.log = log;
+        this.stats = stats;
     }
 
     public string Status { get; private set; } = "";
@@ -371,6 +373,7 @@ public sealed unsafe class WithdrawGilStepRun : IStepRun
         if (gained > 0)
         {
             withdrawn += gained;
+            stats.Withdraw(gained);
             retainersEmptied++;
             log(LogLevel.Success, $"Withdrew {gained:N0} gil from {retainerName} (left {retainerGilBefore - gained:N0}; you have {GameState.Gil():N0})");
             Enter(Phase.LeaveRetainer, now);

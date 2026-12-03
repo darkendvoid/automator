@@ -116,6 +116,7 @@ public sealed class SequenceRunner : IAutomation
         }
         frames.Add(new Frame(nodes, null, DateTime.Now));
         round = 1;
+        CountRun(c);
         waitForCharacter = true;
         waitingSince = null;
         Status = "Starting";
@@ -231,6 +232,7 @@ public sealed class SequenceRunner : IAutomation
                 return;
             }
             round++;
+            CountRun(c);
             NextPass(top, now);
             c.Activity.Add(LogLevel.Info, $"Sequence done; starting round {round}");
             return;
@@ -391,6 +393,7 @@ public sealed class SequenceRunner : IAutomation
         }
         frames.Add(new Frame(nodes, null, now));
         round = 1;
+        CountRun(c);
         waitForCharacter = true;
         waitingSince = null;
         Status = $"Starting \"{name}\"";
@@ -407,7 +410,7 @@ public sealed class SequenceRunner : IAutomation
         "collectables-gathered" when plugin.BuyLists.For(node.Parameter) is { } list => CollectablesRun(c, CollectableKind.Gathered, list),
         "collectables-crafted" when plugin.BuyLists.For(node.Parameter) is { } list => CollectablesRun(c, CollectableKind.Crafted, list),
         "withdraw-gil" => new WithdrawGilStepRun(() => plugin.Configuration.RetainerGilToLeave, GoTo(c, plugin.Configuration.RetainerLocation),
-            plugin.RetainerScreens, plugin.RetainerExit, plugin.GameUi, plugin.Vnavmesh, Plugin.ObjectTable, c.Activity.Add),
+            plugin.RetainerScreens, plugin.RetainerExit, plugin.GameUi, plugin.Vnavmesh, Plugin.ObjectTable, c.Stats, c.Activity.Add),
         "gc-turnin" => new GcTurnInStepRun(plugin.AutoRetainer.Ipc, plugin.Lifestream, plugin.Vnavmesh, plugin.GameUi, Plugin.CommandManager),
         _ => null,
     };
@@ -423,7 +426,7 @@ public sealed class SequenceRunner : IAutomation
         }).ToList();
         var travel = GoTo(c, cfg.RetainerLocation);
         return new SellStepRun(list, travel, plugin.RetainerScreens, plugin.RetainerExit, plugin.GameUi, plugin.Vnavmesh,
-            Plugin.ObjectTable, plugin.Items.NameOf, c.Activity.Add);
+            Plugin.ObjectTable, plugin.Items.NameOf, c.Stats, c.Activity.Add);
     }
 
     /// <summary>The Buy step: its Buy list as it is now.</summary>
@@ -440,7 +443,7 @@ public sealed class SequenceRunner : IAutomation
     {
         var npc = new BuyStepRun(list, plugin.Vendors, plugin.Deals, plugin.Shops, plugin.ShopExit, plugin.Lifestream, plugin.Vnavmesh,
             Plugin.ObjectTable, Plugin.ClientState, trip => Travel(c, trip), () => GoTo(c, Destination.FcHouse), PickedAppraiser,
-            c.Activity.Add);
+            c.Stats, c.Activity.Add);
 
         // Rows bought on the market board: after the NPC vendors.
         var market = new List<MarketStepRun.Row>();
@@ -453,7 +456,7 @@ public sealed class SequenceRunner : IAutomation
         var board = new MarketStepRun(market, plugin.Vendors, plugin.Market, plugin.Shops, plugin.Lifestream, Plugin.ObjectTable,
             (spot, opened) => new VisitNpcRun(spot, opened, plugin.Vendors, plugin.Shops, plugin.Lifestream, plugin.Vnavmesh,
                 Plugin.ObjectTable, Plugin.ClientState, trip => Travel(c, trip), m => c.Activity.Add(LogLevel.Info, m)),
-            plugin.Configuration, Plugin.Log, c.Activity.Add);
+            plugin.Configuration, Plugin.Log, c.Stats, c.Activity.Add);
         return market.Count == list.Count(e => e.ItemId != 0) ? board : new ChainRun([npc, board], (o, m) => c.Activity.Add(LogLevel.Info, m));
     }
 
@@ -463,7 +466,7 @@ public sealed class SequenceRunner : IAutomation
             (spot, opened) => new VisitNpcRun(spot, opened, plugin.Vendors, plugin.Shops, plugin.Lifestream, plugin.Vnavmesh,
                 Plugin.ObjectTable, Plugin.ClientState, trip => Travel(c, trip), m => c.Activity.Add(LogLevel.Info, m)),
             rows => BuyRun(c, rows), () => plugin.Configuration.CollectablesSkipAtCap, () => plugin.Configuration.CollectableAppraiser,
-            c.Activity.Add);
+            c.Stats, c.Activity.Add);
 
     /// <summary>The Craft step, with the trip from Settings' "Teleport Prior To Crafting" first when it's on.</summary>
     private IStepRun CraftRun(AutomationController c, int listId, string listName)
@@ -529,8 +532,20 @@ public sealed class SequenceRunner : IAutomation
     private TravelStepRun Travel(AutomationController c, Trip trip)
         => new(plugin.Lifestream, plugin.Vnavmesh, plugin.Windows, readiness, Plugin.ClientState, Plugin.Condition, trip, c.Activity.Add);
 
+    /// <summary>A pass of the sequence begins: counted for the Dashboard (not for a one-off step run alone).</summary>
+    private void CountRun(AutomationController c)
+    {
+        if (!once) c.Stats.SequenceRun(plugin.Configuration.SequenceName ?? "New sequence");
+    }
+
     private void EndStep(AutomationController c, StepOutcome outcome)
     {
+        if (outcome == StepOutcome.Done && stepNode is { } done)
+        {
+            var name = done.ParameterLabel ?? done.Parameter ?? "";
+            if (done.StepType == "craft") c.Stats.Craft(name);
+            else if (done.StepType == "gather") c.Stats.Gather(name);
+        }
         var message = step!.Message;
         step = null;
         stepNode = null;

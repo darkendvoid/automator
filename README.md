@@ -18,7 +18,10 @@ tab, gets a scroll bar only when its content doesn't fit. The title bar button s
   `/automator off` do the same.
 - **Dashboard**: current state, elapsed time, Start / Pause / Stop, a picker for the **Automation** (a saved
   sequence; choosing one loads it onto the Automate tab, asking first if that has unsaved changes; locked while
-  running), and an activity log.
+  running), the run's figures, and an activity log. **This run** (or *Last run*, kept until the next Start)
+  counts: passes of each sequence (a round, or being switched to by Run Sequence), gil spent and withdrawn, scrips
+  and seals spent and earned, collectables turned in, items listed on the market (hover for listings and their
+  value at the asking price), items bought, vendor sales, and the crafting and gathering lists finished.
 - **Automate**: build a sequence of loops and automations by drag and drop (see below). **Start** runs it.
 - **Sell**: the Sell lists (see below), and **Sell now** to run the one in use once.
 - **Buy**: the Buy lists, items kept topped up from NPC vendors and the market board (see below), and **Buy now**.
@@ -65,6 +68,7 @@ main window's title bar button.
 | `Core/AutomationController.cs` | Start / Pause / Resume / Stop, elapsed time, ticks the selected automation every frame |
 | `Core/IAutomation.cs` | what an automation implements: `OnStart`, `Tick`, `OnPause`, `OnResume`, `OnStop`, `Status` |
 | `Core/ActivityLog.cs` | capped log shown on the Dashboard |
+| `Core/RunStats.cs` | the run's figures on the Dashboard, recorded by the steps as they go; cleared on Start |
 | `Core/Dependencies/PluginDependency.cs` | the plugins on the Plugins tab: internal name, display name, repository URL |
 | `Core/Dependencies/DependencyService.cs` | installed / loaded detection from `IDalamudPluginInterface.InstalledPlugins`, refreshed on `ActivePluginsChanged` |
 | `Core/Dependencies/DalamudInstaller.cs` | installs through Dalamud's own plugin manager (see below) |

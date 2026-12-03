@@ -59,6 +59,7 @@ public sealed unsafe class BuyStepRun : IStepRun
     private readonly Func<Trip, IStepRun> travelTo;
     private readonly Func<IStepRun> toFcHouse;
     private readonly Action<LogLevel, string> log;
+    private readonly RunStats stats;
 
     private readonly List<Visit> visits = new();
     private int visitIndex;
@@ -96,7 +97,7 @@ public sealed unsafe class BuyStepRun : IStepRun
 
     public BuyStepRun(IReadOnlyList<BuyEntry> list, VendorCatalog catalog, Deals deals, ShopScreens shops, ShopExit exit,
         LifestreamIpc lifestream, VnavmeshIpc vnavmesh, IObjectTable objects, IClientState clientState,
-        Func<Trip, IStepRun> travelTo, Func<IStepRun> toFcHouse, Func<VendorSpot?> scripNear, Action<LogLevel, string> log)
+        Func<Trip, IStepRun> travelTo, Func<IStepRun> toFcHouse, Func<VendorSpot?> scripNear, RunStats stats, Action<LogLevel, string> log)
     {
         this.scripNear = scripNear;
         this.list = list;
@@ -111,6 +112,7 @@ public sealed unsafe class BuyStepRun : IStepRun
         this.travelTo = travelTo;
         this.toFcHouse = toFcHouse;
         this.log = log;
+        this.stats = stats;
     }
 
     public string Status { get; private set; } = "";
@@ -792,6 +794,7 @@ public sealed unsafe class BuyStepRun : IStepRun
         {
             itemsBought++;
             totalBought += boughtThisItem;
+            Record(boughtThisItem);
             log(LogLevel.Success, $"Bought {boughtThisItem:N0} {item.Name} (now {ShopScreens.Count(item.ItemId):N0})");
         }
         itemIndex++;
@@ -813,17 +816,27 @@ public sealed unsafe class BuyStepRun : IStepRun
         var (_, item, _) = Current.Items[itemIndex];
         log(LogLevel.Warning, $"Stopped buying {item.Name}: {why}");
         var bought = boughtThisItem;
-        boughtThisItem = 0;
         if (bought > 0)
         {
             itemsBought++;
             totalBought += bought;
+            Record(bought);
+            log(LogLevel.Success, $"Bought {bought:N0} {item.Name} (now {ShopScreens.Count(item.ItemId):N0})");
         }
+        boughtThisItem = 0;
         itemIndex++;
         ResetItem();
         interactAgain = itemIndex < Current.Items.Count;
         Enter(Phase.Leave, now);
         return StepOutcome.Running;
+    }
+
+    /// <summary>The current item's purchases, for the Dashboard's run figures.</summary>
+    private void Record(int bought)
+    {
+        var (_, item, deal) = Current.Items[itemIndex];
+        stats.Buy(item.Name, bought);
+        stats.Spend(deal.Currency, bought * deal.Each);
     }
 
     private void SkipVisit(DateTime now, string why)

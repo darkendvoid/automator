@@ -41,6 +41,7 @@ public sealed unsafe class CollectableTurnInStepRun : IStepRun
     /// <summary>The appraiser picked in Settings (its <see cref="VendorSpot.Key"/>), or "" for the nearest.</summary>
     private readonly Func<string> preferred;
     private readonly Action<LogLevel, string> log;
+    private readonly RunStats stats;
 
     private Phase phase;
     private DateTime phaseSince;
@@ -72,7 +73,7 @@ public sealed unsafe class CollectableTurnInStepRun : IStepRun
 
     public CollectableTurnInStepRun(CollectableKind kind, VendorCatalog catalog, Deals deals, IReadOnlyList<BuyEntry> buyList,
         CollectableScreens screens, ShopScreens shops, ShopExit exit, Func<VendorSpot, Func<bool>, IStepRun> visitNpc,
-        Func<IReadOnlyList<BuyEntry>, IStepRun> buy, Func<bool> skipAtCap, Func<string> preferred, Action<LogLevel, string> log)
+        Func<IReadOnlyList<BuyEntry>, IStepRun> buy, Func<bool> skipAtCap, Func<string> preferred, RunStats stats, Action<LogLevel, string> log)
     {
         this.kind = kind;
         this.catalog = catalog;
@@ -86,6 +87,7 @@ public sealed unsafe class CollectableTurnInStepRun : IStepRun
         this.skipAtCap = skipAtCap;
         this.preferred = preferred;
         this.log = log;
+        this.stats = stats;
     }
 
     public string Status { get; private set; } = "";
@@ -281,6 +283,8 @@ public sealed unsafe class CollectableTurnInStepRun : IStepRun
         {
             turnedIn++;
             earned[scrip] = earned.GetValueOrDefault(scrip) + gained;
+            stats.Earn(deals.ScripName(scrip), gained);
+            stats.TurnIn(1);
             spentFor.Remove(info.Currency);
             reopens = 0;
             log(LogLevel.Success, $"Turned in {info.Name}: +{gained:N0} {deals.ScripName(scrip)} (now {Currencies.Count(scrip):N0})");

@@ -60,6 +60,9 @@ public sealed class AutomationController : ISwitchable, IDisposable
 
     public ActivityLog Activity { get; } = new();
 
+    /// <summary>What the current (or last) run has done, for the Dashboard. Cleared on Start.</summary>
+    public RunStats Stats { get; } = new();
+
     /// <summary>Raised on the game thread after every state change, with a short reason.</summary>
     public event Action<RunState, string>? StateChanged;
 
@@ -96,6 +99,7 @@ public sealed class AutomationController : ISwitchable, IDisposable
         State = RunState.Running;
         StartedAt = DateTime.Now;
         elapsed.Restart();
+        Stats.Reset();
         Activity.Add(LogLevel.Success, Selected == null ? "Started" : $"Started {Selected.Name}");
         Safely(() => Selected?.OnStart(this));
         if (State == RunState.Running)
