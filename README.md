@@ -208,7 +208,8 @@ window or materia extraction window left open is closed. A trip Lifestream refus
 button 3 times is closed directly, and closing gives up after 8 seconds (logging the game's condition flags and the
 windows shown); the wait between steps gives up after 60 seconds and logs what it was waiting on.
 Between steps it waits until the character is free (out of the gathering or crafting window, not casting or
-moving).
+moving). Mounted, or hovering still in the air, counts as free: steps start from there (only the AutoRetainer
+hand-over needs the character on the ground, and lands it first).
 
 | Step | What it does | Done when |
 | --- | --- | --- |

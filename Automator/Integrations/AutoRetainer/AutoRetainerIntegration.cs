@@ -80,7 +80,7 @@ public sealed class AutoRetainerIntegration : ISwitchable, IDisposable
         this.deps = deps;
         this.framework = framework;
         this.condition = condition;
-        readiness = new PlayerReadiness(condition, objects);
+        readiness = new PlayerReadiness(condition, objects, groundOnly: true);
         this.player = player;
         this.log = log;
         ipc = new AutoRetainerIpc(pi, log);

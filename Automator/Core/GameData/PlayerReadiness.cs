@@ -7,8 +7,10 @@ namespace Automator.Core.GameData;
 
 /// <summary>
 /// Whether the character is free to be handed to another plugin: not in combat, a duty, a cutscene, a
-/// craft, a gathering window, a cast or a menu, and standing still for a moment. Call <see cref="Track"/>
-/// every frame so it knows how long the character has been still.
+/// craft, a gathering window, a cast or a menu, and still for a moment. Mounted or hovering in the air is free for
+/// Automator's own steps (they travel, gather and teleport from there); only the AutoRetainer hand-over needs the
+/// character on the ground (<c>groundOnly</c>). Call <see cref="Track"/> every frame so it knows how long the
+/// character has been still.
 /// </summary>
 public sealed class PlayerReadiness
 {
@@ -19,10 +21,13 @@ public sealed class PlayerReadiness
     private Vector3 lastPosition;
     private DateTime stillSince = DateTime.MinValue;
 
-    public PlayerReadiness(ICondition condition, IObjectTable objects)
+    private readonly bool groundOnly;
+
+    public PlayerReadiness(ICondition condition, IObjectTable objects, bool groundOnly = false)
     {
         this.condition = condition;
         this.objects = objects;
+        this.groundOnly = groundOnly;
     }
 
     /// <summary>Remembers since when the character has been standing still.</summary>
@@ -59,8 +64,11 @@ public sealed class PlayerReadiness
             return "crafting";
         if (condition[ConditionFlag.Gathering] || condition[ConditionFlag.ExecutingGatheringAction]) return "gathering";
         if (condition[ConditionFlag.Casting]) return "casting";
-        if (condition[ConditionFlag.Jumping] || condition[ConditionFlag.InFlight] || condition[ConditionFlag.Mounting])
-            return "jumping, flying or mounting";
+        var flying = condition[ConditionFlag.InFlight];
+        if (groundOnly && flying) return "flying";
+        if (condition[ConditionFlag.Mounting]) return "mounting";
+        // A jump on the ground lands in a moment; in the air the game can report jumping too, which is just flying.
+        if (!flying && condition[ConditionFlag.Jumping]) return "jumping";
         if (condition[ConditionFlag.OccupiedInQuestEvent] || condition[ConditionFlag.OccupiedInEvent] || condition[ConditionFlag.Occupied])
             return "busy with an event or menu";
         if (condition[ConditionFlag.Unconscious]) return "knocked out";
