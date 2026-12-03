@@ -1,3 +1,5 @@
+using System.Numerics;
+using Dalamud.Interface;
 using Automator.UI;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility.Raii;
@@ -206,6 +208,34 @@ public sealed class AboutTab : ITab
         Command("/automator stop", "Stop");
         Command("/automator on", "Enable Automator");
         Command("/automator off", "Disable Automator");
+
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Spacing();
+        using (ImRaii.PushFont(UiBuilder.IconFont))
+            ImGui.TextColored(Theme.Warning, FontAwesomeIcon.MugHot.ToIconString());
+        ImGui.SameLine();
+        ImGui.TextUnformatted("Donate");
+        ImGui.Spacing();
+        ImGui.PushTextWrapPos(0);
+        ImGui.TextDisabled("Donations are welcome but never expected.");
+        ImGui.PopTextWrapPos();
+        Link(DonateUrl);
+    }
+
+    private const string DonateUrl = "https://ko-fi.com/darkendvoid";
+
+    /// <summary>A web link: underlined and a hand cursor on hover, opens in the browser on click.</summary>
+    private static void Link(string url)
+    {
+        ImGui.TextColored(Theme.Accent, url);
+        if (!ImGui.IsItemHovered()) return;
+        ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+        var min = ImGui.GetItemRectMin();
+        var max = ImGui.GetItemRectMax();
+        ImGui.GetWindowDrawList().AddLine(new Vector2(min.X, max.Y), max, ImGui.GetColorU32(Theme.Accent), 1f);
+        ImGui.SetTooltip("Open in your browser");
+        if (ImGui.IsItemClicked()) Dalamud.Utility.Util.OpenLink(url);
     }
 
     private static void Command(string cmd, string what)

@@ -494,3 +494,24 @@ dotnet build -c Release
 In game, open `/xlsettings` → Experimental → Dev Plugin Locations and add
 the full path of `Automator/dist/Automator.dll` (under XIVLauncher on Linux, prefix it with `Z:`), save, then enable "Automator" under
 Dev Tools → Installed Dev Plugins in `/xlplugins`.
+
+## License
+
+Automator is free software under the [GNU Affero General Public License v3.0 or later](LICENSE) (AGPL-3.0-or-later),
+the same licence as Dalamud. You may use, change and share it; if you share a changed version, or run one for others,
+its source has to be available under the same licence.
+
+## Disclaimer
+
+- **Use at your own risk.** All efforts were taken to error-trap and to fail safe (stop rather than guess), but
+  unexpected behaviour may still occur, especially after a game patch or an update to one of the plugins Automator
+  works with.
+- **No responsibility for damages or loss.** The author isn't responsible for any loss of gil, items, scrips, seals,
+  retainer sales, time or anything else, however it happens.
+- **No responsibility for Terms of Service violations.** Automating gameplay is against Square Enix's Terms of
+  Service. Whether you use Automator, and any action taken against your account if you do, is on you.
+- **Not affiliated** with Square Enix, the Dalamud / XIVLauncher team, or the authors of the plugins it works with.
+  FINAL FANTASY XIV © SQUARE ENIX CO., LTD.
+- **Vibe coded** using Claude, with human direction, testing and decisions.
+- **Maintenance:** this plugin will remain actively maintained as long as I continue to play the game, because I'm
+  too lazy to do this stuff myself.
