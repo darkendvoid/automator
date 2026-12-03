@@ -44,7 +44,7 @@ public sealed class RunStats
     /// <summary>Items sold to a vendor through a retainer, by how many sales.</summary>
     public Dictionary<string, int> SoldToVendor { get; } = new();
 
-    /// <summary>Gil retainers made selling items to a vendor (it goes to the retainer, not the character).</summary>
+    /// <summary>Gil made selling items to a vendor through a retainer (paid to the character).</summary>
     public long GilFromNpcSales { get; private set; }
 
     public long GilWithdrawn { get; private set; }

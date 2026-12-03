@@ -137,26 +137,6 @@ public sealed unsafe class RetainerScreens
         return result;
     }
 
-    /// <summary>Gil of the retainer whose windows are open now, from the retainer list, or null.</summary>
-    public static long? ActiveRetainerGil()
-    {
-        var rm = RetainerManager.Instance();
-        var r = rm == null ? null : rm->GetActiveRetainer();
-        return r == null ? null : r->Gil;
-    }
-
-    /// <summary>
-    /// Gil in the open retainer's inventory, which the game updates as the retainer sells to a vendor; null
-    /// when it isn't loaded.
-    /// </summary>
-    public static long? RetainerInventoryGil()
-    {
-        var inv = InventoryManager.Instance();
-        var c = inv == null ? null : inv->GetInventoryContainer(InventoryType.RetainerGil);
-        if (c == null || !c->IsLoaded || c->Size < 1 || c->Items == null) return null;
-        return c->Items[0].Quantity;
-    }
-
     /// <summary>Market listings of the retainer whose windows are open now, or null.</summary>
     public static int? ActiveListings()
     {

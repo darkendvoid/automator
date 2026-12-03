@@ -58,10 +58,8 @@ public sealed unsafe class SellStepRun : IStepRun
     private long npcGil;
     private int listed;
 
-    // The open retainer's gil when last counted, and whether it has sold anything to a vendor since it opened:
-    // until it has, its inventory gil may still be the last retainer's.
+    // The character's gil when last counted while a retainer is open: vendor sales pay the character.
     private long? saleGilMark;
-    private bool soldHere;
 
     private ItemPhase itemPhase;
     private DateTime itemSince;
@@ -327,8 +325,7 @@ public sealed unsafe class SellStepRun : IStepRun
         if (ui.Ready("RetainerSellList") != null)
         {
             itemPhase = ItemPhase.Idle;
-            saleGilMark = RetainerScreens.ActiveRetainerGil();
-            soldHere = false;
+            saleGilMark = GameState.Gil();
             Enter(Phase.Selling, now);
             return StepOutcome.Running;
         }
@@ -476,7 +473,6 @@ public sealed unsafe class SellStepRun : IStepRun
         if (count < countBefore)
         {
             npcSold += countBefore - count;
-            soldHere = true;
             SetItemPhase(ItemPhase.Idle, now); // next stack, if any
             return StepOutcome.Running;
         }
@@ -608,10 +604,11 @@ public sealed unsafe class SellStepRun : IStepRun
         return StepOutcome.Failed;
     }
 
-    /// <summary>Adds what the open retainer's gil has grown by since last counted to the run's NPC sales.</summary>
+    /// <summary>Adds what the character's gil has grown by since last counted (at a retainer) to the run's NPC sales.</summary>
     private void CountSaleGil()
     {
-        if (!soldHere || saleGilMark is not { } mark || RetainerScreens.RetainerInventoryGil() is not { } gil) return;
+        if (saleGilMark is not { } mark) return;
+        var gil = GameState.Gil();
         if (gil > mark)
         {
             npcGil += gil - mark;

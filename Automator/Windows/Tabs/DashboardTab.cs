@@ -107,8 +107,7 @@ public sealed class DashboardTab : ITab
             {
                 Widgets.KeyValue("NPC sales", $"{s.GilFromNpcSales:N0}", Theme.Success);
                 if (ImGui.IsItemHovered())
-                    ImGui.SetTooltip("Gil your retainers made selling items to a vendor. It goes to the retainer, " +
-                                     "not to you, until a Withdraw Gil step takes it.");
+                    ImGui.SetTooltip("Gil from selling items to a vendor through a retainer (Have Retainer Sell Items).");
             }
             if (gilSpent > 0) Widgets.KeyValue("Spent", $"{gilSpent:N0}", Theme.Danger);
             if (s.Withdrawals > 0)
