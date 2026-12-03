@@ -1,3 +1,4 @@
+using Automator.Core.Dependencies;
 using System;
 using System.Linq;
 using System.Numerics;
@@ -337,12 +338,17 @@ public sealed class AutomateTab : ITab
         var dl = ImGui.GetWindowDrawList();
         var start = ImGui.GetCursorScreenPos();
         var h = cardHeights.TryGetValue(step.Id, out var measured) ? measured : ImGui.GetFrameHeight() * 2;
+        var missing = plugin.Dependencies.NotLoaded(step.RequiresPlugins);
+        var usable = missing.Count == 0;
+        // A card whose plugins are missing is drawn faded and can't be added.
+        using var fade = ImRaii.PushStyle(ImGuiStyleVar.Alpha, ImGui.GetStyle().Alpha * 0.45f, !usable);
 
         // Hover state comes from last frame's rect, since the button is submitted after the content.
-        var hovered = ImGui.IsMouseHoveringRect(start, start + new Vector2(w, h)) && ImGui.IsWindowHovered();
-        dl.AddRectFilled(start, start + new Vector2(w, h), ImGui.GetColorU32(Theme.WithAlpha(SequenceEditor.StepColor, hovered ? 0.14f : 0.06f)), 6f * scale);
-        dl.AddRectFilled(start, new Vector2(start.X + 3f * scale, start.Y + h), ImGui.GetColorU32(step.Color), 6f * scale, ImDrawFlags.RoundCornersLeft);
-        dl.AddRect(start, start + new Vector2(w, h), ImGui.GetColorU32(Theme.WithAlpha(SequenceEditor.StepColor, hovered ? 1f : 0.6f)), 6f * scale, ImDrawFlags.None, 1.5f * scale);
+        var hovered = usable && ImGui.IsMouseHoveringRect(start, start + new Vector2(w, h)) && ImGui.IsWindowHovered();
+        var fadeAlpha = usable ? 1f : 0.45f;
+        dl.AddRectFilled(start, start + new Vector2(w, h), ImGui.GetColorU32(Theme.WithAlpha(SequenceEditor.StepColor, (hovered ? 0.14f : 0.06f) * fadeAlpha)), 6f * scale);
+        dl.AddRectFilled(start, new Vector2(start.X + 3f * scale, start.Y + h), ImGui.GetColorU32(Theme.WithAlpha(step.Color, fadeAlpha)), 6f * scale, ImDrawFlags.RoundCornersLeft);
+        dl.AddRect(start, start + new Vector2(w, h), ImGui.GetColorU32(Theme.WithAlpha(SequenceEditor.StepColor, (hovered ? 1f : 0.6f) * fadeAlpha)), 6f * scale, ImDrawFlags.None, 1.5f * scale);
 
         ImGui.SetCursorScreenPos(start + new Vector2(pad + 3f * scale, pad));
         ImGui.BeginGroup();
@@ -350,10 +356,10 @@ public sealed class AutomateTab : ITab
             ImGui.TextColored(step.Color, step.Icon.ToIconString());
         ImGui.SameLine();
         ImGui.TextUnformatted(step.Name);
-        if (step.RequiresPlugin is { } needed && !plugin.Dependencies.IsLoaded(needed))
+        if (!usable)
         {
             ImGui.SameLine();
-            ImGui.TextColored(Theme.Orange, "· needs plugin");
+            ImGui.TextColored(Theme.Orange, "· missing plugin");
         }
         ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + w - 2 * pad - 3f * scale);
         ImGui.TextDisabled(step.Description);
@@ -366,8 +372,16 @@ public sealed class AutomateTab : ITab
         ImGui.SetCursorScreenPos(start);
         ImGui.InvisibleButton($"##card{step.Id}", new Vector2(w, end - start.Y));
         var item = new DragItem(step.Name, step.Icon, NewStep: step.Id);
-        BlockDrag.Source(item);
-        if (ImGui.IsItemHovered())
+        if (!usable)
+        {
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip($"{PluginDependency.MissingText(missing)}\nInstall it on the Plugins tab to use {step.Name}.");
+        }
+        else
+        {
+            BlockDrag.Source(item);
+        }
+        if (usable && ImGui.IsItemHovered())
         {
             ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
             if (ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left)) editor.Append(item);

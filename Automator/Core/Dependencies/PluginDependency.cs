@@ -1,13 +1,26 @@
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Automator.Core.Dependencies;
 
 /// <summary>
-/// A plugin Automator works with, and the custom repository it is installed from. An optional one is needed only by
-/// one step, so Install All leaves it out.
+/// A plugin Automator works with, and the custom repository it is installed from. A required one is needed by
+/// Automator's own features (travel, walking to NPCs); the rest are needed only by the automations that use them.
 /// </summary>
-public sealed record PluginDependency(string InternalName, string DisplayName, string RepoUrl, string Description, bool Optional = false)
+public sealed record PluginDependency(string InternalName, string DisplayName, string RepoUrl, string Description, bool Required = false)
 {
+    public static string NameOf(string internalName)
+        => All.FirstOrDefault(d => d.InternalName == internalName)?.DisplayName ?? internalName;
+
+    /// <summary>"Missing Artisan Plugin", "Missing Lifestream and vnavmesh Plugins".</summary>
+    public static string MissingText(IReadOnlyList<string> internalNames)
+    {
+        var names = internalNames.Select(NameOf).ToList();
+        return names.Count == 1
+            ? $"Missing {names[0]} Plugin"
+            : $"Missing {string.Join(", ", names.Take(names.Count - 1))} and {names[^1]} Plugins";
+    }
+
     /// <summary>The plugins listed on the Plugins tab.</summary>
     public static readonly IReadOnlyList<PluginDependency> All =
     [
@@ -19,11 +32,11 @@ public sealed record PluginDependency(string InternalName, string DisplayName, s
         new("Artisan", "Artisan", "https://love.puni.sh/ment.json",
             "Crafting lists, macros and endurance crafting."),
         new("vnavmesh", "vnavmesh", "https://puni.sh/api/repository/veyn",
-            "Navigation mesh pathfinding, used to move around automatically."),
+            "Required. Navigation mesh pathfinding, used to move around automatically.", Required: true),
         new("Lifestream", "Lifestream", "https://raw.githubusercontent.com/NightmareXIV/MyDalamudPlugins/main/pluginmaster.json",
-            "Aethernet travel, world and data center changes, and housing travel."),
+            "Required. Aethernet travel, world and data center changes, and housing travel.", Required: true),
         new("SomethingNeedDoing", "SomethingNeedDoing", "https://puni.sh/api/repository/croizat",
-            "Optional: Lua and native macros, for the Run SomethingNeedDoing Script step.", Optional: true),
+            "Lua and native macros, for the Run SomethingNeedDoing Script step."),
     ];
 }
 

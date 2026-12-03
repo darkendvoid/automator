@@ -1,3 +1,4 @@
+using Automator.Core.Sequencing.Run;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -332,6 +333,9 @@ public sealed class SequenceEditor
                 case StepParameter.SndMacro:
                     SndMacroPicker(node, inner);
                     break;
+                case StepParameter.Seconds:
+                    WaitPicker(node);
+                    break;
                 case StepParameter.BuyList:
                     if (node.StepType != "buy")
                     {
@@ -347,9 +351,26 @@ public sealed class SequenceEditor
                     break;
             }
 
-            if (def.RequiresPlugin is { } needed && !plugin.Dependencies.IsLoaded(needed))
-                ImGui.TextColored(Theme.Orange, $"Needs {PluginName(needed)} (Plugins tab)");
+            if (plugin.Dependencies.NotLoaded(def.RequiresPlugins) is { Count: > 0 } missing)
+                ImGui.TextColored(Theme.Orange, $"{Core.Dependencies.PluginDependency.MissingText(missing)} (Plugins tab)");
         }, accentBar: def?.Color, highlight: plugin.Runner.CurrentStep == node.Id);
+    }
+
+    /// <summary>Wait [N −+] seconds, with the length spelled out when it's over a minute.</summary>
+    private void WaitPicker(SequenceNode node)
+    {
+        var seconds = WaitStepRun.SecondsOf(node);
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextDisabled("Wait");
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(130f * ImGuiHelpers.GlobalScale);
+        if (ImGui.InputInt("##waitSeconds", ref seconds, 5, 60))
+        {
+            node.Parameter = System.Math.Clamp(seconds, 1, 86_400).ToString();
+            plugin.SaveConfig();
+        }
+        ImGui.SameLine();
+        ImGui.TextDisabled(seconds >= 60 ? $"seconds ({WaitStepRun.Describe(WaitStepRun.SecondsOf(node))})" : "seconds");
     }
 
     /// <summary>A SomethingNeedDoing macro for Run SomethingNeedDoing Script, kept by id so a rename follows it.</summary>
@@ -733,6 +754,7 @@ public sealed class SequenceEditor
         else if (item.NewStep is { } step)
         {
             node = SequenceNode.NewStep(step);
+            if (step == "wait") node.Parameter = WaitStepRun.DefaultSeconds.ToString();
             // A new Sell or Buy block starts on the list its tab is on now, so switching that tab later doesn't change it.
             INamedList? start = StepCatalog.Get(step)?.Parameter switch
             {
@@ -758,6 +780,4 @@ public sealed class SequenceEditor
 
     private void Queue(Action change) => pending ??= change;
 
-    private static string PluginName(string internalName)
-        => Core.Dependencies.PluginDependency.All.FirstOrDefault(d => d.InternalName == internalName)?.DisplayName ?? internalName;
 }

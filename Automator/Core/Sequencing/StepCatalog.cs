@@ -27,6 +27,9 @@ public enum StepParameter
 
     /// <summary>A SomethingNeedDoing macro, by its id (its name in the label).</summary>
     SndMacro,
+
+    /// <summary>A number of seconds, in the step's <see cref="SequenceNode.Parameter"/>.</summary>
+    Seconds,
 }
 
 /// <summary>An automation that can be dragged into a sequence.</summary>
@@ -38,7 +41,7 @@ public sealed record StepDefinition(
     Vector4 Color,
     string Description,
     StepParameter Parameter = StepParameter.None,
-    string? RequiresPlugin = null);
+    params string[] RequiresPlugins);
 
 /// <summary>Every step the Automate tab offers, in palette order.</summary>
 public static class StepCatalog
@@ -52,32 +55,37 @@ public static class StepCatalog
     private static readonly Vector4 Red = new(0.95f, 0.45f, 0.45f, 1f);
     private static readonly Vector4 Teal = new(0.30f, 0.80f, 0.76f, 1f);
 
+    private const string Lifestream = "Lifestream";
+    private const string Vnavmesh = "vnavmesh";
+
     public static readonly IReadOnlyList<StepDefinition> All =
     [
         new("gather", "Gather", "Gathering & crafting", FontAwesomeIcon.Leaf, Green,
             "Run a GatherBuddy Reborn auto-gather list until it's done.",
-            StepParameter.GatherList, "GatherBuddyReborn"),
+            StepParameter.GatherList, "GatherBuddyReborn", Vnavmesh),
         new("craft", "Craft", "Gathering & crafting", FontAwesomeIcon.Hammer, Amber,
             "Run an Artisan crafting list until it's done.",
             StepParameter.CraftList, "Artisan"),
 
         new("collectables-gathered", "Turn In Gathered Collectables", "Turn-ins", FontAwesomeIcon.Award, Violet,
             "Hand Miner, Botanist and Fisher collectables to the nearest collectable appraiser for scrips. Near the scrip cap, buys the rows of the chosen Buy list priced in that scrip first.",
-            StepParameter.BuyList),
+            StepParameter.BuyList, Lifestream, Vnavmesh),
         new("collectables-crafted", "Turn In Crafted Collectables", "Turn-ins", FontAwesomeIcon.Award, Violet,
             "Hand crafted collectables to the nearest collectable appraiser for scrips. Near the scrip cap, buys the rows of the chosen Buy list priced in that scrip first.",
-            StepParameter.BuyList),
+            StepParameter.BuyList, Lifestream, Vnavmesh),
         new("gc-turnin", "Grand Company Turn-in", "Turn-ins", FontAwesomeIcon.Flag, Blue,
-            "AutoRetainer's Grand Company delivery: Expert Delivery hand-ins and its seal exchange plan."),
+            "AutoRetainer's Grand Company delivery: Expert Delivery hand-ins and its seal exchange plan.",
+            StepParameter.None, "AutoRetainer", Lifestream),
 
         new("sell", "Sell", "Buying & selling", FontAwesomeIcon.Coins, Gold,
             "Sell a Sell list through your retainers: NPC items to a vendor first, then Market items listed.",
-            StepParameter.SellList),
+            StepParameter.SellList, Lifestream, Vnavmesh),
         new("buy", "Buy", "Buying & selling", FontAwesomeIcon.ShoppingCart, Lime,
             "Top up a Buy list from NPC vendors and the market board: travels to each and buys what's missing.",
-            StepParameter.BuyList),
+            StepParameter.BuyList, Lifestream, Vnavmesh),
         new("withdraw-gil", "Withdraw Gil", "Buying & selling", FontAwesomeIcon.MoneyBillWave, Gold,
-            "At a summoning bell, take each retainer's gil above the amount Settings say to leave on it."),
+            "At a summoning bell, take each retainer's gil above the amount Settings say to leave on it.",
+            StepParameter.None, Lifestream, Vnavmesh),
 
         new("run-sequence", "Run Sequence", "Control", FontAwesomeIcon.Forward, Teal,
             "Load another saved sequence and run it from the top, in place of this one: chain sequences together.",
@@ -86,6 +94,9 @@ public static class StepCatalog
             "Run a SomethingNeedDoing macro as part of the sequence, and carry on once it ends: support for plugins " +
             "Automator doesn't work with itself. The macro needs its own way to finish, or it runs forever.",
             StepParameter.SndMacro, "SomethingNeedDoing"),
+        new("wait", "Wait", "Control", FontAwesomeIcon.Hourglass, Teal,
+            "Wait a set time, then carry on. The character stays where it is.",
+            StepParameter.Seconds),
         new("stop", "Stop", "Control", FontAwesomeIcon.Stop, Red,
             "End the run here, as if Stop were pressed."),
         new("logout", "Log Out", "Control", FontAwesomeIcon.SignOutAlt, Red,

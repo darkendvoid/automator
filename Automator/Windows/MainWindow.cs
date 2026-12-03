@@ -1,9 +1,11 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using Automator.UI;
 using Automator.Windows.Tabs;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
+using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
 
@@ -151,6 +153,7 @@ public sealed class MainWindow : Window
     {
         drew = true;
         DrawHeader();
+        DrawMissingPlugins();
 
         // ImGui remembers a tab bar's order for the whole game session (across plugin reloads), so the
         // ID includes the order: changing it in code then gives a fresh tab bar instead of the old order.
@@ -182,6 +185,31 @@ public sealed class MainWindow : Window
             if (ms > 250) Plugin.Log.Warning("The {Tab} tab took {Ms:0} ms to draw", tab.Title, ms);
         }
         requestedTab = null;
+    }
+
+    /// <summary>A red bar under the header while a required plugin (vnavmesh, Lifestream) isn't installed and loaded.</summary>
+    private void DrawMissingPlugins()
+    {
+        var missing = plugin.Dependencies.MissingRequired;
+        if (missing.Count == 0) return;
+        var names = string.Join(", ", missing.Select(d => d.DisplayName));
+        var w = ImGui.GetContentRegionAvail().X;
+        var h = ImGui.GetFrameHeight() + 4f * ImGuiHelpers.GlobalScale;
+        var pos = ImGui.GetCursorScreenPos();
+        var dl = ImGui.GetWindowDrawList();
+        dl.AddRectFilled(pos, pos + new Vector2(w, h), ImGui.GetColorU32(Theme.WithAlpha(Theme.Danger, 0.22f)), 4f * ImGuiHelpers.GlobalScale);
+        dl.AddRect(pos, pos + new Vector2(w, h), ImGui.GetColorU32(Theme.Danger), 4f * ImGuiHelpers.GlobalScale);
+        if (ImGui.InvisibleButton("##missingPlugins", new Vector2(w, h)))
+            OpenTab(tabs.First(t => t is PluginsTab));
+        if (ImGui.IsItemHovered())
+        {
+            ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+            ImGui.SetTooltip($"Not installed or not enabled: {names}.\nTravel, walking to NPCs and most automations need them. Click to open the Plugins tab.");
+        }
+        var text = $"Critical Plugins Are Missing: {names}";
+        var size = ImGui.CalcTextSize(text);
+        dl.AddText(pos + new Vector2(8f * ImGuiHelpers.GlobalScale, (h - size.Y) / 2f), ImGui.GetColorU32(Theme.Danger), text);
+        ImGui.Spacing();
     }
 
     private void DrawHeader()

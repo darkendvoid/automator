@@ -429,6 +429,7 @@ public sealed class SequenceRunner : IAutomation
         "collectables-crafted" when plugin.BuyLists.For(node.Parameter) is { } list => CollectablesRun(c, CollectableKind.Crafted, list),
         "withdraw-gil" => new WithdrawGilStepRun(() => plugin.Configuration.RetainerGilToLeave, GoTo(c, plugin.Configuration.RetainerLocation),
             plugin.RetainerScreens, plugin.RetainerExit, plugin.GameUi, plugin.Vnavmesh, Plugin.ObjectTable, c.Stats, c.Activity.Add),
+        "wait" => new WaitStepRun(WaitStepRun.SecondsOf(node)),
         "snd" when node.Parameter is { } macro => new SndStepRun(plugin.Snd, macro, node.ParameterLabel ?? macro),
         "gc-turnin" => new GcTurnInStepRun(plugin.AutoRetainer.Ipc, plugin.Lifestream, plugin.Vnavmesh, plugin.GameUi, Plugin.CommandManager),
         _ => null,
@@ -633,7 +634,7 @@ public sealed class SequenceRunner : IAutomation
                     runnable++;
                     CheckBuy(node, problems);
                     break;
-                case "stop" or "logout":
+                case "stop" or "logout" or "wait":
                     runnable++;
                     break;
                 case "run-sequence":

@@ -133,7 +133,15 @@ public sealed class DependencyService : ISwitchable, IDisposable
     }
 
     public IReadOnlyList<PluginDependency> Missing
-        => All.Where(i => i.State == DependencyState.NotInstalled && !i.Dependency.Optional).Select(i => i.Dependency).ToList();
+        => All.Where(i => i.State == DependencyState.NotInstalled).Select(i => i.Dependency).ToList();
+
+    /// <summary>Required plugins (vnavmesh, Lifestream) that aren't installed and loaded.</summary>
+    public IReadOnlyList<PluginDependency> MissingRequired
+        => PluginDependency.All.Where(d => d.Required && !IsLoaded(d.InternalName)).ToList();
+
+    /// <summary>Which of <paramref name="internalNames"/> aren't loaded.</summary>
+    public IReadOnlyList<string> NotLoaded(IEnumerable<string> internalNames)
+        => internalNames.Where(n => !IsLoaded(n)).ToList();
 
     public bool AnyInstalling => !installing.IsEmpty;
 

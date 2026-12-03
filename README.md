@@ -44,11 +44,16 @@ tab, gets a scroll bar only when its content doesn't fit. The title bar button s
     Tuliyollal: the major cities with a market board), *Home world only* or *Cheapest world in my data
     center*, *Only travel to save at least* (gil) and, for rows with no max price, the multiple of the Universalis
     average to pay up to.
-- **Plugins**: AutoRetainer, GatherBuddy Reborn, Artisan, vnavmesh and Lifestream as cards, plus SomethingNeedDoing
-  (optional: only the Run SomethingNeedDoing Script step needs it, so Install All Missing leaves it out). The name button is **green** when the
+- **Plugins**: AutoRetainer, GatherBuddy Reborn, Artisan, vnavmesh, Lifestream and SomethingNeedDoing as cards.
+  **vnavmesh and Lifestream are required**: Automator's own travel and walking to NPCs use them, and while either
+  isn't installed and enabled a red **Critical Plugins Are Missing** bar shows under the window header (click it for
+  the Plugins tab). The others are needed only by the automations that use them: GatherBuddy Reborn for Gather,
+  Artisan for Craft, AutoRetainer for Grand Company Turn-in and the retainer/deployable hand-over,
+  SomethingNeedDoing for Run SomethingNeedDoing Script. Selling, withdrawing gil and buying (gil, seals, scrips) are
+  Automator's own and don't need AutoRetainer. The name button is **green** when the
   plugin is installed and loaded (click it to open that plugin's window) and **orange** when it isn't, with a
   separate **Install** button under it (or *Enable in /xlplugins* when it is installed but switched off).
-  **Install All Missing** installs every plugin that isn't installed, one after another.
+  **Install All Missing** installs every plugin on the list that isn't installed, one after another.
 - **About**: a guide to how Automator works and how to set it up (collapsible sections), with the version and commands.
 
 **Floating window**: state, elapsed time, the current step and Start / Pause (Resume) / Stop. The cog opens the
@@ -136,8 +141,10 @@ Three columns:
 
 | Left (narrow) | Middle | Right |
 | --- | --- | --- |
-| Block types: **Repeat**, **While** and **If** | The sequence (gold): blocks run top to bottom, then start again, until stopped | Automations: Gather, Craft; Turn In Gathered Collectables, Turn In Crafted Collectables, Grand Company Turn-in; Sell, Buy, Withdraw Gil; Run Sequence, Run SomethingNeedDoing Script, Stop, Log Out |
+| Block types: **Repeat**, **While** and **If** | The sequence (gold): blocks run top to bottom, then start again, until stopped | Automations: Gather, Craft; Turn In Gathered Collectables, Turn In Crafted Collectables, Grand Company Turn-in; Sell, Buy, Withdraw Gil; Run Sequence, Run SomethingNeedDoing Script, Wait, Stop, Log Out |
 
+- An automation whose plugins aren't installed and enabled is greyed out in the right column and can't be added;
+  hovering it says which ("Missing Artisan Plugin"). A block already in the sequence says the same under it.
 - Drag a loop or an automation into the sequence, into the gaps between blocks or into a loop. Clicking a loop
   type, or double-clicking an automation, adds it at the end.
 - Loops (green) nest. Their bottom line says how long they go on:
@@ -219,6 +226,8 @@ moving).
     Stopping the run stops it with `/snd stop`. A macro paused in SND itself keeps the step waiting until it's
     resumed there.
   - Scripts run to their end are counted on the Dashboard under *SND scripts run*.
+- **Wait** `[N −+] seconds` (5 a click, Ctrl for 60; up to a day) waits that long, then carries on. Pausing the run
+  pauses the countdown.
 - **Stop** ends the run there, as the Stop button does (not an error, so *Log out on error* doesn't apply).
 - **Log Out** ends the run and logs the character out (stop moving, close windows, `/logout`, confirm).
 

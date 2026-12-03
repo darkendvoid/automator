@@ -37,7 +37,9 @@ public sealed class AboutTab : ITab
             Bullet("SomethingNeedDoing (optional): your own macros, as a step, for plugins Automator doesn't work with.");
             Para("Selling and withdrawing gil at a summoning bell, NPC shops, collectable appraisers and the market " +
                  "board are Automator's own: it drives the game's windows itself.");
-            Para("The Plugins tab shows which of these are installed and which steps need them.");
+            Para("vnavmesh and Lifestream are required: a red \"Critical Plugins Are Missing\" bar shows under the " +
+                 "header while either is missing. The rest are needed only by the automations that use them; an " +
+                 "automation whose plugin is missing is greyed out, and hovering it says which. The Plugins tab installs them.");
         });
 
         Section("Getting started", true, () =>
@@ -101,6 +103,7 @@ public sealed class AboutTab : ITab
                                                   "pauses or stops the macro too.");
             Warning("The macro needs its own exit conditions. Automator waits for it to end with no time limit, so a " +
                     "macro that never ends keeps the sequence on this step forever, until you press Stop.");
+            Term("Wait", "Waits a set number of seconds, then carries on. Pausing the run pauses the countdown.");
             Term("Stop", "Ends the run there, like the Stop button.");
             Term("Log Out", "Ends the run and logs the character out.");
             Term("Withdraw Gil", "At a summoning bell of the Retainer Location For Buy/Sell, takes each retainer's gil above the " +
