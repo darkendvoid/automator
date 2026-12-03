@@ -83,7 +83,8 @@ public sealed class SettingsTab : ITab
                 cfg.MarketMinSaving = Math.Clamp(saving, 0, 99_999_999);
                 plugin.SaveConfig();
             }
-            Widgets.HelpMarker("A world is only visited when what's planned for it costs at least this much less than on the home world.");
+            Widgets.HelpMarker("A world is only visited when what's planned for it costs at least this much less than on the home world. " +
+                               "A world with items the home world can't supply under their cap is always visited.");
         }
 
         ImGui.Spacing();
@@ -276,7 +277,7 @@ public sealed class SettingsTab : ITab
         ImGui.AlignTextToFramePadding();
         ImGui.TextUnformatted("Collectable turn-in location");
         Widgets.HelpMarker(
-            "Which collectable appraiser the Turn In Collectables steps go to, and the scrip exchange beside it for " +
+            "Which collectable appraiser the Turn In Gathered / Crafted Collectables steps go to, and the scrip exchange beside it for " +
             "Buy rows bought with scrips (on Auto or the nearest scrip exchange; a row pinned to a named exchange keeps " +
             "it, and an item that exchange doesn't trade is bought at the nearest one).\n" +
             "Nearest: the one this character has unlocked that's closest to an attuned aetheryte, or the one in the zone " +

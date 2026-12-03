@@ -32,7 +32,7 @@ public enum StepParameter
     Seconds,
 }
 
-/// <summary>An automation that can be dragged into a sequence.</summary>
+/// <summary>An action that can be dragged into a sequence (placed there, it's a step).</summary>
 public sealed record StepDefinition(
     string Id,
     string Name,
@@ -66,10 +66,10 @@ public static class StepCatalog
             StepParameter.CraftList, "Artisan"),
 
         new("collectables-gathered", "Turn In Gathered Collectables", "Turn-ins", FontAwesomeIcon.Award, Violet,
-            "Hand Miner, Botanist and Fisher collectables to the nearest collectable appraiser for scrips. Near the scrip cap, buys the rows of the chosen Buy list priced in that scrip first.",
+            "Hand Miner, Botanist and Fisher collectables to the collectable appraiser picked in Settings (the nearest by default) for scrips. Near the scrip cap, buys the rows of the chosen Buy list priced in that scrip first.",
             StepParameter.BuyList),
         new("collectables-crafted", "Turn In Crafted Collectables", "Turn-ins", FontAwesomeIcon.Award, Violet,
-            "Hand crafted collectables to the nearest collectable appraiser for scrips. Near the scrip cap, buys the rows of the chosen Buy list priced in that scrip first.",
+            "Hand crafted collectables to the collectable appraiser picked in Settings (the nearest by default) for scrips. Near the scrip cap, buys the rows of the chosen Buy list priced in that scrip first.",
             StepParameter.BuyList),
         new("gc-turnin", "Grand Company Turn-in", "Turn-ins", FontAwesomeIcon.Flag, Blue,
             "AutoRetainer's Grand Company delivery: Expert Delivery hand-ins and its seal exchange plan.",

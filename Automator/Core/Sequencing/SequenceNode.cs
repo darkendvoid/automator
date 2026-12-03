@@ -77,7 +77,7 @@ public static class ConditionText
 }
 
 /// <summary>
-/// One block in a sequence: a loop (which holds more blocks) or a step (one automation). Kept as a single
+/// One block in a sequence: a loop or If block (which holds more blocks) or a step (one action). Kept as a single
 /// flat class so the plugin configuration serialises it without type information.
 /// </summary>
 [Serializable]
@@ -101,7 +101,7 @@ public sealed class SequenceNode
     public string? ItemName { get; set; }
 
     // Step
-    /// <summary>Which automation, an id from <see cref="StepCatalog"/>.</summary>
+    /// <summary>Which action, an id from <see cref="StepCatalog"/>.</summary>
     public string StepType { get; set; } = "";
 
     /// <summary>The step's choice, e.g. the gather list name or the Artisan list id.</summary>

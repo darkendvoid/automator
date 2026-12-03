@@ -15,7 +15,7 @@ using Dalamud.Interface.Utility.Raii;
 namespace Automator.Windows.Tabs;
 
 /// <summary>
-/// The Buy list: items to keep topped up from NPC vendors, used by the Buy automation. "Buy now" runs it once.
+/// The Buy list: items to keep topped up from NPC vendors, used by the Buy action. "Buy now" runs it once.
 /// </summary>
 public sealed class BuyTab : ITab
 {
@@ -80,7 +80,7 @@ public sealed class BuyTab : ITab
             "  Auto: for gil if any NPC sells it so: the FC house's staff (a junkmonger, say) if one of them " +
             "sells it, otherwise a vendor in the zone you're in, otherwise the vendor closest to an aetheryte or " +
             "aethernet shard you've attuned to. Otherwise for seals at your Grand Company, otherwise for scrips " +
-            "at the nearest scrip exchange.\n" +
+            "at the nearest scrip exchange, otherwise on the market board.\n" +
             "  FC House: to the FC workshop with Lifestream (\"/li ws\"), out through the workshop exit into the " +
             "house, then to whichever of the staff sells it.\n" +
             "  Grand Company (seals): your Grand Company's quartermaster. The item's rank has to be reached.\n" +

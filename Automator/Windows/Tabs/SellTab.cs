@@ -15,7 +15,7 @@ namespace Automator.Windows.Tabs;
 
 /// <summary>
 /// The Sell list: items to sell to a vendor (through a retainer) or to list on the market, used by the
-/// Sell automation. "Sell now" runs it once.
+/// Sell action. "Sell now" runs it once.
 /// </summary>
 public sealed class SellTab : ITab
 {

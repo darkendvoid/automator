@@ -15,7 +15,7 @@ namespace Automator.Windows.Automate;
 
 /// <summary>
 /// The middle column of the Automate tab: the sequence as nested blocks. Loops (green) hold blocks and end
-/// with their repeat setting; steps (blue) are one automation each. Blocks are dragged in from the side
+/// with their repeat setting; steps (blue) are one action each. Blocks are dragged in from the side
 /// columns, moved by dragging their header, and dropped into the gaps between blocks.
 /// </summary>
 public sealed class SequenceEditor

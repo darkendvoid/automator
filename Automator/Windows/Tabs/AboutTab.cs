@@ -26,8 +26,8 @@ public sealed class AboutTab : ITab
     {
         Section("Overview", true, () =>
         {
-            Para("Automator chains plugins and its own actions into one long-running routine: a sequence of steps " +
-                 "and loops that runs over and over until you stop it. Gathering and crafting are done by the plugins " +
+            Para("Automator chains plugins and its own actions into one long-running routine: a sequence of steps, " +
+                 "loops and If blocks that runs over and over until you stop it. Gathering and crafting are done by the plugins " +
                  "made for them; Automator tells them when to start, waits for them to finish, and handles what " +
                  "happens between them.");
             Para("Its own actions drive the game's windows themselves: selling and withdrawing gil at a summoning " +
@@ -75,7 +75,10 @@ public sealed class AboutTab : ITab
                    "Ctrl+click Clear empties the sequence.");
             Bullet("New, Save, Save As, Duplicate and Delete manage saved sequences. The Dashboard's Sequence dropdown " +
                    "loads one; a sequence with unsaved changes asks first.");
-            Para("While a run is going the sequence is locked: Stop to change it. The block being run is outlined.");
+            Para("While a run is going the sequence is locked: Stop to change it. The step being run is outlined, " +
+                 "and each loop shows which pass it's on.");
+            Para("A sequence whose top level is only While and If blocks ends on its own, as Finished, once none of " +
+                 "their conditions hold any more (\"While Gil < 10,000,000\" around everything, say).");
         });
 
         Section("Actions", false, () =>
@@ -147,7 +150,8 @@ public sealed class AboutTab : ITab
             Bullet("Home world only: goes to that city's board and buys.");
             Bullet("Cheapest world in my data center: looks every market row up on Universalis first, plans which " +
                    "world to buy each item on, visits those worlds with Lifestream, and finishes at home buying " +
-                   "anything still short. Worlds that save less than the Settings minimum aren't visited.");
+                   "anything still short. A world that saves less than the Settings minimum isn't visited, unless it has items the home world " +
+                   "can't supply under their cap.");
             Para("At the board it searches each item, opens its listings and buys under the cap until it has the " +
                  "amount, re-reading the listings between purchases. A purchase is only confirmed when the game's " +
                  "prompt shows the expected total.");
@@ -175,8 +179,10 @@ public sealed class AboutTab : ITab
                  "macros chosen and not deleted, the plugins each step needs loaded); anything wrong is listed and the " +
                  "run doesn't start. A loop or round of the " +
                  "sequence that goes round 3 times in a row in under 30 seconds each is stopped as spinning: its " +
-                 "steps are finishing without doing anything.");
-            Para("A step that fails stops the run and says why in the Activity log (with Log out on error, it also " +
+                 "steps are finishing without doing anything. A pass in which a step finished normally after 5 " +
+                 "seconds or more (a Wait, a macro) isn't counted.");
+            Para("A step that fails is stopped (and whatever it had going: an Artisan list, a trip, a macro), then " +
+                 "the run stops and says why in the Activity log (with Log out on error, it also " +
                  "logs out). Steps that end short, such as an item that couldn't be bought, carry on with a warning. " +
                  "Pause keeps the run where it is; Resume picks it up again and re-reads your bags. More detail goes " +
                  "to the Dalamud log (/xllog).");

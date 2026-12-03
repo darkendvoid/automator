@@ -31,7 +31,7 @@ public sealed class Configuration : IPluginConfiguration
     public bool LockFloatingWindow { get; set; }
 
     /// <summary>
-    /// While an automation runs, pause it when AutoRetainer reports retainers or deployables ready, let
+    /// While a run is going, pause it when AutoRetainer reports retainers or deployables ready, let
     /// AutoRetainer handle them in single-character multi mode, then resume.
     /// </summary>
     public bool AutoRetainerIntegration { get; set; }

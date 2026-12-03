@@ -9,7 +9,7 @@ using Dalamud.Plugin.Services;
 namespace Automator.Integrations.AutoRetainer;
 
 /// <summary>
-/// While an automation runs: when AutoRetainer reports this character's retainers or deployables
+/// While a run is going: when AutoRetainer reports this character's retainers or deployables
 /// (submarines, airships) ready, pause the run, let AutoRetainer handle them in single-character multi mode,
 /// wait until it is finished, then resume.
 /// </summary>
@@ -213,7 +213,7 @@ public sealed class AutoRetainerIntegration : ISwitchable, IDisposable
         var busy = ipc.IsBusy() == true;
         if (!busy)
         {
-            // The paused automation can leave a gathering window or the crafting log open: close it.
+            // The paused step can leave a gathering window or the crafting log open: close it.
             var blocker = windows.CloseCraftingAndGathering(now) ?? readiness.Blocker(now);
             if (blocker != null)
             {
