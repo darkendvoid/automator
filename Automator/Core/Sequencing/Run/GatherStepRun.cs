@@ -121,6 +121,8 @@ public sealed class GatherStepRun : IStepRun
                 Message = $"GatherBuddy Reborn wouldn't switch on \"{listName}\" (its chat message says why).";
                 return;
             case GatherBuddyIpc.SelectResult.Unsupported:
+                // It may have switched some lists off before failing: put those back at the end.
+                listsChanged = previousLists.Count > 0;
                 log(LogLevel.Warning, $"Couldn't pick \"{listName}\" in GatherBuddy Reborn; it will gather whichever lists are switched on there.");
                 break;
         }
@@ -159,7 +161,17 @@ public sealed class GatherStepRun : IStepRun
             if (now >= nextUptimeCheck)
             {
                 nextUptimeCheck = now + UptimeRefresh;
+                var before = due;
                 due = NextDue();
+                // The item that was up is now waiting for its next window, and GatherBuddy Reborn waited the whole
+                // time: it won't gather that item (perception, a missing folklore book...), so don't wait round again.
+                if (before is { UpNow: true } was && due is { Pending: true } next && next.Name == was.Name
+                    && waitingSince is { } since && since.ToUniversalTime() <= was.Start.AddMinutes(1))
+                {
+                    Message = $"{was.Name} was up from {was.Start.ToLocalTime():HH:mm} to {was.End.ToLocalTime():HH:mm} but " +
+                              "GatherBuddy Reborn didn't gather it (perception, a folklore book?); moving on.";
+                    return Finish(StepOutcome.DoneWithWarning);
+                }
             }
             if (WaitTooLong(now) is { } why)
             {

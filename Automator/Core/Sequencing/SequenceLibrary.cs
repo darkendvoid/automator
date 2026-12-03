@@ -74,7 +74,11 @@ public sealed class SequenceLibrary
     public void Save(string name, Sequence sequence)
     {
         folder.Create();
-        File.WriteAllText(PathFor(name), JsonSerializer.Serialize(new SequenceFile(1, name, sequence.Nodes), Json));
+        // Written beside it and moved into place, so a crash mid-write can't leave a half-written sequence.
+        var path = PathFor(name);
+        var temp = path + ".tmp";
+        File.WriteAllText(temp, JsonSerializer.Serialize(new SequenceFile(1, name, sequence.Nodes), Json));
+        File.Move(temp, path, overwrite: true);
         listedAt = DateTime.MinValue;
     }
 

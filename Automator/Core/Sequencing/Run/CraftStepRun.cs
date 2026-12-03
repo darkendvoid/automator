@@ -158,8 +158,8 @@ public sealed class CraftStepRun : IStepRun
             Status = $"{listName}: Artisan paused the list";
             if (now - selfPausedSince > SelfPauseLimit)
             {
-                Stop();
-                Message = $"Artisan paused {listName} on its own (out of materials?); cancelled it and moving on.";
+                var couldnt = StopAndReport();
+                Message = couldnt ?? $"Artisan paused {listName} on its own (out of materials?); cancelled it and moving on.";
                 return StepOutcome.DoneWithWarning;
             }
             return StepOutcome.Running;
@@ -178,10 +178,11 @@ public sealed class CraftStepRun : IStepRun
                 restartingSince = now;
                 return StepOutcome.Running;
             }
-            Stop();
+            var notCancelled = StopAndReport();
             Message = $"Artisan kept {listName} running but crafted nothing for {StallLimit.TotalSeconds:0} seconds" +
                       (restarts > 0 ? $", after {restarts} restart{(restarts == 1 ? "" : "s")}" : "") +
-                      " (missing food or a potion? Artisan's log says why); cancelled it and moving on.";
+                      " (missing food or a potion? Artisan's log says why); " +
+                      (notCancelled ?? "cancelled it and moving on.");
             return StepOutcome.DoneWithWarning;
         }
         Status = now - lastProgress > TimeSpan.FromSeconds(15)
@@ -246,10 +247,19 @@ public sealed class CraftStepRun : IStepRun
     public void Resume(DateTime now)
     {
         if (!active) return;
+        if (!seenRunning) startedAt = now; // the time paused doesn't count towards Artisan starting the list
         artisan.RequestStop(false);
         pausedByUs = false;
         selfPausedSince = null;
         lastProgress = now;
+    }
+
+    /// <summary>Stops the list; returns the "couldn't cancel" message when Artisan's list couldn't be cancelled.</summary>
+    private string? StopAndReport()
+    {
+        Message = null;
+        Stop();
+        return Message;
     }
 
     public void Stop()

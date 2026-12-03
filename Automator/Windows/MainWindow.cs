@@ -181,7 +181,8 @@ public sealed class MainWindow : Window
             // While Automator is disabled it is still shown, but nothing in it can be used.
             var started = System.Diagnostics.Stopwatch.GetTimestamp();
             // Without the required plugins only the Plugins and About tabs can be used.
-            var locked = criticalMissing && tab is not (PluginsTab or AboutTab);
+            // A run already going stays controllable (Pause, Stop) even if one of them unloads mid-run.
+            var locked = criticalMissing && !plugin.Controller.IsActive && tab is not (PluginsTab or AboutTab);
             if (locked)
             {
                 ImGui.TextColored(Theme.Danger, "Install and enable the required plugins (vnavmesh and Lifestream) on the Plugins tab first.");

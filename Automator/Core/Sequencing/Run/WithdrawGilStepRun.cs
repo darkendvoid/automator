@@ -327,6 +327,15 @@ public sealed unsafe class WithdrawGilStepRun : IStepRun
         // Withdrawing, the most the box takes is the retainer's gil; depositing, it's the character's.
         var max = (long)input->Data.Max;
         var mine = GameState.Gil();
+        if (mine == retainerGilBefore)
+        {
+            // Both hold the same: the box's limit can't tell withdrawing from entrusting, so don't risk entrusting.
+            CancelGilWindow();
+            log(LogLevel.Warning, $"Left {retainerName}'s gil alone this time: you both hold {mine:N0} gil, so Automator can't " +
+                                  "tell whether the gil window is withdrawing or entrusting");
+            Enter(Phase.LeaveRetainer, now);
+            return StepOutcome.Running;
+        }
         if (max != retainerGilBefore && max == mine)
         {
             if (++swaps > 2) return Fail("The gil window wouldn't switch to withdrawing.");

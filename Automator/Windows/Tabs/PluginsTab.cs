@@ -122,7 +122,8 @@ public sealed class PluginsTab : ITab
         if (info.State == DependencyState.NotInstalled)
         {
             ImGui.Spacing();
-            using (ImRaii.Disabled(progress != null))
+            // One install at a time: Dalamud installs most reliably one after another.
+            using (ImRaii.Disabled(progress != null || deps.AnyInstalling))
             {
                 if (Widgets.IconLabelButton(FontAwesomeIcon.Download, $"{progress ?? "Install"}##install{dep.InternalName}", full, ButtonKind.Accent))
                 {
@@ -146,7 +147,7 @@ public sealed class PluginsTab : ITab
                 deps.OpenInInstaller(dep, PluginInstallerOpenKind.InstalledPlugins);
         }
 
-        if (error != null)
+        if (error != null && info.State != DependencyState.Loaded)
         {
             ImGui.PushTextWrapPos(0);
             ImGui.TextColored(Theme.Danger, error);
@@ -167,6 +168,9 @@ public sealed class PluginsTab : ITab
         using var popup = ImRaii.PopupModal(ConfirmPopup, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove);
         if (!popup)
             return;
+        // Modals inherit the disabled state they were opened in; a run starting (or a plugin unloading) while one
+        // is open would leave its buttons greyed out and the modal stuck.
+        using var enabled = ImRaii.Enabled();
 
         // One plugin, or every missing one whose repository needs adding.
         var plugins = confirmingAll ? deps.Missing.ToList() : confirming != null ? [confirming] : [];

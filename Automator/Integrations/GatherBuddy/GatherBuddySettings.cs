@@ -39,10 +39,13 @@ public sealed class GatherBuddySettings
         {
             file.Refresh();
             if (!file.Exists || file.LastWriteTimeUtc == readStamp) return;
-            readStamp = file.LastWriteTimeUtc;
-            using var doc = JsonDocument.Parse(File.ReadAllText(file.FullName));
+            var stamp = file.LastWriteTimeUtc;
+            using var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var doc = JsonDocument.Parse(stream);
             extractsMateria = doc.RootElement.TryGetProperty("AutoGatherConfig", out var auto)
                               && auto.TryGetProperty("DoMaterialize", out var on) && on.ValueKind == JsonValueKind.True;
+            // Only once it's read: a read that failed (the file mid-write) is tried again.
+            readStamp = stamp;
         }
         catch (Exception ex)
         {

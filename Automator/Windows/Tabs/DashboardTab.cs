@@ -202,6 +202,9 @@ public sealed class DashboardTab : ITab
         ImGui.SetNextWindowSize(new Vector2(400 * ImGuiHelpers.GlobalScale, 0));
         using var popup = ImRaii.PopupModal(ConfirmPopup, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove);
         if (!popup) return;
+        // Modals inherit the disabled state they were opened in; a run starting (or a plugin unloading) while one
+        // is open would leave its buttons greyed out and the modal stuck.
+        using var enabled = ImRaii.Enabled();
 
         var current = plugin.Configuration.SequenceName is { } n ? $"\"{n}\"" : "the new sequence";
         ImGui.PushTextWrapPos(0);
@@ -212,7 +215,7 @@ public sealed class DashboardTab : ITab
         var w = (ImGui.GetContentRegionAvail().X - ImGui.GetStyle().ItemSpacing.X) / 2f;
         if (Widgets.DangerButton("Discard changes", new Vector2(w, 0)))
         {
-            if (loadAfterConfirm != null) plugin.LoadSequence(loadAfterConfirm);
+            if (loadAfterConfirm != null && !plugin.Controller.IsActive) plugin.LoadSequence(loadAfterConfirm);
             loadAfterConfirm = null;
             ImGui.CloseCurrentPopup();
         }

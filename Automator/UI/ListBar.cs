@@ -109,6 +109,9 @@ public sealed class ListBar<T> where T : class, INamedList
         ImGui.SetNextWindowSize(new Vector2(360 * ImGuiHelpers.GlobalScale, 0));
         using var popup = ImRaii.PopupModal(PopupId, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove);
         if (!popup) return;
+        // Modals inherit the disabled state they were opened in; a run starting (or a plugin unloading) while one
+        // is open would leave its buttons greyed out and the modal stuck.
+        using var enabled = ImRaii.Enabled();
 
         ImGui.TextUnformatted(prompt switch
         {

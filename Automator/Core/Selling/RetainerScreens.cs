@@ -99,7 +99,8 @@ public sealed unsafe class RetainerScreens
             for (var i = 0; i < container->Size; i++)
             {
                 var item = container->GetInventorySlot(i);
-                if (item == null || item->GetBaseItemId() != itemId) continue;
+                // Collectables aren't sold: they're worth scrips, and their menu has no market or vendor entry.
+                if (item == null || item->GetBaseItemId() != itemId || item->IsCollectable()) continue;
                 result.Add(new BagSlot(bag, i, (int)item->GetQuantity(), item->IsHighQuality()));
             }
         }

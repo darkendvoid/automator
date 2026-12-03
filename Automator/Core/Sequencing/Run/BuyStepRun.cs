@@ -836,7 +836,8 @@ public sealed unsafe class BuyStepRun : IStepRun
     {
         var (_, item, deal) = Current.Items[itemIndex];
         stats.Buy(item.Name, bought);
-        stats.Spend(deal.Currency, bought * deal.Each);
+        // Each is the price of one purchase, which can hand over several (some scrip items come in bundles).
+        stats.Spend(deal.Currency, bought * deal.Each / Math.Max(1, deal.PerPurchase));
     }
 
     private void SkipVisit(DateTime now, string why)

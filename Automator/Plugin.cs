@@ -95,7 +95,7 @@ public sealed class Plugin : IDalamudPlugin
         };
         Controller.StateChanged += OnStateChanged;
         Controller.ClearActivityOnUserStart = () => Configuration.ClearActivityOnStart;
-        Controller.StartBlocker = () => Dependencies.MissingRequired is { Count: > 0 } missing
+        Controller.StartBlocker = () => Dependencies?.MissingRequired is { Count: > 0 } missing
             ? $"critical plugins are missing ({string.Join(", ", missing.Select(d => d.DisplayName))}); install them on the Plugins tab"
             : null;
         Dependencies = new DependencyService(PluginInterface, Log);
@@ -166,9 +166,32 @@ public sealed class Plugin : IDalamudPlugin
     /// <summary>The vendor catalog and the item list have been read (in the background, after loading).</summary>
     public bool GameDataReady => Vendors.IsReady && Items.IsReady;
 
-    /// <summary>True when the sequence on the Automate tab differs from what was last saved or loaded.</summary>
+    /// <summary>
+    /// True when the sequence on the Automate tab differs from what was last saved or loaded. For drawing: worked out
+    /// at most every quarter second (it serialises the whole sequence), or at once when the sequence or snapshot changes.
+    /// </summary>
     public bool SequenceDirty
+    {
+        get
+        {
+            var now = System.Environment.TickCount64;
+            if (dirtyFor.Sequence == Configuration.Sequence && dirtyFor.Snapshot == Configuration.SequenceSnapshot
+                && now - dirtyAt < 250)
+                return dirtyCached;
+            dirtyCached = SequenceDirtyNow;
+            dirtyFor = (Configuration.Sequence, Configuration.SequenceSnapshot);
+            dirtyAt = now;
+            return dirtyCached;
+        }
+    }
+
+    /// <summary><see cref="SequenceDirty"/> worked out now, for decisions that mustn't use a stale answer.</summary>
+    public bool SequenceDirtyNow
         => SequenceLibrary.Snapshot(Configuration.Sequence) != (Configuration.SequenceSnapshot ?? SequenceLibrary.Snapshot(new Sequence()));
+
+    private (Sequence? Sequence, string? Snapshot) dirtyFor;
+    private bool dirtyCached;
+    private long dirtyAt;
 
     /// <summary>Loads a saved sequence onto the Automate tab (what Start runs). False, logged, when it can't be read.</summary>
     public bool LoadSequence(string name)
@@ -302,13 +325,14 @@ public sealed class Plugin : IDalamudPlugin
         CommandManager.RemoveHandler(CommandName);
         Controller.StateChanged -= OnStateChanged;
         Controller.Failed -= OnFailed;
+        // The run first: stopping its step may start leaving a bell or a shop, which needs the helpers below.
+        Controller.Dispose();
         Logout.Dispose();
         RetainerExit.Dispose();
         ShopExit.Dispose();
         Market.Dispose();
         windowSystem.RemoveAllWindows();
         AutoRetainer.Dispose();
-        Controller.Dispose();
         Dependencies.Dispose();
         switchables.Clear();
     }

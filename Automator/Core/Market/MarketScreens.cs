@@ -199,7 +199,7 @@ public sealed unsafe class MarketScreens : IDisposable
                 AtkValueType.Int => $"[{i}]i{v.Int}",
                 AtkValueType.UInt => $"[{i}]u{v.UInt}",
                 AtkValueType.Bool => $"[{i}]b{v.Byte}",
-                AtkValueType.String or AtkValueType.ManagedString or AtkValueType.String8 => $"[{i}]s'{GameUi.Text(v.String.Value)}'",
+                AtkValueType.String or AtkValueType.ManagedString or AtkValueType.ConstString => $"[{i}]s'{GameUi.Text(v.String.Value)}'",
                 _ => $"[{i}]{v.Type}",
             });
         }

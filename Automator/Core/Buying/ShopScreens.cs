@@ -323,7 +323,7 @@ public sealed unsafe class ShopScreens
     {
         if (index < 0 || index >= addon->AtkValuesCount) return "";
         var v = addon->AtkValues[index];
-        return v.Type is AtkValueType.String or AtkValueType.ManagedString or AtkValueType.ConstString or AtkValueType.String8
+        return v.Type is AtkValueType.String or AtkValueType.ManagedString or AtkValueType.ConstString or AtkValueType.ConstString
             ? GameUi.Text(v.String)
             : "";
     }

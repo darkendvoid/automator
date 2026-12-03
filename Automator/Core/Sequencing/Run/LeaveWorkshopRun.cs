@@ -28,6 +28,11 @@ public sealed unsafe class LeaveWorkshopRun : IStepRun
     private const float InteractRange = 3f;
     private static readonly TimeSpan PhaseTimeout = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan WalkTimeout = TimeSpan.FromSeconds(60);
+
+    /// <summary>The most to wait for vnavmesh to map the workshop.</summary>
+    private static readonly TimeSpan MeshLimit = TimeSpan.FromMinutes(3);
+
+    private DateTime? meshSince;
     private static readonly TimeSpan Settle = TimeSpan.FromSeconds(2);
 
     private enum Phase { Find, Walk, Interact, Leaving }
@@ -96,6 +101,7 @@ public sealed unsafe class LeaveWorkshopRun : IStepRun
             {
                 var me = objects.LocalPlayer;
                 var exit = Exit();
+                if (now - phaseSince > WalkTimeout) return Fail("Couldn't walk to the workshop exit.");
                 if (me == null || exit == null) return StepOutcome.Running;
                 var distance = Vector3.Distance(me.Position, exit.Position);
                 Status = $"Walking to the workshop exit ({distance:0.0} y)";
@@ -107,6 +113,8 @@ public sealed unsafe class LeaveWorkshopRun : IStepRun
                 }
                 if (vnavmesh.MeshProgress != null)
                 {
+                    meshSince ??= now;
+                    if (now - meshSince > MeshLimit) return Fail("vnavmesh didn't finish mapping the workshop.");
                     Status = "Waiting for vnavmesh to map the workshop";
                     phaseSince = phaseSince.AddMilliseconds(500);
                     Wait(now, 500);

@@ -36,6 +36,7 @@ public sealed class ArtisanIpc
     private DateTime configWritten = DateTime.MinValue;
     private Task<HashSet<int>?>? readingOwnIds;
     private HashSet<int>? ownIds;
+    private volatile bool ownIdsReadFailed;
 
     public ArtisanIpc(IDalamudPluginInterface pi, IPluginLog log)
     {
@@ -98,6 +99,7 @@ public sealed class ArtisanIpc
     public bool CancelList()
     {
         RequestStop(true);
+        var cancelled = false;
         try
         {
             var asm = PluginInstances.Find(InternalName)?.GetType().Assembly;
@@ -108,6 +110,7 @@ public sealed class ArtisanIpc
             if (processing == null || paused == null) return false;
             processing.SetValue(null, false);
             paused.SetValue(null, false);
+            cancelled = true;
             return true;
         }
         catch (Exception ex)
@@ -117,8 +120,9 @@ public sealed class ArtisanIpc
         }
         finally
         {
-            // Clear the request so Artisan will take the next list.
-            RequestStop(false);
+            // Cancelled: clear the request so Artisan will take the next list. Not cancelled: leave it, so the list
+            // stays paused in Artisan instead of carrying on crafting.
+            if (cancelled) RequestStop(false);
         }
     }
 
@@ -224,6 +228,12 @@ public sealed class ArtisanIpc
                 ownIds = done.Result;
                 fetchedAt = DateTime.MinValue; // filter again now
             }
+            else if (ownIdsReadFailed)
+            {
+                // Read while Artisan was writing it: read it again next time rather than keep the old lists.
+                ownIdsReadFailed = false;
+                configWritten = DateTime.MinValue;
+            }
         }
         if (readingOwnIds != null || artisanConfig == null) return;
         artisanConfig.Refresh();
@@ -249,6 +259,7 @@ public sealed class ArtisanIpc
         }
         catch (Exception ex)
         {
+            ownIdsReadFailed = true;
             log.Verbose("Reading Artisan's lists from its config failed: {Message}", ex.Message);
             return null;
         }

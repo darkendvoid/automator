@@ -44,6 +44,10 @@ public sealed class SequenceRunner : IAutomation
 
     private IStepRun? step;
     private SequenceNode? stepNode;
+    private DateTime stepStartedAt;
+
+    /// <summary>A step that finishes normally after at least this long did something, so its pass isn't spinning.</summary>
+    private static readonly TimeSpan WorkedFor = TimeSpan.FromSeconds(5);
     private bool waitForCharacter;
     private DateTime? waitingSince;
     private int round;
@@ -67,6 +71,12 @@ public sealed class SequenceRunner : IAutomation
 
         /// <summary>Steps run during this pass, nested ones included; a pass with none would spin forever.</summary>
         public int StepsThisPass { get; set; }
+
+        /// <summary>
+        /// A step in this pass did real work: it finished normally after <see cref="WorkedFor"/> or more (a Wait, a
+        /// macro, a short craft). Such a pass isn't counted as fast, however short.
+        /// </summary>
+        public bool Worked { get; set; }
     }
 
     /// <summary>A single step to run once instead of the sequence (the Sell tab's "Sell now"), set before Start.</summary>
@@ -132,7 +142,7 @@ public sealed class SequenceRunner : IAutomation
             var outcome = step.Tick(now);
             Status = step.Status;
             if (outcome == StepOutcome.Running) return;
-            EndStep(c, outcome);
+            EndStep(c, outcome, now);
             return;
         }
 
@@ -154,7 +164,7 @@ public sealed class SequenceRunner : IAutomation
             waitingSince = null;
         }
 
-        for (var moves = 0; moves < MovesPerFrame && c.IsRunning && step == null; moves++)
+        for (var moves = 0; moves < MovesPerFrame && c.IsRunning && step == null && !waitForCharacter; moves++)
             Advance(c, now);
     }
 
@@ -222,7 +232,12 @@ public sealed class SequenceRunner : IAutomation
             }
             if (top.StepsThisPass == 0)
             {
-                c.Fail("nothing in the sequence ran (every While or If condition was false?)");
+                // Every block at the top is a While or If whose condition is now false: the goal is met. A step at
+                // the top that didn't run (skipped) is a problem instead.
+                if (top.List.All(n => n.Kind == NodeKind.Loop))
+                    c.Stop("Finished: every While and If condition at the top of the sequence is false, so there's nothing left to run");
+                else
+                    c.Fail("nothing in the sequence ran (its steps were skipped)");
                 return;
             }
             if (Spinning(top, now))
@@ -263,7 +278,7 @@ public sealed class SequenceRunner : IAutomation
     /// <summary>Counts a finished pass as fast or not; true once there have been too many fast ones in a row.</summary>
     private static bool Spinning(Frame frame, DateTime now)
     {
-        frame.FastPasses = now - frame.PassStartedAt < FastPass ? frame.FastPasses + 1 : 0;
+        frame.FastPasses = now - frame.PassStartedAt < FastPass && !frame.Worked ? frame.FastPasses + 1 : 0;
         return frame.FastPasses >= FastPassLimit;
     }
 
@@ -271,6 +286,7 @@ public sealed class SequenceRunner : IAutomation
     {
         frame.Index = 0;
         frame.StepsThisPass = 0;
+        frame.Worked = false;
         frame.PassStartedAt = now;
     }
 
@@ -334,7 +350,8 @@ public sealed class SequenceRunner : IAutomation
         }
         step = run;
         stepNode = node;
-        var choice = node.ParameterLabel ?? node.Parameter;
+        stepStartedAt = now;
+        var choice = node.ParameterLabel ?? (node.StepType == "wait" ? $"{WaitStepRun.SecondsOf(node)} seconds" : null);
         c.Activity.Add(LogLevel.Info, string.IsNullOrEmpty(choice) ? StepName(node) : $"{StepName(node)}: {choice}");
         run.Start(now);
         Status = run.Status;
@@ -361,7 +378,6 @@ public sealed class SequenceRunner : IAutomation
                 plugin.Logout.Begin("a Log Out step");
                 return true;
             case "run-sequence":
-                c.Stats.EndPass();
                 SwitchTo(c, node.Parameter, now);
                 return true;
             default:
@@ -377,7 +393,7 @@ public sealed class SequenceRunner : IAutomation
             c.Fail($"Run Sequence: there's no saved sequence \"{name}\" (pick another on the Automate tab)");
             return;
         }
-        if (plugin.SequenceDirty)
+        if (plugin.SequenceDirtyNow)
         {
             c.Fail("Run Sequence: the sequence on the Automate tab has unsaved changes, which loading another would lose; save it first");
             return;
@@ -396,6 +412,7 @@ public sealed class SequenceRunner : IAutomation
             return;
         }
 
+        c.Stats.EndPass();
         c.Activity.Add(LogLevel.Info, $"Run Sequence: now running \"{name}\"");
         step = null;
         stepNode = null;
@@ -558,7 +575,7 @@ public sealed class SequenceRunner : IAutomation
         if (!once) c.Stats.BeginPass(plugin.Configuration.SequenceName ?? "New sequence");
     }
 
-    private void EndStep(AutomationController c, StepOutcome outcome)
+    private void EndStep(AutomationController c, StepOutcome outcome, DateTime now)
     {
         if (outcome == StepOutcome.DoneWithWarning) c.Stats.PassWarning();
         if (outcome == StepOutcome.Done && stepNode is { } done)
@@ -568,7 +585,8 @@ public sealed class SequenceRunner : IAutomation
             else if (done.StepType == "gather") c.Stats.Gather(name);
             else if (done.StepType == "snd") c.Stats.Script(name);
         }
-        var message = step!.Message;
+        var ended = step!;
+        var message = ended.Message;
         step = null;
         stepNode = null;
         waitForCharacter = true;
@@ -576,11 +594,27 @@ public sealed class SequenceRunner : IAutomation
 
         if (outcome == StepOutcome.Failed)
         {
+            // Stop what the step had going (a delivery, a list, a trip) before the run ends; keep its own message.
+            try
+            {
+                ended.Stop();
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.Warning(ex, "Stopping the failed step threw");
+            }
+            if (ended.Message is { } extra && extra != message && extra.StartsWith("Couldn't", StringComparison.Ordinal))
+                c.Activity.Add(LogLevel.Warning, extra);
             c.Fail(message ?? "a step failed");
             return;
         }
         c.Activity.Add(outcome == StepOutcome.Done ? LogLevel.Success : LogLevel.Warning, message ?? "Step done");
-        foreach (var f in frames) f.StepsThisPass++;
+        var worked = outcome == StepOutcome.Done && now - stepStartedAt >= WorkedFor;
+        foreach (var f in frames)
+        {
+            f.StepsThisPass++;
+            if (worked) f.Worked = true;
+        }
         frames[^1].Index++;
     }
 
@@ -645,7 +679,7 @@ public sealed class SequenceRunner : IAutomation
                     if (node.Parameter == null) problems.Add("A Run Sequence step has no sequence chosen.");
                     else if (!plugin.Sequences.Exists(node.Parameter))
                         problems.Add($"A Run Sequence step's sequence \"{node.Parameter}\" isn't saved any more; pick another on the Automate tab.");
-                    if (!once && plugin.SequenceDirty)
+                    if (!once && plugin.SequenceDirtyNow)
                         problems.Add("The sequence has a Run Sequence step, which loads another sequence in its place: save this one first so its unsaved changes aren't lost.");
                     break;
                 case "snd":
@@ -655,7 +689,7 @@ public sealed class SequenceRunner : IAutomation
                     else if (!plugin.Dependencies.IsLoaded(Integrations.SomethingNeedDoing.SndIpc.InternalName))
                         problems.Add("Run SomethingNeedDoing Script needs SomethingNeedDoing, which isn't installed or enabled (Plugins tab).");
                     else if (plugin.Snd.Macros.Count > 0 && plugin.Snd.Find(node.Parameter) == null)
-                        problems.Add($"The SomethingNeedDoing macro \"{node.ParameterLabel}\" isn't in SND any more; pick another on the Automate tab.");
+                        problems.Add($"The SomethingNeedDoing macro \"{node.ParameterLabel ?? node.Parameter}\" isn't in SND any more; pick another on the Automate tab.");
                     break;
                 case "withdraw-gil":
                     runnable++;
@@ -687,7 +721,7 @@ public sealed class SequenceRunner : IAutomation
         var cfg = plugin.Configuration;
         var list = plugin.SellLists.For(node.Parameter);
         if (list == null)
-            problems.Add($"A Sell step's list \"{node.ParameterLabel}\" was deleted; pick another on the Automate tab.");
+            problems.Add($"A Sell step's list \"{node.ParameterLabel ?? node.Parameter}\" was deleted; pick another on the Automate tab.");
         else if (!list.Items.Any(e => e.ItemId != 0))
             problems.Add($"Sell: the Sell list \"{list.Name}\" is empty.");
         CheckRetainerLocation(problems);
@@ -719,7 +753,7 @@ public sealed class SequenceRunner : IAutomation
     private void CheckCollectables(SequenceNode node, List<string> problems)
     {
         if (plugin.BuyLists.For(node.Parameter) == null)
-            problems.Add($"A Collectable Turn-in step's Buy list \"{node.ParameterLabel}\" was deleted; pick another on the Automate tab.");
+            problems.Add($"A Collectable Turn-in step's Buy list \"{node.ParameterLabel ?? node.Parameter}\" was deleted; pick another on the Automate tab.");
         if (!plugin.Vendors.IsReady)
             problems.Add("Collectable Turn-in: the game data is still loading; try again in a few seconds.");
     }
@@ -728,7 +762,7 @@ public sealed class SequenceRunner : IAutomation
     {
         var list = plugin.BuyLists.For(node.Parameter);
         if (list == null)
-            problems.Add($"A Buy step's list \"{node.ParameterLabel}\" was deleted; pick another on the Automate tab.");
+            problems.Add($"A Buy step's list \"{node.ParameterLabel ?? node.Parameter}\" was deleted; pick another on the Automate tab.");
         else if (!list.Items.Any(e => e.ItemId != 0))
             problems.Add($"Buy: the Buy list \"{list.Name}\" is empty.");
         if (!plugin.Vendors.IsReady)

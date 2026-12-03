@@ -272,6 +272,14 @@ public sealed class TravelStepRun : IStepRun
                 if (!IsThere() || busy == true || BetweenAreas())
                 {
                     arrivedAt = null;
+                    if (now - phaseSince > ArriveLimit)
+                    {
+                        if (!IsThere()) return Retry(now, $"not there after {ArriveLimit.TotalSeconds:0} seconds");
+                        // There, but Lifestream is still busy with something else: stop it and carry on.
+                        lifestream.Abort();
+                        Message = $"Arrived at {Where} (Lifestream was still busy; stopped it).";
+                        return StepOutcome.Done;
+                    }
                     return StepOutcome.Running;
                 }
                 arrivedAt ??= now;
@@ -316,6 +324,9 @@ public sealed class TravelStepRun : IStepRun
 
     /// <summary>After a failed try, the next one waits this long: whatever got in the way may clear by then.</summary>
     private static readonly TimeSpan RetryPause = TimeSpan.FromSeconds(3);
+
+    /// <summary>The most the Arriving phase waits to settle (there, Lifestream idle, no loading screen).</summary>
+    private static readonly TimeSpan ArriveLimit = TimeSpan.FromSeconds(60);
 
     private DateTime notBefore;
 

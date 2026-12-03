@@ -130,10 +130,14 @@ public sealed class DalamudInstaller
         var available = ((IEnumerable)availablePlugins!.GetValue(pluginManager)!).Cast<object>().FirstOrDefault(Match);
         if (available != null) return available;
 
+        // Otherwise a repository's own list, but only manifests Dalamud itself would offer (this API level and game
+        // version, not banned or testing-only): its IsManifestEligible. Without that check, nothing.
+        var eligible = pluginManager!.GetType().GetMethod("IsManifestEligible", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        if (eligible == null) return null;
         foreach (var repo in (IEnumerable)repos!.GetValue(pluginManager)!)
         {
             if (Get<object?>(repo, "PluginMaster") is not IEnumerable master) continue;
-            var hit = master.Cast<object>().FirstOrDefault(Match);
+            var hit = master.Cast<object>().FirstOrDefault(m => Match(m) && eligible.Invoke(pluginManager, [m]) is true);
             if (hit != null) return hit;
         }
         return null;

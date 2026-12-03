@@ -39,6 +39,7 @@ public sealed unsafe class GameWindows
     private DateTime closedGatheringAt = DateTime.MinValue;
     private string lastWhat = "closing windows";
     private DateTime? tryingSince;
+    private DateTime lastCall = DateTime.MinValue;
     private bool reportedStuck;
     private readonly IPluginLog log;
 
@@ -60,6 +61,14 @@ public sealed unsafe class GameWindows
     /// </remarks>
     public string? CloseCraftingAndGathering(DateTime now)
     {
+        // A caller that stopped asking left its give-up clock running: a new round of asking starts it afresh.
+        if (now - lastCall > TimeSpan.FromSeconds(1))
+        {
+            tryingSince = null;
+            closeTries = 0;
+            reportedStuck = false;
+        }
+        lastCall = now;
         var waitingOn = Step(now);
         if (waitingOn == null)
         {

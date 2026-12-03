@@ -142,7 +142,15 @@ public sealed class AutomateTab : ITab
         {
             if (Widgets.IconLabelButton(FontAwesomeIcon.Trash, "Delete##seqDelete", new Vector2(80f * scale, 0), ButtonKind.Danger) && name != null)
             {
-                Library.Delete(name);
+                try
+                {
+                    Library.Delete(name);
+                }
+                catch (Exception ex)
+                {
+                    Plugin.Log.Error(ex, "Deleting sequence {Name} failed", name);
+                    return;
+                }
                 Config.SequenceName = null;
                 Config.SequenceSnapshot = null;
                 plugin.SaveConfig();
@@ -345,7 +353,7 @@ public sealed class AutomateTab : ITab
 
         // Hover state comes from last frame's rect, since the button is submitted after the content.
         var hovered = usable && ImGui.IsMouseHoveringRect(start, start + new Vector2(w, h)) && ImGui.IsWindowHovered();
-        var fadeAlpha = usable ? 1f : 0.45f;
+        const float fadeAlpha = 1f; // the pushed style alpha already fades an unusable card
         dl.AddRectFilled(start, start + new Vector2(w, h), ImGui.GetColorU32(Theme.WithAlpha(SequenceEditor.StepColor, (hovered ? 0.14f : 0.06f) * fadeAlpha)), 6f * scale);
         dl.AddRectFilled(start, new Vector2(start.X + 3f * scale, start.Y + h), ImGui.GetColorU32(Theme.WithAlpha(step.Color, fadeAlpha)), 6f * scale, ImDrawFlags.RoundCornersLeft);
         dl.AddRect(start, start + new Vector2(w, h), ImGui.GetColorU32(Theme.WithAlpha(SequenceEditor.StepColor, (hovered ? 1f : 0.6f) * fadeAlpha)), 6f * scale, ImDrawFlags.None, 1.5f * scale);
@@ -400,6 +408,9 @@ public sealed class AutomateTab : ITab
         ImGui.SetNextWindowSize(new Vector2(400 * ImGuiHelpers.GlobalScale, 0));
         using var popup = ImRaii.PopupModal(ConfirmPopup, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove);
         if (!popup) return;
+        // Modals inherit the disabled state they were opened in; a run starting (or a plugin unloading) while one
+        // is open would leave its buttons greyed out and the modal stuck.
+        using var enabled = ImRaii.Enabled();
 
         ImGui.PushTextWrapPos(0);
         ImGui.TextUnformatted(confirmText ?? "");
@@ -411,7 +422,8 @@ public sealed class AutomateTab : ITab
         {
             var action = confirmAction;
             Close();
-            action?.Invoke();
+            // A run may have started while this was open: it's running this sequence, so leave it be.
+            if (!plugin.Controller.IsActive) action?.Invoke();
         }
         ImGui.SameLine();
         if (ImGui.Button("Cancel", new Vector2(w, 0)))
@@ -436,6 +448,9 @@ public sealed class AutomateTab : ITab
         ImGui.SetNextWindowSize(new Vector2(360 * ImGuiHelpers.GlobalScale, 0));
         using var popup = ImRaii.PopupModal(NamePopup, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove);
         if (!popup) return;
+        // Modals inherit the disabled state they were opened in; a run starting (or a plugin unloading) while one
+        // is open would leave its buttons greyed out and the modal stuck.
+        using var enabled = ImRaii.Enabled();
 
         ImGui.TextUnformatted("Name");
         ImGui.SetNextItemWidth(-1);

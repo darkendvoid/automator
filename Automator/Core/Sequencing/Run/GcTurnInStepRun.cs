@@ -28,7 +28,7 @@ public sealed unsafe class GcTurnInStepRun : IStepRun
     private static readonly string[] DeliveryWindows =
         ["GrandCompanySupplyReward", "GrandCompanySupplyList", "GrandCompanyExchange", "ShopExchangeCurrencyDialog", "SelectYesno", "SelectString"];
 
-    private enum Phase { Starting, Delivering }
+    private enum Phase { WaitingForIdle, Starting, Delivering }
 
     private readonly AutoRetainerIpc autoRetainer;
     private readonly LifestreamIpc lifestream;
@@ -65,6 +65,21 @@ public sealed unsafe class GcTurnInStepRun : IStepRun
         if (failed) return StepOutcome.Failed;
         var busy = autoRetainer.IsBusy();
         if (busy == null) return Fail("AutoRetainer stopped answering (unloaded?).");
+
+        if (phase == Phase.WaitingForIdle)
+        {
+            Status = "Waiting for AutoRetainer to finish what it's doing";
+            if (busy == true)
+            {
+                if (now - phaseSince > RunTimeout)
+                    return Fail($"AutoRetainer stayed busy for {RunTimeout.TotalMinutes:0} minutes, so the Grand Company delivery couldn't start.");
+                return StepOutcome.Running;
+            }
+            phase = Phase.Starting;
+            phaseSince = now;
+            commands.ProcessCommand(Command);
+            return StepOutcome.Running;
+        }
 
         if (phase == Phase.Starting)
         {
@@ -114,8 +129,8 @@ public sealed unsafe class GcTurnInStepRun : IStepRun
         phaseSince = now;
         if (autoRetainer.IsBusy() == true)
         {
-            // Something of AutoRetainer's own is running; join it rather than queueing on top.
-            phase = Phase.Delivering;
+            // Something of AutoRetainer's own is running (retainers, say): let it finish, then ask for the delivery.
+            phase = Phase.WaitingForIdle;
             return;
         }
         commands.ProcessCommand(Command);

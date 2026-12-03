@@ -27,6 +27,7 @@ public sealed class SndStepRun : IStepRun
     private DateTime? idleSince;
     private bool ours;
     private bool pausedByUs;
+    private bool restartOnResume;
 
     public SndStepRun(SndIpc snd, string macroId, string savedName)
     {
@@ -108,6 +109,14 @@ public sealed class SndStepRun : IStepRun
 
     public void Pause()
     {
+        if (phase == Phase.Starting && ours)
+        {
+            // SND may not show it running yet: stop it now and start it again on Resume, so it can't run during
+            // the pause (or an AutoRetainer hand-over).
+            snd.Stop(Name);
+            restartOnResume = true;
+            return;
+        }
         if (phase != Phase.Running || Watch() != SndState.Running) return;
         snd.Pause(Name);
         pausedByUs = true;
@@ -116,6 +125,13 @@ public sealed class SndStepRun : IStepRun
     public void Resume(DateTime now)
     {
         idleSince = null;
+        if (restartOnResume)
+        {
+            restartOnResume = false;
+            phaseSince = now;
+            snd.Run(Name);
+            return;
+        }
         if (!pausedByUs) return;
         pausedByUs = false;
         snd.Resume(Name);
@@ -123,9 +139,9 @@ public sealed class SndStepRun : IStepRun
 
     public void Stop()
     {
-        // Only the macro this step started (or adopted while it ran): stopping the run stops it too.
-        if (!ours && phase != Phase.Running) return;
-        if (Watch() is SndState.Running or SndState.Paused) snd.Stop(Name);
+        // The macro this step started, or adopted while it ran: stopping the run stops it too. Sent even when SND
+        // doesn't show it running yet (just started); stopping a macro that isn't running does nothing.
+        if (ours || phase == Phase.Running) snd.Stop(Name);
     }
 
     /// <summary>The macro's state; when SND's own can't be read, its "any macro running" IPC stands in.</summary>

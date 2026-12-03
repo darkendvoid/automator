@@ -487,13 +487,19 @@ public sealed unsafe class MarketStepRun : IStepRun
         var gil = ShopScreens.Gil();
         // Whole listings only, under the cap: by default the set that gets enough for the least gil in all (a 99 stack
         // isn't bought for 4 unless it really is cheapest overall), cheapest each of that set first.
-        var usable = listings.Where(l => l.Each <= w.Cap && !boughtListings.Contains(l.ListingId)).ToList();
+        var underCap = listings.Where(l => l.Each <= w.Cap && !boughtListings.Contains(l.ListingId)).ToList();
+        // Only listings the character can pay for and has bag room for: one that doesn't fit isn't a reason to give up
+        // on smaller ones that do.
+        var room = ShopScreens.RoomFor(w.Entry.ItemId, w.Item.StackSize);
+        var usable = underCap.Where(l => l.Total <= gil && l.Quantity <= room).ToList();
         // With a max stack, a bigger listing (up to it) that's cheaper per item wins over buying as few as possible.
         var next = MarketMath.Next(usable.Select(l => ((int)l.Quantity, l.Total)).ToList(), need, w.Entry.MaxStack);
         BoardListing? pick = next is { } n ? usable[n] : null;
-        if (pick is { } p && p.Total > gil)
+        if (pick == null && underCap.Count > 0)
         {
-            log(LogLevel.Warning, $"{w.Item.Name}: not enough gil for the next listing ({p.Total:N0}, have {gil:N0}); {need:N0} still to buy");
+            log(LogLevel.Warning, room <= 0
+                ? $"{w.Item.Name}: no room in the bags; {need:N0} still to buy"
+                : $"{w.Item.Name}: no listing under the cap fits your gil ({gil:N0}) and bag room ({room:N0}); {need:N0} still to buy");
             return DoneItem(now);
         }
         if (pick == null)

@@ -21,6 +21,11 @@ namespace Automator.Core.Sequencing.Run;
 public sealed unsafe class VisitNpcRun : IStepRun
 {
     private static readonly TimeSpan WalkTimeout = TimeSpan.FromMinutes(5);
+
+    /// <summary>The most to wait for vnavmesh to map a zone (a big one can take a minute or two).</summary>
+    private static readonly TimeSpan MeshLimit = TimeSpan.FromMinutes(5);
+
+    private DateTime? meshSince;
     private static readonly TimeSpan OpenTimeout = TimeSpan.FromSeconds(20);
     private const float InteractRange = 4f;
     private const float WalkRatherThanTeleport = 100f;
@@ -210,12 +215,15 @@ public sealed unsafe class VisitNpcRun : IStepRun
         }
         if (vnavmesh.MeshProgress is { } progress)
         {
+            meshSince ??= now;
+            if (now - meshSince > MeshLimit) return Fail($"vnavmesh didn't finish mapping {spot.Zone}.");
             Status = progress >= 0 ? $"vnavmesh is mapping this zone ({progress:P0})" : "Waiting for vnavmesh to map this zone";
             lastProgress = now;
             phaseSince = phaseSince.AddMilliseconds(400);
             Wait(now, 400);
             return StepOutcome.Running;
         }
+        meshSince = null;
         if (vnavmesh.MoveCloseTo(to, range)) lastProgress = now;
         else if (now - lastProgress > TimeSpan.FromSeconds(15)) return Fail($"vnavmesh couldn't find a path to {spot.NpcName}.");
         Wait(now, 1500);

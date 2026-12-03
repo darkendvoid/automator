@@ -102,7 +102,17 @@ public sealed class SndIpc
     public SndState StateOf(string id)
     {
         if (LiveMacroObjects() is not { } objects) return SndState.Unknown;
-        foreach (var m in objects.Cast<object>().ToList())
+        List<object> macros;
+        try
+        {
+            // A copy: SND can change the list on its own thread.
+            macros = objects.Cast<object>().ToList();
+        }
+        catch
+        {
+            return SndState.Unknown;
+        }
+        foreach (var m in macros)
         {
             var type = m.GetType();
             if (type.GetProperty("Id")?.GetValue(m) as string != id) continue;
@@ -203,8 +213,13 @@ public sealed class SndIpc
         return result;
     }
 
+    private DateTime fileCheckedAt = DateTime.MinValue;
+
     private void ReadFile()
     {
+        // At most once a second: the editor asks every frame.
+        if (DateTime.UtcNow - fileCheckedAt < LiveCacheFor) return;
+        fileCheckedAt = DateTime.UtcNow;
         try
         {
             savedConfig.Refresh();
