@@ -100,7 +100,7 @@ public sealed class AboutTab : ITab
                  "carries on (or stops, per Settings).");
             Term("Grand Company Turn-in", "AutoRetainer's Expert Delivery and its seal exchange plan.");
             Term("Sell", "Sells a Sell list through your retainers: vendor items to the retainer's vendor, then market " +
-                         "items put up for sale.");
+                         "items put up for sale. Collectables and gear with materia melded are never sold.");
             Term("Buy", "Tops a Buy list up: NPC vendors first (gil, seals or scrips), then the market board.");
             Term("Withdraw Gil", "At a summoning bell of the Retainer Location For Buy/Sell, takes each retainer's gil above the " +
                                  "amount Settings say to leave on it. Put it before Buy in a loop so the gil keeps " +

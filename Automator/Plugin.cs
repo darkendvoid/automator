@@ -69,6 +69,8 @@ public sealed class Plugin : IDalamudPlugin
     public CollectableScreens Collectables { get; }
     public MarketScreens Market { get; }
     public ShopExit ShopExit { get; }
+
+    public GamePrompts Prompts { get; }
     public SequenceRunner Runner { get; }
     public ItemCatalog Items { get; }
     public string Version { get; }
@@ -115,9 +117,10 @@ public sealed class Plugin : IDalamudPlugin
         GatherBuddy = new GatherBuddyIpc(PluginInterface, Log);
         Lifestream = new LifestreamIpc(PluginInterface, Log);
         Vnavmesh = new VnavmeshIpc(PluginInterface, Log);
-        Windows = new GameWindows(GameGui, Condition, Log);
+        Prompts = new GamePrompts(DataManager);
+        Windows = new GameWindows(GameGui, Condition, Log, Prompts);
         GameUi = new GameUi(GameGui);
-        RetainerScreens = new RetainerScreens(GameUi, Condition, new RetainerTexts(DataManager));
+        RetainerScreens = new RetainerScreens(GameUi, Condition, new RetainerTexts(DataManager), Prompts);
         RetainerExit = new RetainerExit(Framework, RetainerScreens);
         Vendors = new VendorCatalog(DataManager, Log, PluginInterface.ConfigDirectory);
         Shops = new ShopScreens(GameUi, Condition, DataManager, Log);

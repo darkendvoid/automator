@@ -50,10 +50,11 @@ public sealed class RowReorder
     /// Moves the dragged row to the row under the mouse. True once, when a drag that moved something ends
     /// (time to save).
     /// </summary>
-    public bool Apply<T>(List<T> list, Func<T, Guid> idOf)
+    public bool Apply<T>(List<T> list, Func<T, Guid> idOf, bool locked = false)
     {
         if (dragging == null) return false;
-        if (!ImGui.IsMouseDown(ImGuiMouseButton.Left))
+        // Let go, or the table was locked mid-drag (a run started): the drag ends where it is.
+        if (locked || !ImGui.IsMouseDown(ImGuiMouseButton.Left))
         {
             dragging = null;
             var save = moved;

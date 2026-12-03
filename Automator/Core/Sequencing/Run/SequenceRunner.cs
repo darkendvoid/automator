@@ -490,7 +490,7 @@ public sealed class SequenceRunner : IAutomation
             if (item != null && plugin.Deals.For(e, item, out _)?.Kind == VendorKind.Market) market.Add(new MarketStepRun.Row(e, item));
         }
         if (market.Count == 0) return npc;
-        var board = new MarketStepRun(market, plugin.Vendors, plugin.Market, plugin.Shops, plugin.Lifestream, Plugin.ObjectTable,
+        var board = new MarketStepRun(market, plugin.Vendors, plugin.Market, plugin.Shops, plugin.ShopExit, plugin.Lifestream, Plugin.ObjectTable,
             (spot, opened) => new VisitNpcRun(spot, opened, plugin.Vendors, plugin.Shops, plugin.Lifestream, plugin.Vnavmesh,
                 Plugin.ObjectTable, Plugin.ClientState, trip => Travel(c, trip), m => c.Activity.Add(LogLevel.Info, m)),
             Plugin.Condition, plugin.Configuration, Plugin.Log, c.Stats, c.Activity.Add);

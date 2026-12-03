@@ -95,6 +95,7 @@ public sealed class ListBook<T> where T : class, INamedList
             var active = all.FirstOrDefault(l => l.Id == getActive());
             if (active != null) return active;
             setActive(all[0].Id);
+            save();
             return all[0];
         }
     }
@@ -173,6 +174,7 @@ public sealed class ListBook<T> where T : class, INamedList
         var first = make(Kind);
         all.Add(first);
         setActive(first.Id);
+        save();
     }
 
     private static string Clean(string name)

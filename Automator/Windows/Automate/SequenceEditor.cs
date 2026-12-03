@@ -263,7 +263,8 @@ public sealed class SequenceEditor
             .Select(r => (byte)r.Currency).Where(c => c != 0).Distinct().OrderBy(c => c).ToList();
         var items = currencies.Select(Automator.Core.Buying.Currencies.ScripItem).ToList();
         var result = items.Where(i => i != 0).Distinct().Select(i => (i, plugin.Items.NameOf(i))).ToList();
-        if (result.Count == currencies.Count && result.Count > 0) scripChoices = result; // else try again next frame
+        // Kept once every scrip's item is known (two currencies can share one); until then, tried again next time.
+        if (result.Count > 0 && items.All(i => i != 0)) scripChoices = result;
         return result;
     }
 
@@ -434,7 +435,7 @@ public sealed class SequenceEditor
                 }
             }
         }
-        if (node.Parameter != null && !plugin.Sequences.Exists(node.Parameter))
+        if (node.Parameter != null && !plugin.Sequences.Names.Contains(node.Parameter, StringComparer.OrdinalIgnoreCase))
             ImGui.TextColored(Theme.Orange, "That sequence isn't saved any more.");
         else
         {

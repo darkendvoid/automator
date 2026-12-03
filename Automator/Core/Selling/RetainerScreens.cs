@@ -77,14 +77,18 @@ public sealed unsafe class RetainerScreens
     private readonly ICondition condition;
     private DateTime lastAction = DateTime.MinValue;
 
-    public RetainerScreens(GameUi ui, ICondition condition, RetainerTexts texts)
+    public RetainerScreens(GameUi ui, ICondition condition, RetainerTexts texts, GamePrompts prompts)
     {
+        Prompts = prompts;
         this.ui = ui;
         this.condition = condition;
         Texts = texts;
     }
 
     public RetainerTexts Texts { get; }
+
+    /// <summary>The Yes / No prompts selling may raise.</summary>
+    public GamePrompts Prompts { get; }
 
     /// <summary>Every stack of the item in the four bags (armoury and equipped items are never sold).</summary>
     public static List<BagSlot> SlotsOf(uint itemId)
@@ -99,8 +103,9 @@ public sealed unsafe class RetainerScreens
             for (var i = 0; i < container->Size; i++)
             {
                 var item = container->GetInventorySlot(i);
-                // Collectables aren't sold: they're worth scrips, and their menu has no market or vendor entry.
-                if (item == null || item->GetBaseItemId() != itemId || item->IsCollectable()) continue;
+                // Collectables aren't sold: they're worth scrips, and their menu has no market or vendor entry. Nor is
+                // gear with materia melded: selling it would lose the materia.
+                if (item == null || item->GetBaseItemId() != itemId || item->IsCollectable() || item->GetMateriaCount() > 0) continue;
                 result.Add(new BagSlot(bag, i, (int)item->GetQuantity(), item->IsHighQuality()));
             }
         }

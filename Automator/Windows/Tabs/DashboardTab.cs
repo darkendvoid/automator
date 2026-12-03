@@ -237,25 +237,74 @@ public sealed class DashboardTab : ITab
         using var region = ImRaii.Child("##log", new Vector2(0, height), false);
         if (!region) return;
 
-        // Follows new lines while scrolled to the bottom; scrolled up to read, it stays put until scrolled back down.
-        var atBottom = ImGui.GetScrollY() >= ImGui.GetScrollMaxY() - 2f;
+        // Follows new lines until the user scrolls up to read; scrolling back to the bottom follows again. Only the
+        // user's scrolling changes it: lines rewrapping taller when the pane narrows doesn't stop following.
+        var scrollY = ImGui.GetScrollY();
+        var atBottom = scrollY >= ImGui.GetScrollMaxY() - 2f;
+        // At the bottom first: a pane growing wider clamps the scroll down, which isn't the user scrolling up.
+        if (atBottom) follow = true;
+        else if ((ImGui.IsWindowHovered() || ImGui.IsWindowFocused()) && scrollY < lastScrollY - 1f) follow = false;
+
+        // Lines trimmed off the top while reading: scroll up by their height, so the text being read stays put.
+        if (!follow && log.Dropped > heightsFrom)
+        {
+            var gone = 0f;
+            for (var n = heightsFrom; n < log.Dropped && n - heightsFrom < heights.Count; n++) gone += heights[(int)(n - heightsFrom)];
+            if (gone > 0)
+            {
+                scrollY = Math.Max(0, scrollY - gone);
+                ImGui.SetScrollY(scrollY);
+            }
+        }
 
         if (log.Entries.Count == 0)
             ImGui.TextDisabled("Nothing yet. Press Start to begin.");
 
+        // Each line's height from the last frame, so lines out of view take their space without being drawn (with
+        // 500 wrapped lines that's most of them). A different width rewraps everything, so all are drawn then.
+        var width = ImGui.GetContentRegionAvail().X;
+        var known = Math.Abs(width - heightsWidth) < 0.5f;
+        var viewTop = scrollY;
+        var viewBottom = scrollY + ImGui.GetWindowHeight();
+        var spacing = ImGui.GetStyle().ItemSpacing.Y;
+        var fresh = new List<float>(log.Entries.Count);
+
         // A wrapped message is drawn as one block from where it starts, so its later lines line up under its first
         // line rather than under the time.
         ImGui.PushTextWrapPos(0);
-        foreach (var e in log.Entries)
+        for (var i = 0; i < log.Entries.Count; i++)
         {
-            ImGui.TextDisabled(e.Time.ToString("HH:mm:ss"));
-            ImGui.SameLine();
-            ImGui.TextColored(Widgets.LevelColor(e.Level), e.Message);
+            var e = log.Entries[i];
+            var top = ImGui.GetCursorPosY();
+            var old = log.Dropped + i - heightsFrom;
+            if (known && old >= 0 && old < heights.Count && heights[(int)old] is var h and > 0
+                && (top + h < viewTop || top > viewBottom))
+            {
+                ImGui.Dummy(new Vector2(1, Math.Max(0, h - spacing)));
+            }
+            else
+            {
+                ImGui.TextDisabled(e.Time.ToString("HH:mm:ss"));
+                ImGui.SameLine();
+                ImGui.TextColored(Widgets.LevelColor(e.Level), e.Message);
+            }
+            fresh.Add(ImGui.GetCursorPosY() - top);
         }
         ImGui.PopTextWrapPos();
+        heights = fresh;
+        heightsFrom = log.Dropped;
+        heightsWidth = width;
 
-        if (atBottom && seenRevision != log.Revision)
+        // Following: back to the bottom for a new line, or when lines rewrapped taller pushed it off.
+        if (follow && (seenRevision != log.Revision || !atBottom))
             ImGui.SetScrollHereY(1f);
         seenRevision = log.Revision;
+        lastScrollY = ImGui.GetScrollY();
     }
+
+    private bool follow = true;
+    private float lastScrollY;
+    private List<float> heights = new();
+    private long heightsFrom;
+    private float heightsWidth;
 }

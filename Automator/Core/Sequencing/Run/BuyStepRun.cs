@@ -125,13 +125,32 @@ public sealed unsafe class BuyStepRun : IStepRun
     public void Start(DateTime now)
     {
         spending.Clear();
+        if (!catalog.IsReady)
+        {
+            // Read in the background after loading: wait for it rather than find nothing to buy.
+            catalogWaitSince = now;
+            Status = "Waiting for the vendor list to load";
+            return;
+        }
+        catalogWaitSince = null;
         Plan();
         BeginVisit(0, now);
     }
 
+    private DateTime? catalogWaitSince;
+
+    /// <summary>What the exchange purchase just asked for should cost: each, and in all.</summary>
+    private long[] expectedCost = [];
+
     public StepOutcome Tick(DateTime now)
     {
         if (failed) return StepOutcome.Failed;
+        if (catalogWaitSince is { } since)
+        {
+            if (catalog.IsReady) Start(now);
+            else if (now - since > TimeSpan.FromMinutes(2)) return Fail("The vendor list didn't finish loading.");
+            return StepOutcome.Running;
+        }
         if (phase == Phase.Finished) return StepOutcome.Done;
         if (exit.IsActive) return StepOutcome.Running;
         if (phase != Phase.Travel && now < nextAction) return StepOutcome.Running;
@@ -164,6 +183,11 @@ public sealed unsafe class BuyStepRun : IStepRun
     /// <summary>Starts over: the bags may have changed, so plan again.</summary>
     public void Resume(DateTime now)
     {
+        if (catalogWaitSince != null)
+        {
+            Start(now);
+            return;
+        }
         if (phase == Phase.Travel && travel != null)
         {
             travel.Resume(now);
@@ -633,6 +657,7 @@ public sealed unsafe class BuyStepRun : IStepRun
 
         countBefore = have;
         pending = quantity;
+        expectedCost = [row.Seals, row.Seals * (long)quantity];
         dialogQuantity = row.OpensDialog ? quantity : 0;
         ShopScreens.BuySeals(addon, row, quantity);
         SetBuying(Buying.Confirm, now);
@@ -664,11 +689,12 @@ public sealed unsafe class BuyStepRun : IStepRun
         if (!offer.Routes.TryGetValue(shopId, out var route))
             return SkipItem(now, "this scrip exchange doesn't trade it (pick another)");
 
-        // Already showing? Otherwise find it: the window lists only what this character has unlocked.
-        var index = ShopScreens.ScripRows(addon).IndexOf(item.ItemId);
+        // Already showing? Otherwise find it: the window lists only what this character has unlocked. An item also
+        // traded for another scrip is always looked for, so it's bought from a list that takes the right one.
+        var index = offer.OtherLists.Count == 0 ? ShopScreens.ScripRows(addon).IndexOf(item.ItemId) : -1;
         if (index < 0)
         {
-            scripSearch ??= new ScripSearch(shopId, item.ItemId, route);
+            scripSearch ??= new ScripSearch(shopId, item.ItemId, route, offer.OtherLists);
             var state = scripSearch.Tick(addon, out index, out var waitMs);
             Status = $"Looking for {item.Name} in the exchange ({scripSearch.Where})";
             if (state == ScripSearchState.NotFound)
@@ -693,6 +719,7 @@ public sealed unsafe class BuyStepRun : IStepRun
 
         countBefore = have;
         pending = purchases * per;
+        expectedCost = [offer.Cost, offer.Cost * (long)purchases];
         ShopScreens.BuyScrips(addon, index, purchases);
         SetBuying(Buying.Confirm, now);
         Wait(now, 400);
@@ -735,10 +762,13 @@ public sealed unsafe class BuyStepRun : IStepRun
         }
         else
         {
-            // The exchange asking about the trade just made: "exchange ... for ...?", or that the character
-            // can't equip it yet. Anything else is unexpected.
-            ours = prompt.Contains(item.Name, StringComparison.OrdinalIgnoreCase) || shops.IsExchangeWarning(prompt)
-                   || prompt.Contains(Current.Items[itemIndex].Deal.Currency, StringComparison.OrdinalIgnoreCase);
+            // The exchange asking about the trade just made: "Exchange 1,000 seals for ...?" (it names the item or the
+            // currency, and what it costs: each or in all), or that the character can't equip it yet. Anything else,
+            // a different price included, is unexpected.
+            var costShown = expectedCost.Any(c => c > 0 && Core.Market.MarketScreens.PromptShows(prompt, c));
+            ours = shops.IsExchangeWarning(prompt)
+                   || (costShown && (prompt.Contains(item.Name, StringComparison.OrdinalIgnoreCase)
+                                     || prompt.Contains(Current.Items[itemIndex].Deal.Currency, StringComparison.OrdinalIgnoreCase)));
             if (ours && !prompt.Contains(item.Name, StringComparison.OrdinalIgnoreCase))
                 log(LogLevel.Info, $"Answered Yes to \"{prompt}\"");
         }

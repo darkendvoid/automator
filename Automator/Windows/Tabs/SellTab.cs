@@ -203,7 +203,7 @@ public sealed class SellTab : ITab
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("Remove");
         }
 
-        if (reorder.Apply(list, e => e.Id))
+        if (reorder.Apply(list, e => e.Id, plugin.Controller.IsActive))
             plugin.SaveConfig();
 
         if (remove is { } r && !reorder.Dragging)

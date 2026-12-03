@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -8,7 +9,7 @@ namespace Automator.Core.Market;
 public static class MarketMath
 {
     /// <summary>Above this many still needed, the exact search is skipped for cheapest-each-first (overshoot is small then).</summary>
-    private const int ExactUpTo = 5000;
+    private const int ExactUpTo = 2000;
 
     /// <summary>
     /// The next listing to buy toward <paramref name="need"/>, or null when none will do. With
@@ -63,36 +64,48 @@ public static class MarketMath
         }
 
         // best[j]: least gil for at least j items (j capped at need); from[k][j]: where listing k came in, or -1.
-        var best = new long[need + 1];
-        Array.Fill(best, long.MaxValue);
-        best[0] = 0;
-        var from = new int[order.Count][];
-        for (var k = 0; k < order.Count; k++)
+        // One table, rented and given back: cross-world planning runs this for every item on every world, on the
+        // game thread, so it mustn't allocate a fresh one each time.
+        var width = need + 1;
+        var best = ArrayPool<long>.Shared.Rent(width);
+        var from = ArrayPool<int>.Shared.Rent(order.Count * width);
+        try
         {
-            var (quantity, total) = listings[order[k]];
-            var came = from[k] = new int[need + 1];
-            Array.Fill(came, -1);
-            for (var j = need; j >= 0; j--)
+            Array.Fill(best, long.MaxValue, 0, width);
+            best[0] = 0;
+            Array.Fill(from, -1, 0, order.Count * width);
+            for (var k = 0; k < order.Count; k++)
             {
-                if (best[j] == long.MaxValue) continue;
-                var to = Math.Min(need, j + quantity);
-                var cost = best[j] + total;
-                if (cost >= best[to]) continue;
-                best[to] = cost;
-                came[to] = j;
+                var (quantity, total) = listings[order[k]];
+                var row = k * width;
+                for (var j = need; j >= 0; j--)
+                {
+                    if (best[j] == long.MaxValue) continue;
+                    var to = Math.Min(need, j + quantity);
+                    var cost = best[j] + total;
+                    if (cost >= best[to]) continue;
+                    best[to] = cost;
+                    from[row + to] = j;
+                }
             }
-        }
 
-        // Walk back from "need" to see which listings made it.
-        var chosen = new List<int>();
-        var at = need;
-        for (var k = order.Count - 1; k >= 0 && at > 0; k--)
-        {
-            if (from[k][at] < 0) continue;
-            chosen.Add(order[k]);
-            at = from[k][at];
+            // Walk back from "need" to see which listings made it.
+            var chosen = new List<int>();
+            var at = need;
+            for (var k = order.Count - 1; k >= 0 && at > 0; k--)
+            {
+                var came = from[k * width + at];
+                if (came < 0) continue;
+                chosen.Add(order[k]);
+                at = came;
+            }
+            chosen.Reverse();
+            return (chosen, best[need], chosen.Sum(i => listings[i].Quantity));
         }
-        chosen.Reverse();
-        return (chosen, best[need], chosen.Sum(i => listings[i].Quantity));
+        finally
+        {
+            ArrayPool<long>.Shared.Return(best);
+            ArrayPool<int>.Shared.Return(from);
+        }
     }
 }

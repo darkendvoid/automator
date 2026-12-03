@@ -108,6 +108,7 @@ main window's title bar button.
 | `Integrations/GatherBuddy/GatherListSource.cs` | reads GatherBuddy Reborn's gather lists (names, items, quantities) |
 | `Integrations/GatherBuddy/GatherBuddyIpc.cs` | auto-gather on / off / status over IPC; switching its lists on and off; when a timed item is next up |
 | `Core/GameData/GameWindows.cs` | closes the crafting log, gathering and materia extraction windows (and the "quit gathering?" prompt) |
+| `Core/GameData/GamePrompts.cs` | the game's Yes / No prompts Automator answers Yes to (log out, abandon a node, selling warnings), from the Addon sheet |
 | `Core/GameData/Materia.cs` | materia extraction: gear at full spiritbond, the extraction windows |
 | `Core/GameData/Logout.cs` | logs out: stop moving, close windows, `/logout`, confirm |
 | `Integrations/Vnavmesh/VnavmeshIpc.cs` | vnavmesh: walk close to a point, is it moving, stop |
@@ -258,7 +259,8 @@ after 5 seconds or more (a Wait, a macro, a quick craft) did real work, so it is
 **Errors** (a step that can't go on, the teleport failing 3 times, a spinning loop, an exception) stop the run
 with an error in the log. A step that fails is stopped first, so whatever it had going (an AutoRetainer delivery, an
 Artisan list, a trip, a macro) is stopped too. With *Log out on error* on, Automator then stops movement, closes crafting and
-gathering windows, sends `/logout` and confirms it. Stopping it yourself, or a run refusing to start, doesn't
+gathering windows, sends `/logout` and confirms it (only the game's own "Log out?" prompt is answered Yes;
+closing a gathering window likewise only confirms "Abandon the gathering node?", and anything else gets No). Stopping it yourself, or a run refusing to start, doesn't
 log out.
 
 Pause turns auto-gather off, or asks Artisan to stop (`Artisan.SetStopRequest`, which leaves the craft and pauses
@@ -294,7 +296,10 @@ What Sell does:
 It drives the game's own windows: the retainer list, the retainer's menu (matched by the game's own text, so any
 client language works), the item's context menu (*Put Up for Sale*, *Have Retainer Sell Items*) and the listing
 window (price, quantity, Confirm). An item whose menu lacks the entry (untradeable, can't be sold to a vendor) is
-skipped. Collectable copies of an item are never sold or listed (they're worth scrips). Pause or Stop leaves the bell in the background; Resume plans again from the bags and starts over.
+skipped. Collectable copies of an item are never sold or listed (they're worth scrips), nor is gear with materia
+melded (the materia would be lost). Selling to a vendor, the game's "Are you certain?" (100% spiritbond, unique
+and untradable) is answered Yes, matched by the game's own text in any language; any other question gets No and
+the item is skipped with a warning. Pause or Stop leaves the bell in the background; Resume plans again from the bags and starts over.
 
 Old sequences with *Sell on Market* or *Sell to NPC* steps load with the single **Sell** step.
 
@@ -353,7 +358,10 @@ to 99 at a time, answering the purchase confirmation. It stops buying an item, w
 gil, seals, scrips or bag space run out. At the quartermaster it shows the item's rank and category tab
 (looking through the others if it isn't there) and fills in the quantity dialog for stackable items. At a scrip
 exchange it picks the item's category and shop in the two drop-downs by their names, looking through the others
-when the item isn't there (see above). If an
+when the item isn't there (see above). A few items are on both the crafters' and the gatherers' lists for
+different scrips (Pellitory, Wool Top, Flannel, New World Macrame); those are only bought from a list that takes
+the scrip their row is set to, never the other. An exchange's confirmation is answered Yes only when it names the
+item (or the currency) and the cost Automator expects, each or in all; anything else gets No. If an
 exchange window doesn't look as expected, its values go to the Dalamud log (`/xllog`). The summary says what was
 spent in each currency.
 
@@ -361,7 +369,8 @@ Where vendors are comes from the game data: the gil shops and who opens them, th
 exchanges (GCScripShopItem), the scrip exchanges (InclusionShop and the shops under it), each NPC's position (the Level
 sheet and every zone's event layout), the market boards and city summoning bells (zone layouts; all of these
 layout scans are cached in `layout-cache.json` until the next game patch) and every zone's aetherytes and shards (map markers). Pause or Stop leaves
-the vendor's windows; Resume plans again from the bags. Old sequences with *Buy from NPC* load with **Buy**.
+the vendor's windows; Resume plans again from the bags. A Buy step that starts while the vendor list is still
+being read (just after loading) waits for it, up to 2 minutes. Old sequences with *Buy from NPC* load with **Buy**.
 
 ### Market board
 
@@ -400,7 +409,9 @@ as-few-as-possible plan, even though it brings more than the amount: with Max st
 beats four singles at 300. (World choice, cross-world, still compares the cost of just the amount needed.) Only
 listings the character can pay for and has bag room for are considered; when none under the cap fits, the row
 ends with a warning saying why. A purchase is confirmed only when the game's prompt shows the total that listing
-should cost; anything else is answered No.
+should cost and, for more than one, the quantity; anything else is answered No. Pause or Stop at the board
+closes its windows (a purchase prompt gets No). Purchases that arrive after Automator stopped waiting for them (a
+slow server) are still counted in the run's figures.
 
 A market row's **HQ** box buys high-quality listings only (potions and food, say). Only high-quality copies in the
 bags count towards the amount, a row with no max price takes its cap from the high-quality average on Universalis,

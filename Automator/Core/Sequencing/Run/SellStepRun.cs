@@ -441,11 +441,23 @@ public sealed unsafe class SellStepRun : IStepRun
 
     private StepOutcome AwaitNpcSale(DateTime now, SellEntry entry)
     {
-        // Some items ask "are you sure?" first.
+        // Some items ask "are you sure?" first: 100% spiritbond, unique and untradable. Anything else (materia
+        // melded, a prompt we don't know) gets No, and the item is left in the bags.
         var yesno = ui.Ready("SelectYesno");
         if (yesno != null)
         {
-            GameUi.Fire(yesno, 0);
+            var prompt = GameUi.YesNoPrompt(yesno);
+            if (GamePrompts.IsOneOf(prompt, screens.Prompts.SellAnyway))
+            {
+                GameUi.Fire(yesno, 0);
+                Wait(now);
+                return StepOutcome.Running;
+            }
+            GameUi.Fire(yesno, 1);
+            log(LogLevel.Warning, GameUi.SameText(prompt, screens.Prompts.SellWithMateria)
+                ? $"Skipped {Name(entry)}: it has materia attached"
+                : $"Skipped {Name(entry)}: the game asked \"{prompt}\", answered No");
+            Drop(true);
             Wait(now);
             return StepOutcome.Running;
         }

@@ -24,6 +24,9 @@ public sealed class ActivityLog
     /// <summary>Goes up on every add, so the UI can tell when to scroll to the bottom.</summary>
     public int Revision { get; private set; }
 
+    /// <summary>How many entries have been dropped from the front (trimmed or cleared): Entries[i] is entry number Dropped + i.</summary>
+    public long Dropped { get; private set; }
+
     /// <summary>Also sent here (the Dalamud log), so a run can be looked at afterwards.</summary>
     public Action<LogLevel, string>? Mirror { get; set; }
 
@@ -32,12 +35,16 @@ public sealed class ActivityLog
         Mirror?.Invoke(level, message);
         entries.Add(new LogEntry(DateTime.Now, level, message));
         if (entries.Count > Capacity)
+        {
+            Dropped += entries.Count - Capacity;
             entries.RemoveRange(0, entries.Count - Capacity);
+        }
         Revision++;
     }
 
     public void Clear()
     {
+        Dropped += entries.Count;
         entries.Clear();
         Revision++;
     }

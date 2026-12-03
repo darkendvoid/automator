@@ -96,7 +96,7 @@ public sealed unsafe class Logout : IDisposable
                 return;
 
             case Phase.Confirming:
-                if (windows.ConfirmYesNo())
+                if (windows.ConfirmLogout())
                 {
                     Enter(Phase.WaitingForTitle);
                     return;

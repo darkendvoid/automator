@@ -51,6 +51,7 @@ public sealed unsafe class MarketStepRun : IStepRun
     private readonly VendorCatalog catalog;
     private readonly MarketScreens screens;
     private readonly ShopScreens shops;
+    private readonly ShopExit exit;
     private readonly LifestreamIpc lifestream;
     private readonly IObjectTable objects;
     private readonly Func<VendorSpot, Func<bool>, IStepRun> visitNpc;
@@ -78,12 +79,18 @@ public sealed unsafe class MarketStepRun : IStepRun
     private int mismatches;
     private bool failed;
     private long gilAtStart;
+    private bool started;
+    private long spentRecorded;
+    private readonly Dictionary<uint, int> haveAtStart = new();
     private readonly Dictionary<uint, int> bought = new();
+
+    /// <summary>Items a purchase was confirmed for: only these can have had a late arrival.</summary>
+    private readonly HashSet<uint> pendingIds = new();
 
     /// <summary>Listings bought already: never clicked again, even if a stale copy of the list still shows them.</summary>
     private readonly HashSet<ulong> boughtListings = new();
 
-    public MarketStepRun(IReadOnlyList<Row> rows, VendorCatalog catalog, MarketScreens screens, ShopScreens shops,
+    public MarketStepRun(IReadOnlyList<Row> rows, VendorCatalog catalog, MarketScreens screens, ShopScreens shops, ShopExit exit,
         LifestreamIpc lifestream, IObjectTable objects, Func<VendorSpot, Func<bool>, IStepRun> visitNpc, ICondition condition, Configuration config,
         IPluginLog pluginLog, RunStats stats, Action<LogLevel, string> log)
     {
@@ -91,6 +98,7 @@ public sealed unsafe class MarketStepRun : IStepRun
         this.catalog = catalog;
         this.screens = screens;
         this.shops = shops;
+        this.exit = exit;
         this.lifestream = lifestream;
         this.objects = objects;
         this.visitNpc = visitNpc;
@@ -112,11 +120,17 @@ public sealed unsafe class MarketStepRun : IStepRun
     {
         failed = false;
         sub = null;
-        gilAtStart = ShopScreens.Gil();
+        // Once, not again on Resume (which starts over from here): the step's spending counts from its very start.
+        if (!started)
+        {
+            started = true;
+            gilAtStart = ShopScreens.Gil();
+        }
         wants.Clear();
         foreach (var r in rows)
         {
             var w = new Want { Entry = r.Entry, Item = r.Item };
+            haveAtStart.TryAdd(r.Entry.ItemId, w.Have);
             if (w.Need == 0)
             {
                 log(LogLevel.Info, $"Already have {w.Have:N0}{w.Hq} {r.Item.Name} (want {r.Entry.Amount:N0})");
@@ -179,7 +193,11 @@ public sealed unsafe class MarketStepRun : IStepRun
     {
         sub?.Pause();
         if (lifestream.Busy == true) lifestream.Abort();
+        if (AtBoard) exit.Begin(); // close the board's windows (a purchase prompt gets No)
     }
+
+    /// <summary>At the market board, with its windows (or a purchase prompt) possibly open.</summary>
+    private bool AtBoard => phase is Phase.Search or Phase.Results or Phase.Listings or Phase.Confirm or Phase.Bought or Phase.Leave;
 
     /// <summary>Starts over: needs are read from the bags again; prices already fetched are kept.</summary>
     public void Resume(DateTime now)
@@ -197,6 +215,8 @@ public sealed unsafe class MarketStepRun : IStepRun
     {
         sub?.Stop();
         if (lifestream.Busy == true) lifestream.Abort();
+        if (AtBoard) exit.Begin();
+        if (phase != Phase.Finished) Reconcile();
     }
 
     // ---------------------------------------------------------------- planning
@@ -531,11 +551,13 @@ public sealed unsafe class MarketStepRun : IStepRun
             log(LogLevel.Warning, $"{w.Item.Name}: the purchase didn't ask to confirm; reading the listings again");
             return Relist(now);
         }
-        // The prompt may show the total with or without tax; anything else isn't the listing we picked.
-        if (!MarketScreens.PromptShows(prompt, l.Total) && !MarketScreens.PromptShows(prompt, (long)l.UnitPrice * l.Quantity))
+        // The prompt may show the total with or without tax, and (for more than one) the quantity; anything else isn't
+        // the listing we picked.
+        if ((!MarketScreens.PromptShows(prompt, l.Total) && !MarketScreens.PromptShows(prompt, (long)l.UnitPrice * l.Quantity))
+            || !MarketScreens.PromptQuantity(prompt, l.Quantity))
         {
             GameData.GameUi.Fire(yesno.Value, 1);
-            pluginLog.Warning("Market purchase prompt \"{Prompt}\" doesn't show the expected {Total}", prompt, l.Total);
+            pluginLog.Warning("Market purchase prompt \"{Prompt}\" doesn't show the expected {Quantity}× for {Total}", prompt, l.Quantity, l.Total);
             if (++mismatches >= 3)
             {
                 log(LogLevel.Warning, $"Not buying {w.Item.Name}: the purchase prompt kept showing a different price than the listing");
@@ -545,6 +567,7 @@ public sealed unsafe class MarketStepRun : IStepRun
         }
         GameData.GameUi.Fire(yesno.Value, 0);
         boughtListings.Add(l.ListingId);
+        pendingIds.Add(w.Entry.ItemId);
         Enter(Phase.Bought, now);
         return Wait(now, 500);
     }
@@ -559,6 +582,7 @@ public sealed unsafe class MarketStepRun : IStepRun
             bought[w.Entry.ItemId] = bought.GetValueOrDefault(w.Entry.ItemId) + (count - countBefore);
             stats.Buy(w.Item.Name, count - countBefore);
             stats.Spend(RunStats.Gil, l.Total);
+            spentRecorded += l.Total;
             log(LogLevel.Success, $"Bought {l.Quantity:N0}× {w.Item.Name}{(l.Hq ? " (HQ)" : "")} for {l.Total:N0} gil on {CurrentWorld()} ({count:N0}/{w.Entry.Amount:N0})");
             pending = null;
             return w.Need == 0 ? DoneItem(now) : Relist(now);
@@ -608,8 +632,32 @@ public sealed unsafe class MarketStepRun : IStepRun
 
     private string? DataCenter() => objects.LocalPlayer?.CurrentWorld.ValueNullable?.DataCenter.ValueNullable?.Name.ExtractText();
 
+    /// <summary>
+    /// Counts purchases that arrived after their wait ran out (a slow server), so the run's figures match the bags
+    /// and the gil. Safe to call more than once.
+    /// </summary>
+    private void Reconcile()
+    {
+        foreach (var r in rows)
+        {
+            var id = r.Entry.ItemId;
+            if (!pendingIds.Contains(id) || !haveAtStart.TryGetValue(id, out var start)) continue;
+            var late = ShopScreens.Count(id, r.Entry.HqOnly) - start - bought.GetValueOrDefault(id);
+            if (late <= 0) continue;
+            bought[id] = bought.GetValueOrDefault(id) + late;
+            stats.Buy(r.Item.Name, late);
+        }
+        var lateGil = gilAtStart - ShopScreens.Gil() - spentRecorded;
+        if (lateGil > 0 && bought.Values.Sum() > 0)
+        {
+            stats.Spend(RunStats.Gil, lateGil);
+            spentRecorded += lateGil;
+        }
+    }
+
     private void Finish(DateTime now)
     {
+        Reconcile();
         var spent = gilAtStart - ShopScreens.Gil();
         var short_ = wants.Where(w => w.Need > 0).Select(w => $"{w.Need:N0}× {w.Item.Name}").ToList();
         var got = bought.Where(b => b.Value > 0).Select(b => $"{b.Value:N0}× {wants.First(w => w.Entry.ItemId == b.Key).Item.Name}").ToList();

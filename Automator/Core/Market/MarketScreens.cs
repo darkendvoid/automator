@@ -175,15 +175,28 @@ public sealed unsafe class MarketScreens : IDisposable
     }
 
     /// <summary>Whether a purchase prompt names this total (digits compared, so "1,234" and "1.234" both match).</summary>
-    public static bool PromptShows(string prompt, long total)
+    public static bool PromptShows(string prompt, long total) => Numbers(prompt, true).Contains(total.ToString());
+
+    /// <summary>
+    /// Whether a purchase prompt is for this many: "Purchase 5 Iron Ore for 1,250 gil?" names the quantity, the
+    /// prompt for a single one names none (game text: Addon rows 1963 and 1964).
+    /// </summary>
+    public static bool PromptQuantity(string prompt, long quantity)
+        => quantity <= 1 || Numbers(prompt, false).Contains(quantity.ToString());
+
+    /// <summary>
+    /// The numbers in a text. With <paramref name="grouped"/>, separators inside a number are skipped ("1,234" and
+    /// "1 234" are 1234); without, every non-digit ends one (quantities are written without separators).
+    /// </summary>
+    private static string[] Numbers(string text, bool grouped)
     {
         var digits = new System.Text.StringBuilder();
-        foreach (var c in prompt)
+        foreach (var c in text)
         {
             if (char.IsDigit(c)) digits.Append(c);
-            else if (c is not (',' or '.' or ' ' or ' ' or ' ')) digits.Append('|');
+            else if (!grouped || c is not (',' or '.' or ' ' or '\u00A0' or '\u202F')) digits.Append('|');
         }
-        return digits.ToString().Split('|').Contains(total.ToString());
+        return digits.ToString().Split('|', StringSplitOptions.RemoveEmptyEntries);
     }
 
     /// <summary>Dumps a window's values to the Dalamud log, for working out what changed after a game update.</summary>

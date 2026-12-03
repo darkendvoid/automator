@@ -51,7 +51,14 @@ public sealed record ScripRoute(int Page, int SubPage, string CategoryName, stri
 /// item with <see cref="Currencies.ScripItem"/>), how many, how many come per purchase, and where it is in
 /// each scrip exchange window (by InclusionShop row).
 /// </summary>
-public sealed record ScripOffer(byte Currency, uint Cost, uint PerPurchase, IReadOnlyDictionary<uint, ScripRoute> Routes);
+public sealed record ScripOffer(byte Currency, uint Cost, uint PerPurchase, IReadOnlyDictionary<uint, ScripRoute> Routes)
+{
+    /// <summary>
+    /// Exchange lists (by name) that trade the item for a different scrip or price: never bought from. A few items
+    /// (Pellitory, Wool Top, Flannel, New World Macrame) are on both the crafters' and the gatherers' lists.
+    /// </summary>
+    public IReadOnlySet<string> OtherLists { get; init; } = new HashSet<string>();
+}
 
 /// <summary>
 /// A collectable the collectable appraisers take: on which tab of their window (0-7 the crafters in Recipe
@@ -813,6 +820,7 @@ public sealed class VendorCatalog
         var specials = data.GetExcelSheet<SpecialShop>();
         var offers = new Dictionary<uint, (byte Currency, uint Cost, uint Per)>();
         var routes = new Dictionary<uint, Dictionary<uint, ScripRoute>>();
+        var listsOf = new Dictionary<uint, List<((byte, uint, uint) Offer, string List)>>();
 
         foreach (var shop in data.GetExcelSheet<InclusionShop>())
         {
@@ -832,14 +840,26 @@ public sealed class VendorCatalog
                         if (receive.Item.RowId == 0 || entry.ReceiveItems[1].Item.RowId != 0) continue;
                         if (!scripCurrencies.Contains(cost.ItemCost.RowId) || cost.CurrencyCost == 0 || entry.ItemCosts[1].ItemCost.RowId != 0) continue;
                         var itemId = receive.Item.RowId;
-                        offers.TryAdd(itemId, ((byte)cost.ItemCost.RowId, cost.CurrencyCost, Math.Max(1, receive.ReceiveCount)));
+                        var offer = ((byte)cost.ItemCost.RowId, cost.CurrencyCost, Math.Max(1u, (uint)receive.ReceiveCount));
+                        offers.TryAdd(itemId, offer);
+                        var listName = Clean(special.Name.ExtractText());
+                        if (!listsOf.TryGetValue(itemId, out var seen)) listsOf[itemId] = seen = new();
+                        seen.Add((offer, listName));
+                        // Routes only to lists that trade it for the offer's scrip and price.
+                        if (offer != offers[itemId]) continue;
                         if (!routes.TryGetValue(itemId, out var byShop)) routes[itemId] = byShop = new Dictionary<uint, ScripRoute>();
-                        byShop.TryAdd(shop.RowId, new ScripRoute(page, sub + 1, Clean(cat.Name.ExtractText()), Clean(special.Name.ExtractText())));
+                        byShop.TryAdd(shop.RowId, new ScripRoute(page, sub + 1, Clean(cat.Name.ExtractText()), listName));
                     }
                 }
             }
         }
-        return offers.ToDictionary(o => o.Key, o => new ScripOffer(o.Value.Currency, o.Value.Cost, o.Value.Per, routes[o.Key]));
+        return offers.ToDictionary(o => o.Key, o =>
+        {
+            var seen = listsOf[o.Key];
+            var good = seen.Where(s => s.Offer == o.Value).Select(s => s.List).ToHashSet();
+            var other = seen.Where(s => s.Offer != o.Value && !good.Contains(s.List)).Select(s => s.List).ToHashSet();
+            return new ScripOffer(o.Value.Currency, o.Value.Cost, o.Value.Per, routes[o.Key]) { OtherLists = other };
+        });
     }
 
     private static string Clean(string? s) => (s ?? "").Replace("\r", "").Replace("\n", "").Trim();

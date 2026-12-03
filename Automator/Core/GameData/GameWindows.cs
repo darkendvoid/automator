@@ -43,8 +43,11 @@ public sealed unsafe class GameWindows
     private bool reportedStuck;
     private readonly IPluginLog log;
 
-    public GameWindows(IGameGui gui, ICondition condition, IPluginLog log)
+    private readonly GamePrompts prompts;
+
+    public GameWindows(IGameGui gui, ICondition condition, IPluginLog log, GamePrompts prompts)
     {
+        this.prompts = prompts;
         this.gui = gui;
         this.condition = condition;
         this.log = log;
@@ -120,9 +123,16 @@ public sealed unsafe class GameWindows
             var yesno = Visible("SelectYesno");
             if (yesno != null)
             {
-                Fire(yesno, 0);
                 lastAction = now;
-                return lastWhat = "confirming the gathering window closing";
+                var prompt = GameUi.YesNoPrompt(yesno);
+                if (GameUi.SameText(prompt, prompts.AbandonNode))
+                {
+                    Fire(yesno, 0);
+                    return lastWhat = "confirming the gathering window closing";
+                }
+                log.Information("Answered No to an unexpected prompt while closing windows: \"{Prompt}\"", prompt);
+                Fire(yesno, 1);
+                return lastWhat = "answering No to an unexpected prompt";
             }
             if (!gathering && !crafting) return null;
         }
@@ -162,13 +172,23 @@ public sealed unsafe class GameWindows
         return names.Count == 0 ? "none" : string.Join(", ", names);
     }
 
-    /// <summary>The Yes button of a visible Yes / No prompt. Returns false when there isn't one.</summary>
-    public bool ConfirmYesNo()
+    /// <summary>
+    /// Answers the game's "Log out?" prompt Yes. True when it did; a different prompt is answered No (logged), and
+    /// false is returned for it as for no prompt at all.
+    /// </summary>
+    public bool ConfirmLogout()
     {
         var yesno = Visible("SelectYesno");
         if (yesno == null) return false;
-        Fire(yesno, 0);
-        return true;
+        var prompt = GameUi.YesNoPrompt(yesno);
+        if (GamePrompts.IsOneOf(prompt, prompts.Logout))
+        {
+            Fire(yesno, 0);
+            return true;
+        }
+        log.Information("Answered No to an unexpected prompt while logging out: \"{Prompt}\"", prompt);
+        Fire(yesno, 1);
+        return false;
     }
 
     private AtkUnitBase* Visible(string name)

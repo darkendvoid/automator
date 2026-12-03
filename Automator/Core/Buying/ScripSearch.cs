@@ -39,8 +39,12 @@ public sealed unsafe class ScripSearch
     private int listAt;
     private readonly HashSet<(int, int)> looked = new();
 
-    public ScripSearch(uint shop, uint item, ScripRoute route)
+    /// <summary>Lists that trade the item for a different scrip: found there, it's passed over.</summary>
+    private readonly IReadOnlySet<string> avoid;
+
+    public ScripSearch(uint shop, uint item, ScripRoute route, IReadOnlySet<string> avoid)
     {
+        this.avoid = avoid;
         this.shop = shop;
         this.item = item;
         (categoryName, listName) = Known.TryGetValue((shop, item), out var known) ? known : (route.CategoryName, route.ListName);
@@ -78,9 +82,16 @@ public sealed unsafe class ScripSearch
             case Step.Check:
             {
                 row = ShopScreens.ScripRows(addon).IndexOf(item);
+                var shown = ShopScreens.ScripLists(addon);
+                if (row >= 0 && list >= 0 && list < shown.Count && avoid.Contains(shown[list]))
+                {
+                    // Here for a different scrip: keep looking.
+                    row = -1;
+                    checks = Checks;
+                }
                 if (row >= 0)
                 {
-                    var lists = ShopScreens.ScripLists(addon);
+                    var lists = shown;
                     if (category >= 0 && category < categories.Count && list > 0 && list < lists.Count)
                         Known[(shop, item)] = (categories[category], lists[list]);
                     return ScripSearchState.Found;
