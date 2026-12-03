@@ -19,7 +19,7 @@ public static class ControlButtons
         using (ImRaii.Disabled(c.IsActive))
         {
             if (Widgets.IconLabelButton(FontAwesomeIcon.Play, "Start##ctlStart", size, ButtonKind.Accent))
-                c.Start();
+                c.StartByUser();
         }
         Tooltip(c.IsActive ? "Already running." : "Start the selected automation.");
 

@@ -22,12 +22,16 @@ tab, gets a scroll bar only when its content doesn't fit. The title bar button s
   counts: finished passes of each sequence (a round, or a turn between Run Sequence switches; how many had a step
   end with a warning, and the one under way as "+ running"), gil spent and withdrawn, scrips
   and seals spent and earned, collectables turned in, items listed on the market (hover for listings and their
-  value at the asking price), items bought, vendor sales, and the crafting and gathering lists finished.
+  value at the asking price), items bought, vendor sales, and the crafting and gathering lists finished. The
+  Activity log follows new lines while scrolled to the bottom and stays put while scrolled up; **Clear** sits in
+  its title row.
 - **Automate**: build a sequence of loops and automations by drag and drop (see below). **Start** runs it.
 - **Sell**: the Sell lists (see below), and **Sell now** to run the one in use once.
 - **Buy**: the Buy lists, items kept topped up from NPC vendors and the market board (see below), and **Buy now**.
 - **Settings**, in three panes:
-  - *General*: *Chat messages on start, pause and stop*, *Log out on error*, *At the scrip cap, keep collectables
+  - *General*: *Chat messages on start, pause and stop*, *Clear Activity on Start* (empties the Activity log
+    when you press Start or use `/automator start`; not on a Run Sequence hand-over or a one-off Sell / Buy run),
+    *Log out on error*, *At the scrip cap, keep collectables
     and carry on*, *Collectable turn-in location* (Nearest, or a named appraiser; also where scrips are spent), *Debug Logging* (also write the Activity stream to the Dalamud log, marked `[Activity]`),
     *Wait for timed nodes up to* (minutes, for Gather), *Teleport Prior To Crafting* (a checkbox and where to: FC
     Workshop or FC House), and under a *Floating window* heading, *Show floating window* and *Lock position*.

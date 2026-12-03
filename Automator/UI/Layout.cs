@@ -8,7 +8,12 @@ using Dalamud.Interface.Utility.Raii;
 namespace Automator.UI;
 
 /// <summary>A titled block of content that <see cref="Layout.Panes"/> arranges.</summary>
-public readonly record struct Pane(string Title, Action Draw, float MinWidth = 260f);
+/// <summary>
+/// One pane: its title, contents and narrowest width. <paramref name="HeaderButton"/>, when given, is a small button
+/// at the right of the title row that calls <paramref name="OnHeaderButton"/>.
+/// </summary>
+public readonly record struct Pane(string Title, Action Draw, float MinWidth = 260f, string? HeaderButton = null,
+    Action? OnHeaderButton = null);
 
 /// <summary>
 /// Layout that follows the window size. Panes sit side by side when there is room, each filling the
@@ -141,7 +146,19 @@ public static class Layout
             {
                 PaneFillsHeight = fixedHeight;
                 if (!string.IsNullOrEmpty(pane.Title))
+                {
+                    var top = ImGui.GetCursorPos();
+                    var width = ImGui.GetContentRegionAvail().X;
                     Widgets.SectionHeader(pane.Title);
+                    if (pane.HeaderButton is { } label && pane.OnHeaderButton is { } onClick)
+                    {
+                        var below = ImGui.GetCursorPos();
+                        var buttonW = ImGui.CalcTextSize(label.Split("##")[0]).X + ImGui.GetStyle().FramePadding.X * 2;
+                        ImGui.SetCursorPos(new Vector2(top.X + width - buttonW, top.Y - 1));
+                        if (ImGui.SmallButton(label)) onClick();
+                        ImGui.SetCursorPos(below);
+                    }
+                }
                 pane.Draw();
                 PaneFillsHeight = true;
 

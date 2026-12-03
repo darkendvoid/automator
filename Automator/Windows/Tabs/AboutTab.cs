@@ -137,7 +137,7 @@ public sealed class AboutTab : ITab
 
         Section("Settings", false, () =>
         {
-            Term("General", "Chat messages, Log out on error, keeping collectables at the scrip cap, the collectable " +
+            Term("General", "Chat messages, Clear Activity on Start, Log out on error, keeping collectables at the scrip cap, the collectable " +
                             "turn-in location (Nearest or a named appraiser; scrips are spent at the exchange " +
                             "beside it too), Debug Logging " +
                             "(the Activity log also goes to the Dalamud log), how long Gather waits for timed " +

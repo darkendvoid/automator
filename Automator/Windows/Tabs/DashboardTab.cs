@@ -19,7 +19,6 @@ public sealed class DashboardTab : ITab
     private readonly Plugin plugin;
     private int seenRevision = -1;
     private string? loadAfterConfirm;
-    private bool followLog = true;
 
     public DashboardTab(Plugin plugin) => this.plugin = plugin;
 
@@ -29,7 +28,7 @@ public sealed class DashboardTab : ITab
     {
         Layout.Panes("dash",
             new Pane("Status", DrawStatus, 260f),
-            new Pane("Activity", DrawActivity, 340f));
+            new Pane("Activity", DrawActivity, 340f, "Clear##activityClear", () => plugin.Controller.Activity.Clear()));
     }
 
     private void DrawStatus()
@@ -228,16 +227,14 @@ public sealed class DashboardTab : ITab
     {
         var log = plugin.Controller.Activity;
 
-        ImGui.Checkbox("Follow", ref followLog);
-        ImGui.SameLine(ImGui.GetContentRegionAvail().X - 60f * ImGuiHelpers.GlobalScale + ImGui.GetCursorPosX());
-        if (ImGui.Button("Clear", new Vector2(60f * ImGuiHelpers.GlobalScale, 0)))
-            log.Clear();
-
         // Fill the pane when panes sit side by side; a fixed height when they are stacked.
         var height = Layout.PaneFillsHeight ? -1f : 220f * ImGuiHelpers.GlobalScale;
         // Up and down only: long lines wrap to the pane's width.
         using var region = ImRaii.Child("##log", new Vector2(0, height), false);
         if (!region) return;
+
+        // Follows new lines while scrolled to the bottom; scrolled up to read, it stays put until scrolled back down.
+        var atBottom = ImGui.GetScrollY() >= ImGui.GetScrollMaxY() - 2f;
 
         if (log.Entries.Count == 0)
             ImGui.TextDisabled("Nothing yet. Press Start to begin.");
@@ -253,7 +250,7 @@ public sealed class DashboardTab : ITab
         }
         ImGui.PopTextWrapPos();
 
-        if (followLog && seenRevision != log.Revision)
+        if (atBottom && seenRevision != log.Revision)
             ImGui.SetScrollHereY(1f);
         seenRevision = log.Revision;
     }

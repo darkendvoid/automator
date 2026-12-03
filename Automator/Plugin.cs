@@ -92,6 +92,7 @@ public sealed class Plugin : IDalamudPlugin
             else Log.Information("[Activity] {Message}", message);
         };
         Controller.StateChanged += OnStateChanged;
+        Controller.ClearActivityOnUserStart = () => Configuration.ClearActivityOnStart;
         Dependencies = new DependencyService(PluginInterface, Log);
         Sequences = new SequenceLibrary(PluginInterface.ConfigDirectory, Log);
         if (Configuration.MigrateLists()) SaveConfig();
@@ -273,7 +274,7 @@ public sealed class Plugin : IDalamudPlugin
                 break;
             case "start":
                 if (Controller.IsPaused) Controller.Resume();
-                else Controller.Start();
+                else Controller.StartByUser();
                 break;
             case "pause":
                 Controller.TogglePause();

@@ -238,6 +238,16 @@ public sealed class SettingsTab : ITab
             plugin.SaveConfig();
         }
 
+        var clearActivity = cfg.ClearActivityOnStart;
+        if (ImGui.Checkbox("Clear Activity on Start", ref clearActivity))
+        {
+            cfg.ClearActivityOnStart = clearActivity;
+            plugin.SaveConfig();
+        }
+        Widgets.HelpMarker("Empty the Dashboard's Activity log when you press Start (or use /automator start), so it " +
+                           "shows only the run you started. Not when a sequence hands over with Run Sequence, and " +
+                           "not for the Sell / Buy tabs' one-off runs.");
+
         var logout = cfg.LogoutOnError;
         if (ImGui.Checkbox("Log out on error", ref logout))
         {

@@ -103,6 +103,9 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>When a run stops because of an error, log the character out.</summary>
     public bool LogoutOnError { get; set; }
 
+    /// <summary>Empty the Dashboard's Activity log when the user starts a run (Start button, /automator start).</summary>
+    public bool ClearActivityOnStart { get; set; }
+
     /// <summary>
     /// Gather: how long to wait for a timed node or fish on the list to come up when nothing else on it can be
     /// gathered. Further off than this, the step moves on.

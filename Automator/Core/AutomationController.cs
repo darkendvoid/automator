@@ -93,6 +93,17 @@ public sealed class AutomationController : ISwitchable, IDisposable
         Selected = automation;
     }
 
+    /// <summary>Whether a Start by the user (<see cref="StartByUser"/>) empties the Activity log first.</summary>
+    public Func<bool> ClearActivityOnUserStart { get; set; } = () => false;
+
+    /// <summary>Start as the user asked for it (the Start button, /automator start): may clear the Activity log first.</summary>
+    public void StartByUser()
+    {
+        if (IsActive || !IsEnabled) return;
+        if (ClearActivityOnUserStart()) Activity.Clear();
+        Start();
+    }
+
     public void Start()
     {
         if (IsActive || !IsEnabled) return;
