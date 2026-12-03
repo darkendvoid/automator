@@ -190,6 +190,8 @@ public sealed class AutoRetainerIntegration : ISwitchable, IDisposable
         if (!retainers && !deployables) return;
         // AutoRetainer is already at work (a Grand Company delivery the run asked for, say): not now.
         if (ipc.IsBusy() == true) return;
+        // In the World Visit queue: holding the run would cancel the trip and lose the place in the queue.
+        if (WorldTravel.Queued(condition)) return;
 
         what = retainers && deployables ? "retainers and deployables" : retainers ? "retainers" : "deployables";
         if (!controller.Hold($"Waiting for AutoRetainer ({what} ready)")) return;

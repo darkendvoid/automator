@@ -128,6 +128,7 @@ public sealed class TravelStepRun : IStepRun
     private DateTime? arrivedAt;
     private DateTime? quietSince;
     private DateTime? stuckSince;
+    private DateTime? queuedSince;
     private uint lastTerritory;
 
     public TravelStepRun(LifestreamIpc lifestream, VnavmeshIpc vnavmesh, GameWindows windows, PlayerReadiness readiness,
@@ -205,6 +206,7 @@ public sealed class TravelStepRun : IStepRun
                 seenBusy = false;
                 quietSince = null;
                 stuckSince = null;
+                queuedSince = null;
                 lastTerritory = clientState.TerritoryType;
                 Enter(Phase.Travelling, now);
                 return StepOutcome.Running;
@@ -217,6 +219,22 @@ public sealed class TravelStepRun : IStepRun
                     Enter(Phase.Arriving, now);
                     return StepOutcome.Running;
                 }
+
+                // In the World Visit queue: the trip is going, however long the queue (up to a limit); cancelling
+                // would only lose the place in it.
+                if (WorldTravel.Queued(condition))
+                {
+                    queuedSince ??= now;
+                    seenBusy = true;
+                    quietSince = null;
+                    stuckSince = null;
+                    phaseSince = now; // the try's own time limit starts once out of the queue
+                    if (now - queuedSince > WorldTravel.QueueLimit)
+                        return Retry(now, $"still in the World Visit queue after {WorldTravel.QueueLimit.TotalMinutes:0} minutes");
+                    Status = $"Going to {Where}: in the World Visit queue ({(now - queuedSince.Value).TotalMinutes:0} min)";
+                    return StepOutcome.Running;
+                }
+                queuedSince = null;
 
                 // Anything happening at all (Lifestream tasks, a path, a zone change, the character moving,
                 // casting a teleport or in a menu) means the trip is still going.

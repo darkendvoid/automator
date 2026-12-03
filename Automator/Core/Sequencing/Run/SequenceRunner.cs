@@ -460,7 +460,7 @@ public sealed class SequenceRunner : IAutomation
         var board = new MarketStepRun(market, plugin.Vendors, plugin.Market, plugin.Shops, plugin.Lifestream, Plugin.ObjectTable,
             (spot, opened) => new VisitNpcRun(spot, opened, plugin.Vendors, plugin.Shops, plugin.Lifestream, plugin.Vnavmesh,
                 Plugin.ObjectTable, Plugin.ClientState, trip => Travel(c, trip), m => c.Activity.Add(LogLevel.Info, m)),
-            plugin.Configuration, Plugin.Log, c.Stats, c.Activity.Add);
+            Plugin.Condition, plugin.Configuration, Plugin.Log, c.Stats, c.Activity.Add);
         return market.Count == list.Count(e => e.ItemId != 0) ? board : new ChainRun([npc, board], (o, m) => c.Activity.Add(LogLevel.Info, m));
     }
 

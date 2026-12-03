@@ -54,6 +54,8 @@ public sealed unsafe class MarketStepRun : IStepRun
     private readonly LifestreamIpc lifestream;
     private readonly IObjectTable objects;
     private readonly Func<VendorSpot, Func<bool>, IStepRun> visitNpc;
+    private readonly ICondition condition;
+    private DateTime? queuedSince;
     private readonly Configuration config;
     private readonly IPluginLog pluginLog;
     private readonly Action<LogLevel, string> log;
@@ -82,7 +84,7 @@ public sealed unsafe class MarketStepRun : IStepRun
     private readonly HashSet<ulong> boughtListings = new();
 
     public MarketStepRun(IReadOnlyList<Row> rows, VendorCatalog catalog, MarketScreens screens, ShopScreens shops,
-        LifestreamIpc lifestream, IObjectTable objects, Func<VendorSpot, Func<bool>, IStepRun> visitNpc, Configuration config,
+        LifestreamIpc lifestream, IObjectTable objects, Func<VendorSpot, Func<bool>, IStepRun> visitNpc, ICondition condition, Configuration config,
         IPluginLog pluginLog, RunStats stats, Action<LogLevel, string> log)
     {
         this.rows = rows;
@@ -92,6 +94,7 @@ public sealed unsafe class MarketStepRun : IStepRun
         this.lifestream = lifestream;
         this.objects = objects;
         this.visitNpc = visitNpc;
+        this.condition = condition;
         this.config = config;
         this.pluginLog = pluginLog;
         this.log = log;
@@ -350,6 +353,17 @@ public sealed unsafe class MarketStepRun : IStepRun
             BeginVisit(now);
             return StepOutcome.Running;
         }
+        // The World Visit queue can take a while: its time doesn't count, up to a limit.
+        if (WorldTravel.Queued(condition))
+        {
+            queuedSince ??= now;
+            phaseSince = now;
+            if (now - queuedSince > WorldTravel.QueueLimit)
+                return Fail($"Still in the World Visit queue for {world} after {WorldTravel.QueueLimit.TotalMinutes:0} minutes.");
+            Status = $"Travelling to {world}: in the World Visit queue ({(now - queuedSince.Value).TotalMinutes:0} min)";
+            return Wait(now, 1000);
+        }
+        queuedSince = null;
         if (now - phaseSince > WorldTimeout) return Fail($"Couldn't get to {world} in time.");
         if (!worldRequested)
         {
