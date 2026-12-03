@@ -94,6 +94,10 @@ public sealed class BuyTab : ITab
             "rows are bought after the NPC vendors.");
     }
 
+    /// <summary>Whether the item comes in high quality (crafted things, mostly).</summary>
+    private static bool CanBeHq(uint itemId)
+        => Plugin.DataManager.GetExcelSheet<Lumina.Excel.Sheets.Item>().GetRowOrDefault(itemId)?.CanBeHq ?? false;
+
     private void DrawTable()
     {
         var scale = ImGuiHelpers.GlobalScale;
@@ -106,7 +110,7 @@ public sealed class BuyTab : ITab
 
         const ImGuiTableFlags flags = ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.BordersOuter
                                       | ImGuiTableFlags.ScrollY | ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.PadOuterX;
-        using var table = ImRaii.Table("##buyList", 9, flags, new Vector2(0, ImGui.GetContentRegionAvail().Y));
+        using var table = ImRaii.Table("##buyList", 10, flags, new Vector2(0, ImGui.GetContentRegionAvail().Y));
         if (!table) return;
 
         ImGui.TableSetupScrollFreeze(0, 1);
@@ -117,6 +121,7 @@ public sealed class BuyTab : ITab
         ImGui.TableSetupColumn("Amount", ImGuiTableColumnFlags.WidthFixed, 110f * scale);
         ImGui.TableSetupColumn("Price (each)", ImGuiTableColumnFlags.WidthFixed, 130f * scale);
         ImGui.TableSetupColumn("Max stack", ImGuiTableColumnFlags.WidthFixed, 90f * scale);
+        ImGui.TableSetupColumn("HQ", ImGuiTableColumnFlags.WidthFixed, 28f * scale);
         ImGui.TableSetupColumn("In bags", ImGuiTableColumnFlags.WidthFixed, 60f * scale);
         ImGui.TableSetupColumn("", ImGuiTableColumnFlags.WidthFixed, ImGui.GetFrameHeight());
         ImGui.TableHeadersRow();
@@ -218,6 +223,28 @@ public sealed class BuyTab : ITab
                 if (ImGui.IsItemHovered() && e.ItemId != 0) ImGui.SetTooltip("Market board rows only.");
             }
 
+            var hqOnly = deal?.Kind == VendorKind.Market && e.HqOnly;
+            ImGui.TableNextColumn();
+            ImGui.AlignTextToFramePadding();
+            if (deal?.Kind == VendorKind.Market && CanBeHq(e.ItemId))
+            {
+                var hq = e.HqOnly;
+                if (ImGui.Checkbox("##hqOnly", ref hq))
+                {
+                    e.HqOnly = hq;
+                    plugin.SaveConfig();
+                }
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip("Market board: buy high-quality listings only. Only HQ ones in the bags count " +
+                                     "towards the amount, and with no max price the cap is a multiple of the HQ average.");
+            }
+            else
+            {
+                ImGui.TextDisabled("-");
+                if (ImGui.IsItemHovered() && e.ItemId != 0)
+                    ImGui.SetTooltip(deal?.Kind == VendorKind.Market ? "This item has no high-quality version." : "Market board rows only.");
+            }
+
             ImGui.TableNextColumn();
             ImGui.AlignTextToFramePadding();
             if (e.ItemId == 0)
@@ -226,18 +253,18 @@ public sealed class BuyTab : ITab
             }
             else
             {
-                var have = ShopScreens.Count(e.ItemId);
+                var have = ShopScreens.Count(e.ItemId, hqOnly);
                 var enough = have >= e.Amount;
                 ImGui.TextColored(enough ? Theme.TextDim : Theme.Text, have.ToString("N0"));
                 if (ImGui.IsItemHovered())
                 {
                     var missing = e.Amount - have;
                     var purchases = deal == null ? 0 : (missing + deal.PerPurchase - 1) / deal.PerPurchase;
-                    ImGui.SetTooltip(enough
+                    ImGui.SetTooltip((hqOnly ? "High quality only.\n" : "") + (enough
                         ? "Already enough: nothing to buy."
                         : deal == null ? $"{missing:N0} to buy."
                         : deal.Kind == VendorKind.Market ? $"{missing:N0} to buy on the market board (whole listings, so it may end up with a few more)."
-                        : $"{missing:N0} to buy ({deal.Format(purchases * deal.Each)}).");
+                        : $"{missing:N0} to buy ({deal.Format(purchases * deal.Each)})."));
                 }
             }
 

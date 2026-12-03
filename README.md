@@ -259,8 +259,8 @@ A list of items to keep topped up from NPC vendors (for gil, Grand Company seals
 exchange trades for crafters' or gatherers' scrips, and anything that can be traded on the market board),
 **Item ID**, **Vendor**, **Amount** (top up to this many: Buy only buys what's missing, so it's safe in a loop),
 **Price (each)** (from a vendor: its price in its currency, hover for how much you have and the scrip cap; on the
-market board: the max price, see below), **Max stack** (market board rows only, see below) and how many are
-*In bags*. Rows can be dragged by their grip to reorder them. **Buy now** runs the Buy automation once; the **Buy** step
+market board: the max price, see below), **Max stack** (market board rows only, see below), **HQ** (market board rows of items
+that come in high quality, see below) and how many are *In bags*. Rows can be dragged by their grip to reorder them. **Buy now** runs the Buy automation once; the **Buy** step
 in a sequence does the same.
 
 **Vendor** is one of:
@@ -335,7 +335,11 @@ cheapest-per-item listing holding at most that many is bought instead whenever i
 as-few-as-possible plan, even though it brings more than the amount: with Max stack 99, a stack of 99 at 100 each
 beats four singles at 300. (World choice, cross-world, still compares the cost of just the amount needed.) A
 purchase is confirmed only when the game's prompt shows the total that listing should cost; anything else is
-answered No. The summary gives what was bought, the gil spent and anything still short.
+answered No.
+
+A market row's **HQ** box buys high-quality listings only (potions and food, say). Only high-quality copies in the
+bags count towards the amount, a row with no max price takes its cap from the high-quality average on Universalis,
+and the cross-world plan looks at high-quality listings only. The summary gives what was bought, the gil spent and anything still short.
 
 ## AutoRetainer integration
 

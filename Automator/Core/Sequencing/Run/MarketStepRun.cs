@@ -36,7 +36,13 @@ public sealed unsafe class MarketStepRun : IStepRun
         public required BuyEntry Entry { get; init; }
         public required BuyableItem Item { get; init; }
         public long Cap { get; set; }
-        public int Need => Math.Max(0, Entry.Amount - ShopScreens.Count(Entry.ItemId));
+        public int Need => Math.Max(0, Entry.Amount - Have);
+
+        /// <summary>How many in the bags count towards the amount (high quality only, for an HQ-only row).</summary>
+        public int Have => ShopScreens.Count(Entry.ItemId, Entry.HqOnly);
+
+        /// <summary>" HQ" for an HQ-only row, to put after counts.</summary>
+        public string Hq => Entry.HqOnly ? " HQ" : "";
     }
 
     private sealed record Trip(string World, List<Want> Items);
@@ -108,7 +114,7 @@ public sealed unsafe class MarketStepRun : IStepRun
             var w = new Want { Entry = r.Entry, Item = r.Item };
             if (w.Need == 0)
             {
-                log(LogLevel.Info, $"Already have {ShopScreens.Count(r.Entry.ItemId):N0} {r.Item.Name} (want {r.Entry.Amount:N0})");
+                log(LogLevel.Info, $"Already have {w.Have:N0}{w.Hq} {r.Item.Name} (want {r.Entry.Amount:N0})");
                 continue;
             }
             wants.Add(w);
@@ -229,10 +235,11 @@ public sealed unsafe class MarketStepRun : IStepRun
             if (w.Need == 0) continue;
             var p = prices.GetValueOrDefault(w.Entry.ItemId);
             if (w.Entry.MaxPrice > 0) w.Cap = w.Entry.MaxPrice;
-            else if (p is { AveragePrice: > 0 }) w.Cap = (long)Math.Ceiling(p.AveragePrice * Math.Max(1f, config.MarketAverageMultiple));
+            else if (p != null && p.Average(w.Entry.HqOnly) > 0)
+                w.Cap = (long)Math.Ceiling(p.Average(w.Entry.HqOnly) * Math.Max(1f, config.MarketAverageMultiple));
             else
             {
-                log(LogLevel.Warning, $"Not buying {w.Item.Name}: it has no max price and Universalis has no recent average for it");
+                log(LogLevel.Warning, $"Not buying {w.Item.Name}: it has no max price and Universalis has no recent{w.Hq} average for it");
                 continue;
             }
             buyable.Add(w);
@@ -254,7 +261,7 @@ public sealed unsafe class MarketStepRun : IStepRun
         }
 
         foreach (var t in trips)
-            log(LogLevel.Info, $"Market board on {t.World}: {string.Join(", ", t.Items.Select(i => $"{i.Need:N0}× {i.Item.Name} (≤ {i.Cap:N0} each)"))}");
+            log(LogLevel.Info, $"Market board on {t.World}: {string.Join(", ", t.Items.Select(i => $"{i.Need:N0}×{i.Hq} {i.Item.Name} (≤ {i.Cap:N0} each)"))}");
         tripIndex = 0;
         BeginTrip(now);
     }
@@ -269,7 +276,7 @@ public sealed unsafe class MarketStepRun : IStepRun
         var byWorld = new Dictionary<string, List<(Want Want, long Cost, long HomeCost)>>();
         foreach (var w in items)
         {
-            var listings = prices.GetValueOrDefault(w.Entry.ItemId)?.Listings ?? [];
+            var listings = (prices.GetValueOrDefault(w.Entry.ItemId)?.Listings ?? []).Where(l => l.Hq || !w.Entry.HqOnly);
             var costs = listings.GroupBy(l => l.World)
                 .Select(g => (World: g.Key, Fill: Fill(g, w.Need, w.Cap)))
                 .Where(x => x.Fill.Filled >= w.Need && visitable(x.World))
@@ -449,7 +456,7 @@ public sealed unsafe class MarketStepRun : IStepRun
         var w = Current!;
         Status = $"Reading the listings for {w.Item.Name}";
         var addon = screens.Listings();
-        var listings = addon == null ? null : screens.ListingsOf(w.Entry.ItemId);
+        var listings = addon == null ? null : screens.ListingsOf(w.Entry.ItemId)?.Where(l => l.Hq || !w.Entry.HqOnly).ToList();
         if (listings == null)
         {
             if (now - phaseSince < WindowTimeout) return StepOutcome.Running;
@@ -477,7 +484,7 @@ public sealed unsafe class MarketStepRun : IStepRun
         {
             long? cheapest = listings.Count == 0 ? null : listings.Min(l => l.Each);
             log(LogLevel.Warning, cheapest == null
-                ? $"{w.Item.Name}: no listings on {CurrentWorld()}; {need:N0} still to buy"
+                ? $"{w.Item.Name}: no{w.Hq} listings on {CurrentWorld()}; {need:N0} still to buy"
                 : cheapest > w.Cap
                     ? $"{w.Item.Name}: cheapest on {CurrentWorld()} is {cheapest:N0} gil each, over the {w.Cap:N0} cap; {need:N0} still to buy"
                     : $"{w.Item.Name}: every listing under the cap has been bought; {need:N0} still to buy");
@@ -486,7 +493,7 @@ public sealed unsafe class MarketStepRun : IStepRun
 
         if (!MarketScreens.ClickListing(addon, pick.Value.Index)) return Fail("Couldn't click the market board listing.");
         pending = pick;
-        countBefore = ShopScreens.Count(w.Entry.ItemId);
+        countBefore = w.Have;
         Enter(Phase.Confirm, now);
         return Wait(now, 400);
     }
@@ -524,7 +531,7 @@ public sealed unsafe class MarketStepRun : IStepRun
     {
         var w = Current!;
         var l = pending!.Value;
-        var count = ShopScreens.Count(w.Entry.ItemId);
+        var count = w.Have;
         if (count > countBefore)
         {
             bought[w.Entry.ItemId] = bought.GetValueOrDefault(w.Entry.ItemId) + (count - countBefore);

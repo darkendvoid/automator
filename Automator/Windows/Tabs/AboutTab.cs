@@ -106,6 +106,8 @@ public sealed class AboutTab : ITab
             Term("Max stack", "Market rows only. 0 buys as few as possible: the listings that cover the amount for the " +
                               "least gil. Above 0, a listing of up to that many is bought instead when it's cheaper " +
                               "per item, for buying in bulk.");
+            Term("HQ", "Market rows of items that come in high quality. Buys high-quality listings only, and only " +
+                       "high-quality ones in the bags count towards the amount.");
             Para("Rows can be dragged to reorder, and there can be several named lists: New, Duplicate, Rename and " +
                  "Delete at the top. Each Buy or collectable step chooses which list it uses.");
         });

@@ -11,7 +11,11 @@ namespace Automator.Core.Market;
 public readonly record struct WorldListing(string World, long UnitPrice, int Quantity, bool Hq);
 
 /// <summary>What Universalis knows about one item: its recent average sale price and current listings.</summary>
-public sealed record ItemPrices(uint ItemId, double AveragePrice, IReadOnlyList<WorldListing> Listings);
+public sealed record ItemPrices(uint ItemId, double AveragePrice, double AveragePriceHq, IReadOnlyList<WorldListing> Listings)
+{
+    /// <summary>The recent average for high quality only, or for any quality.</summary>
+    public double Average(bool hqOnly) => hqOnly ? AveragePriceHq : AveragePrice;
+}
 
 /// <summary>
 /// Universalis (universalis.app), the crowd-sourced market board database the Market Board plugin also reads.
@@ -54,6 +58,8 @@ public static class Universalis
     {
         var average = Number(item, "averagePrice");
         if (average <= 0) average = Number(item, "currentAveragePrice");
+        var averageHq = Number(item, "averagePriceHQ");
+        if (averageHq <= 0) averageHq = Number(item, "currentAveragePriceHQ");
         var listings = new List<WorldListing>();
         if (item.TryGetProperty("listings", out var ls) && ls.ValueKind == JsonValueKind.Array)
         {
@@ -69,7 +75,7 @@ public static class Universalis
                 listings.Add(new WorldListing(world, unit, quantity, hq));
             }
         }
-        return new ItemPrices(id, average, listings);
+        return new ItemPrices(id, average, averageHq, listings);
     }
 
     private static double Number(JsonElement e, string name)

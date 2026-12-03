@@ -32,6 +32,14 @@ public static unsafe class GameState
         return System.Math.Max(counted, InBags(inv, itemId));
     }
 
+    /// <summary>High-quality copies of the item the character carries.</summary>
+    public static long HqItemCount(uint itemId)
+    {
+        var inv = InventoryManager.Instance();
+        if (inv == null || itemId == 0) return 0;
+        return inv->GetInventoryItemCount(itemId, true);
+    }
+
     /// <summary>Every copy of the item in the four bags, whatever its quality or whether it's a collectable.</summary>
     private static long InBags(InventoryManager* inv, uint itemId)
     {

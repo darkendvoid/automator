@@ -199,20 +199,19 @@ public sealed unsafe class BuyStepRun : IStepRun
                 log(LogLevel.Warning, $"Not buying {name}: no NPC Buy can get to sells it for gil");
                 continue;
             }
+            var deal = deals.For(entry, item, out var why);
+            if (deal?.Kind == VendorKind.Market) continue; // the market board part of the step buys (and counts) these
             var have = ShopScreens.Count(entry.ItemId);
             if (have >= entry.Amount)
             {
                 log(LogLevel.Info, $"Already have {have:N0} {name} (want {entry.Amount:N0})");
                 continue;
             }
-
-            var deal = deals.For(entry, item, out var why);
             if (deal == null)
             {
                 log(LogLevel.Warning, $"Not buying {name}: {why}");
                 continue;
             }
-            if (deal.Kind == VendorKind.Market) continue; // the market board part of the step buys these
             var (key, spot, label) = Choose(entry, item, deal.Kind);
             if (key == null)
             {

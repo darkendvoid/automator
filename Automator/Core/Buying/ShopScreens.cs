@@ -55,11 +55,18 @@ public sealed class BuyEntry
     /// </summary>
     public int MaxStack { get; set; }
 
+    /// <summary>
+    /// Market board: only high-quality listings are bought, and only high-quality ones in the bags count towards
+    /// the amount. NPCs sell normal quality only, so it means nothing for them.
+    /// </summary>
+    public bool HqOnly { get; set; }
+
     /// <summary>A copy of the row; the same id unless <paramref name="newId"/>.</summary>
     public BuyEntry Clone(bool newId = false) => new()
     {
         Id = newId ? Guid.NewGuid() : Id,
         ItemId = ItemId, ItemName = ItemName, Vendor = Vendor, Amount = Amount, MaxPrice = MaxPrice, MaxStack = MaxStack,
+        HqOnly = HqOnly,
     };
 }
 
@@ -459,6 +466,10 @@ public sealed unsafe class ShopScreens
 
     /// <summary>How many of the item the character has: normal, high quality and collectable.</summary>
     public static int Count(uint itemId) => (int)System.Math.Min(int.MaxValue, GameState.ItemCount(itemId));
+
+    /// <summary>How many of the item count towards the amount when buying on the market board (HQ only, or all).</summary>
+    public static int Count(uint itemId, bool hqOnly)
+        => hqOnly ? (int)System.Math.Min(int.MaxValue, GameState.HqItemCount(itemId)) : Count(itemId);
 
     public static long Gil()
     {
