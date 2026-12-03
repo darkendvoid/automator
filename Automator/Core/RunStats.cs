@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Automator.Core;
 
@@ -12,8 +13,21 @@ public sealed class RunStats
 {
     public const string Gil = "gil";
 
-    /// <summary>Times each sequence started a pass (a round, or being switched to by Run Sequence), in first-seen order.</summary>
-    public List<(string Name, int Runs)> SequenceRuns { get; } = new();
+    /// <summary>A sequence's passes: finished ones, and how many of those had a step end with a warning.</summary>
+    public sealed class Passes
+    {
+        public required string Name { get; init; }
+        public int Completed { get; set; }
+        public int WithWarnings { get; set; }
+    }
+
+    /// <summary>Each sequence's passes (a round, or a turn between Run Sequence switches), in first-seen order.</summary>
+    public List<Passes> SequenceRuns { get; } = new();
+
+    /// <summary>The sequence whose pass is under way (or was, when the run stopped), or null.</summary>
+    public string? CurrentPass { get; private set; }
+
+    private bool currentWarned;
 
     /// <summary>Spent, by currency ("gil", "seals", "Purple Crafters' Scrip").</summary>
     public Dictionary<string, long> Spent { get; } = new();
@@ -45,6 +59,8 @@ public sealed class RunStats
     public void Reset()
     {
         SequenceRuns.Clear();
+        CurrentPass = null;
+        currentWarned = false;
         Spent.Clear();
         Earned.Clear();
         Bought.Clear();
@@ -57,11 +73,28 @@ public sealed class RunStats
         CollectablesTurnedIn = 0;
     }
 
-    public void SequenceRun(string name)
+    /// <summary>A pass of the sequence begins.</summary>
+    public void BeginPass(string name)
     {
-        var i = SequenceRuns.FindIndex(s => s.Name == name);
-        if (i < 0) SequenceRuns.Add((name, 1));
-        else SequenceRuns[i] = (name, SequenceRuns[i].Runs + 1);
+        CurrentPass = name;
+        currentWarned = false;
+        if (SequenceRuns.All(s => s.Name != name)) SequenceRuns.Add(new Passes { Name = name });
+    }
+
+    /// <summary>The pass under way reached its end (the end of the sequence, a Run Sequence, Stop or Log Out step).</summary>
+    public void EndPass()
+    {
+        if (CurrentPass is not { } name) return;
+        var p = SequenceRuns.First(s => s.Name == name);
+        p.Completed++;
+        if (currentWarned) p.WithWarnings++;
+        CurrentPass = null;
+    }
+
+    /// <summary>A step of the pass under way ended with a warning (a list cancelled, something not bought...).</summary>
+    public void PassWarning()
+    {
+        if (CurrentPass != null) currentWarned = true;
     }
 
     public void Spend(string currency, long amount)

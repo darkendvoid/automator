@@ -122,6 +122,33 @@ public sealed class ArtisanIpc
         }
     }
 
+    /// <summary>
+    /// Cancels the list (<see cref="CancelList"/>) and also empties Artisan's queue of pre-craft tasks (switching
+    /// class, using food, opening the recipe...), which starting a list doesn't: a task there that keeps retrying
+    /// holds the next list up without a word. For getting a stalled list going again. Returns false when the list
+    /// couldn't be cancelled.
+    /// </summary>
+    public bool ResetList()
+    {
+        var cancelled = CancelList();
+        try
+        {
+            var asm = PluginInstances.Find(InternalName)?.GetType().Assembly;
+            var tasks = asm?.GetType("Artisan.GameInterop.PreCrafting")
+                ?.GetField("Tasks", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)?.GetValue(null);
+            if (tasks is System.Collections.IList list && list.Count > 0)
+            {
+                log.Information("Clearing {Count} queued Artisan pre-craft task(s)", list.Count);
+                list.Clear();
+            }
+        }
+        catch (Exception ex)
+        {
+            log.Warning(ex, "Clearing Artisan's pre-craft tasks failed");
+        }
+        return cancelled;
+    }
+
     private T Try<T>(Func<T> call, T fallback)
     {
         try

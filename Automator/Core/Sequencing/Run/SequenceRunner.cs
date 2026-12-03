@@ -232,6 +232,7 @@ public sealed class SequenceRunner : IAutomation
                 return;
             }
             round++;
+            c.Stats.EndPass();
             CountRun(c);
             NextPass(top, now);
             c.Activity.Add(LogLevel.Info, $"Sequence done; starting round {round}");
@@ -337,13 +338,16 @@ public sealed class SequenceRunner : IAutomation
         switch (node.StepType)
         {
             case "stop":
+                c.Stats.EndPass();
                 c.Stop("Stopped by a Stop step");
                 return true;
             case "logout":
+                c.Stats.EndPass();
                 c.Stop("Stopped by a Log Out step");
                 plugin.Logout.Begin("a Log Out step");
                 return true;
             case "run-sequence":
+                c.Stats.EndPass();
                 SwitchTo(c, node.Parameter, now);
                 return true;
             default:
@@ -472,7 +476,7 @@ public sealed class SequenceRunner : IAutomation
     private IStepRun CraftRun(AutomationController c, int listId, string listName)
     {
         var craft = new CraftStepRun(plugin.Artisan, listId, listName, () => plugin.ArtisanConsumables.MissingFor(listId),
-            plugin.GameUi, Plugin.Condition, Plugin.ObjectTable);
+            plugin.GameUi, Plugin.Condition, Plugin.ObjectTable, plugin.Windows, c.Activity.Add);
         var cfg = plugin.Configuration;
         if (!cfg.TeleportBeforeCrafting) return craft;
         var travel = GoTo(c, cfg.TeleportBeforeCraftingTo);
@@ -535,11 +539,12 @@ public sealed class SequenceRunner : IAutomation
     /// <summary>A pass of the sequence begins: counted for the Dashboard (not for a one-off step run alone).</summary>
     private void CountRun(AutomationController c)
     {
-        if (!once) c.Stats.SequenceRun(plugin.Configuration.SequenceName ?? "New sequence");
+        if (!once) c.Stats.BeginPass(plugin.Configuration.SequenceName ?? "New sequence");
     }
 
     private void EndStep(AutomationController c, StepOutcome outcome)
     {
+        if (outcome == StepOutcome.DoneWithWarning) c.Stats.PassWarning();
         if (outcome == StepOutcome.Done && stepNode is { } done)
         {
             var name = done.ParameterLabel ?? done.Parameter ?? "";

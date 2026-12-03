@@ -12,7 +12,8 @@ namespace Automator.Core.Sequencing.Run;
 /// Craft: starts an Artisan crafting list and waits for Artisan to finish it. If Artisan pauses the list
 /// on its own for a while (out of materials, usually), the list is cancelled and the sequence moves on. The same
 /// when Artisan keeps the list running but crafts nothing for a while (it does that when it won't craft a recipe,
-/// for want of food or a potion). Before starting, the list isn't started at all when Artisan is set to use food,
+/// for want of food or a potion), except that a list that hasn't crafted anything yet is first reset and started
+/// again, up to <see cref="MaxRestarts"/> times: Artisan can sit on a list without a word until it's reset. Before starting, the list isn't started at all when Artisan is set to use food,
 /// potions or manuals the character doesn't have.
 /// </summary>
 public sealed class CraftStepRun : IStepRun
@@ -26,6 +27,15 @@ public sealed class CraftStepRun : IStepRun
     /// action, the character not moving) before it counts as stuck.
     /// </summary>
     private static readonly TimeSpan StallLimit = TimeSpan.FromSeconds(90);
+
+    /// <summary>Restarts of a list that sat idle without crafting anything, before giving up on it.</summary>
+    public const int MaxRestarts = 2;
+
+    /// <summary>After resetting Artisan: at least this long, and at most <see cref="RestartLimit"/>, before starting again.</summary>
+    private static readonly TimeSpan RestartSettle = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan RestartLimit = TimeSpan.FromSeconds(20);
+
+    private static readonly string[] CraftWindows = ["Synthesis", "SynthesisSimple"];
 
     private static readonly string[] WorkWindows = ["Synthesis", "SynthesisSimple", "Repair", "Materialize", "MaterializeDialog"];
 
@@ -46,10 +56,17 @@ public sealed class CraftStepRun : IStepRun
     private bool skipped;
     private DateTime lastProgress;
     private Vector3 lastPosition;
+    private bool crafted;
+    private int restarts;
+    private DateTime? restartingSince;
+    private readonly GameWindows windows;
+    private readonly Action<LogLevel, string> log;
 
     public CraftStepRun(ArtisanIpc artisan, int listId, string listName, Func<List<string>> missingConsumables, GameUi ui,
-        ICondition condition, IObjectTable objects)
+        ICondition condition, IObjectTable objects, GameWindows windows, Action<LogLevel, string> log)
     {
+        this.windows = windows;
+        this.log = log;
         this.artisan = artisan;
         this.missingConsumables = missingConsumables;
         this.ui = ui;
@@ -92,6 +109,7 @@ public sealed class CraftStepRun : IStepRun
     {
         if (skipped) return StepOutcome.DoneWithWarning;
         if (Message != null && !active) return StepOutcome.Failed;
+        if (restartingSince is { } since) return TickRestart(now, since);
 
         var running = artisan.ListRunning;
         if (running == null)
@@ -151,9 +169,19 @@ public sealed class CraftStepRun : IStepRun
         if (Working()) lastProgress = now;
         if (now - lastProgress > StallLimit)
         {
+            if (!crafted && restarts < MaxRestarts)
+            {
+                restarts++;
+                log(LogLevel.Warning, $"Artisan sat on {listName} for {StallLimit.TotalSeconds:0} seconds without crafting; " +
+                                      $"resetting Artisan and starting the list again (restart {restarts} of {MaxRestarts})");
+                artisan.ResetList();
+                restartingSince = now;
+                return StepOutcome.Running;
+            }
             Stop();
-            Message = $"Artisan kept {listName} running but crafted nothing for {StallLimit.TotalSeconds:0} seconds " +
-                      "(missing food or a potion? Artisan's log says why); cancelled it and moving on.";
+            Message = $"Artisan kept {listName} running but crafted nothing for {StallLimit.TotalSeconds:0} seconds" +
+                      (restarts > 0 ? $", after {restarts} restart{(restarts == 1 ? "" : "s")}" : "") +
+                      " (missing food or a potion? Artisan's log says why); cancelled it and moving on.";
             return StepOutcome.DoneWithWarning;
         }
         Status = now - lastProgress > TimeSpan.FromSeconds(15)
@@ -162,9 +190,38 @@ public sealed class CraftStepRun : IStepRun
         return StepOutcome.Running;
     }
 
+    /// <summary>
+    /// After <see cref="ArtisanIpc.ResetList"/>: the crafting log closed and Artisan settled (or a while passed),
+    /// then the list starts again from the top, as at the step's start.
+    /// </summary>
+    private StepOutcome TickRestart(DateTime now, DateTime since)
+    {
+        Status = $"Restarting {listName} in Artisan (restart {restarts} of {MaxRestarts})";
+        var closing = windows.CloseCraftingAndGathering(now);
+        var settling = closing != null || artisan.Busy == true || artisan.ListRunning == true || now - since < RestartSettle;
+        if (settling && now - since < RestartLimit) return StepOutcome.Running;
+        restartingSince = null;
+        if (artisan.ListRunning == true) artisan.ResetList();
+        if (artisan.StartList(listId) is { } why)
+        {
+            active = false;
+            Message = $"Couldn't restart {listName} in Artisan: {why}; moving on.";
+            return StepOutcome.DoneWithWarning;
+        }
+        startedAt = now;
+        lastProgress = now;
+        seenRunning = false;
+        selfPausedSince = null;
+        idleSince = null;
+        return StepOutcome.Running;
+    }
+
     /// <summary>Something is happening: a synthesis, repair or materia window, a crafting action, a load, a step taken.</summary>
     private bool Working()
     {
+        if (condition[ConditionFlag.ExecutingCraftingAction]) crafted = true;
+        foreach (var w in CraftWindows)
+            if (ui.IsVisible(w)) crafted = true;
         var moved = false;
         if (objects.LocalPlayer is { } me)
         {

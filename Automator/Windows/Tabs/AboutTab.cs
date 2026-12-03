@@ -77,7 +77,8 @@ public sealed class AboutTab : ITab
             Term("Craft", "Runs an Artisan crafting list until it's done (only your own lists are offered, not Artisan's " +
                           "premade ones). It isn't started when Artisan is set to use food, a potion or a manual you " +
                           "don't have (and isn't up), and it's cancelled with a warning when Artisan pauses it, or " +
-                          "keeps it running without crafting, for a while; the sequence then moves on.");
+                          "keeps it running without crafting, for a while; the sequence then moves on. A list that sat idle " +
+                          "before crafting anything is reset and started again first, up to 2 times.");
             Term("Turn In Gathered / Crafted Collectables", "Takes collectables to the collectable appraiser picked in " +
                  "Settings (the nearest one, unless you pick one) and " +
                  "trades them for scrips. Before a scrip would go over its cap, it spends some on the chosen Buy " +

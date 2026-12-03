@@ -84,7 +84,21 @@ public sealed class DashboardTab : ITab
             return;
         }
 
-        Group("Sequence runs", s.SequenceRuns.Select(r => (r.Name, $"{r.Runs:N0}")));
+        if (s.SequenceRuns.Count > 0)
+        {
+            Subheading("Sequence runs");
+            foreach (var r in s.SequenceRuns)
+            {
+                var text = $"{r.Completed:N0}";
+                if (r.WithWarnings > 0) text += $" ({r.WithWarnings:N0} with warnings)";
+                if (s.CurrentPass == r.Name) text += c.IsActive ? " + running" : " + stopped";
+                Widgets.KeyValue(r.Name, text, r.WithWarnings > 0 ? Theme.Warning : null);
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip("Passes finished: run to the end of the sequence (or its Run Sequence, Stop or Log Out " +
+                                     "step). \"With warnings\": a step in the pass ended with a warning (a crafting list " +
+                                     "cancelled, something not bought); the Activity log says which.");
+            }
+        }
 
         var gilSpent = s.Spent.GetValueOrDefault(RunStats.Gil);
         if (gilSpent > 0 || s.Withdrawals > 0)
