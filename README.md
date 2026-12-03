@@ -1,3 +1,5 @@
+![Automator: less manual, more Eorzea](Automator/images/banner.jpeg)
+
 # Automator
 
 Dalamud plugin (API 15) that chains plugins and its own actions into one long-running routine. A sequence of
@@ -470,9 +472,18 @@ by `tools/icon/make.py` (Pillow, with the FontAwesome font Dalamud ships) and li
 
 ## Install
 
-From my plugin repository (see [ffxiv-plugins](https://git.lab.coylebox.net/acoyle/ffxiv-plugins)): add
-`https://git.lab.coylebox.net/acoyle/ffxiv-plugins/raw/branch/main/pluginmaster.json` under `/xlsettings` →
-Experimental → Custom Plugin Repositories, then install Automator in `/xlplugins`.
+1. In game, open `/xlsettings` → Experimental → Custom Plugin Repositories and add
+
+   ```
+   https://raw.githubusercontent.com/darkendvoid/DalamudPlugins/main/repo.json
+   ```
+
+2. Tick it, then **Save and Close**.
+3. Open `/xlplugins`, search for **Automator** and install it.
+4. On its **Plugins** tab, install **Lifestream** and **vnavmesh** (required), and the plugins of the actions you want
+   to use. Automator asks before adding a plugin's repository to Dalamud.
+
+Releases: [github.com/darkendvoid/automator/releases](https://github.com/darkendvoid/automator/releases).
 
 ## Build as a dev plugin
 
@@ -481,5 +492,5 @@ dotnet build -c Release
 ```
 
 In game, open `/xlsettings` → Experimental → Dev Plugin Locations and add
-`Z:\home\acoyle\Apps\FFXIV\automator\Automator\dist\Automator.dll`, save, then enable "Automator" under
+the full path of `Automator/dist/Automator.dll` (under XIVLauncher on Linux, prefix it with `Z:`), save, then enable "Automator" under
 Dev Tools → Installed Dev Plugins in `/xlplugins`.

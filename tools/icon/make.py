@@ -1,6 +1,8 @@
 import sys
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
-FA = "/home/acoyle/.xlcore/dalamudAssets/450/UIRes/FontAwesomeFreeSolid.otf"
+import glob, os
+# The Font Awesome font Dalamud ships (XIVLauncher.Core on Linux keeps its assets here); FA_FONT overrides it.
+FA = os.environ.get("FA_FONT") or sorted(glob.glob(os.path.expanduser("~/.xlcore/dalamudAssets/*/UIRes/FontAwesomeFreeSolid.otf")))[-1]
 S = 1024
 def rgb(r,g,b,a=1.0): return (int(r*255),int(g*255),int(b*255),int(a*255))
 GREEN, AMBER, GOLD = rgb(.42,.82,.46), rgb(.98,.70,.26), rgb(.95,.82,.36)
