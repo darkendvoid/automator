@@ -222,7 +222,7 @@ public sealed class SequenceRunner : IAutomation
             }
             if (top.StepsThisPass == 0)
             {
-                c.Fail("nothing in the sequence ran (every loop's condition was false?)");
+                c.Fail("nothing in the sequence ran (every While or If condition was false?)");
                 return;
             }
             if (Spinning(top, now))
@@ -253,7 +253,9 @@ public sealed class SequenceRunner : IAutomation
             return;
         }
         if (top.StepsThisPass == 0)
-            c.Activity.Add(LogLevel.Warning, $"{Describe(loop)}: nothing inside it ran, leaving the loop");
+            c.Activity.Add(LogLevel.Warning, loop.Loop == LoopKind.If
+                ? $"{Describe(loop)}: nothing inside it ran"
+                : $"{Describe(loop)}: nothing inside it ran, leaving the loop");
         frames.RemoveAt(frames.Count - 1);
         frames[^1].Index++;
     }
@@ -280,6 +282,18 @@ public sealed class SequenceRunner : IAutomation
             var again = pass <= loop.Count;
             if (again) c.Activity.Add(LogLevel.Info, $"Repeat: pass {pass} of {loop.Count}");
             return again;
+        }
+
+        // If: the condition decides the one pass; there's never a second.
+        if (loop.Loop == LoopKind.If)
+        {
+            if (pass > 1) return false;
+            var now = Measure(loop);
+            var yes = Compare(now, loop.Comparison, loop.Value);
+            c.Activity.Add(LogLevel.Info, yes
+                ? $"If {ConditionText.Describe(loop)}: {now:N0}, so running what's inside"
+                : $"If {ConditionText.Describe(loop)}: {now:N0}, so skipping it");
+            return yes;
         }
 
         var current = Measure(loop);
@@ -585,10 +599,11 @@ public sealed class SequenceRunner : IAutomation
         {
             if (node.Kind == NodeKind.Loop)
             {
-                if (node.Loop == LoopKind.While && node.Metric == WhileMetric.ItemCount && node.ItemId == 0)
-                    problems.Add("A While loop counts an item but no item is chosen.");
-                if (node.Loop == LoopKind.While && node.Metric == WhileMetric.Scrips && node.ItemId == 0)
-                    problems.Add("A While loop counts scrips but no scrip is chosen.");
+                var block = node.Loop == LoopKind.If ? "An If block" : "A While loop";
+                if (node.Loop != LoopKind.Times && node.Metric == WhileMetric.ItemCount && node.ItemId == 0)
+                    problems.Add($"{block} counts an item but no item is chosen.");
+                if (node.Loop != LoopKind.Times && node.Metric == WhileMetric.Scrips && node.ItemId == 0)
+                    problems.Add($"{block} counts scrips but no scrip is chosen.");
                 continue;
             }
 
@@ -729,5 +744,10 @@ public sealed class SequenceRunner : IAutomation
     private static string StepName(SequenceNode node) => StepCatalog.Get(node.StepType)?.Name ?? node.StepType;
 
     private static string Describe(SequenceNode loop)
-        => loop.Loop == LoopKind.While ? $"While {ConditionText.Describe(loop)}" : $"Repeat {loop.Count}×";
+        => loop.Loop switch
+        {
+            LoopKind.While => $"While {ConditionText.Describe(loop)}",
+            LoopKind.If => $"If {ConditionText.Describe(loop)}",
+            _ => $"Repeat {loop.Count}×",
+        };
 }

@@ -89,7 +89,7 @@ main window's title bar button.
 | `Core/Sequencing/StepCatalog.cs` | the automations offered in the palette |
 | `Core/GameData/ItemCatalog.cs` | item names from the game data, for item pickers |
 | `Core/Sequencing/SequenceLibrary.cs` | saving and loading sequences as JSON files |
-| `Core/Sequencing/Run/SequenceRunner.cs` | runs the sequence: walks blocks and loops, checks While conditions, waits for the character between steps |
+| `Core/Sequencing/Run/SequenceRunner.cs` | runs the sequence: walks blocks and loops, checks While and If conditions, waits for the character between steps |
 | `Core/Sequencing/Run/GatherStepRun.cs`, `CraftStepRun.cs` | one step each: hand the character to GatherBuddy Reborn / Artisan and watch it finish |
 | `Core/GameData/GameState.cs`, `PlayerReadiness.cs` | gil, seals and item counts; whether the character is free |
 | `Core/Dependencies/PluginInstances.cs` | finds another plugin's main object, for things it has no IPC for |
@@ -133,7 +133,7 @@ Three columns:
 
 | Left (narrow) | Middle | Right |
 | --- | --- | --- |
-| Loop types: **Repeat** and **While** | The sequence (gold): blocks run top to bottom, then start again, until stopped | Automations: Gather, Craft; Turn In Gathered Collectables, Turn In Crafted Collectables, Grand Company Turn-in; Sell, Buy, Withdraw Gil; Run Sequence, Stop, Log Out |
+| Block types: **Repeat**, **While** and **If** | The sequence (gold): blocks run top to bottom, then start again, until stopped | Automations: Gather, Craft; Turn In Gathered Collectables, Turn In Crafted Collectables, Grand Company Turn-in; Sell, Buy, Withdraw Gil; Run Sequence, Stop, Log Out |
 
 - Drag a loop or an automation into the sequence, into the gaps between blocks or into a loop. Clicking a loop
   type, or double-clicking an automation, adds it at the end.
@@ -143,6 +143,9 @@ Three columns:
     picker of every item in the game; Scrips adds a picker of the scrips collectables pay in (purple and orange,
     crafters' and gatherers', from game data). The +/− steps suit the amount (1,000 gil, 100 seals, 50 scrips,
     1 item; Ctrl for bigger steps).
+- **If** blocks (light blue) aren't loops: `If [Gil | Company Seals | Scrips | Item Count] [> >= < <= == !=] [value −+]`
+  checks once when the sequence gets to it, runs what's inside once if it holds, and skips it otherwise (the
+  Activity log says which). Same conditions and pickers as While; If blocks nest with loops either way.
 - Steps (blue) carry their choice: **Gather** picks a GatherBuddy Reborn auto-gather list (read from its
   `auto_gather_lists.json`, since it has no IPC for them), **Craft** picks an Artisan crafting list
   (`Artisan.GetLists` IPC), **Sell** and **Buy** pick one of the Sell or Buy tab's lists, and the two Collectable
@@ -170,7 +173,7 @@ happened at each step and each loop check.
 
 Before starting it checks the whole sequence and refuses to start, listing what's wrong: a Gather or Craft step
 with no list, a Sell, Buy or Collectable Turn-in step whose list was deleted (or an empty Sell or Buy list), a While
-loop with no item or scrip chosen, a Grand Company Turn-in for a character in no Grand Company, the game data still
+loop or If block with no item or scrip chosen, a Grand Company Turn-in for a character in no Grand Company, the game data still
 loading, and any plugin a step needs that isn't loaded (GatherBuddy Reborn for Gather; Artisan for Craft, plus
 Lifestream with *Teleport Prior To Crafting*; Lifestream and vnavmesh for Sell, Buy, Withdraw Gil and the
 collectable turn-ins; AutoRetainer and Lifestream for Grand Company Turn-in). A Free Company with no house stops
@@ -202,7 +205,7 @@ moving).
 **Sell**, **Buy** and **Withdraw Gil** are described with their tabs below ([Sell tab](#sell-tab),
 [Withdraw Gil](#withdraw-gil), [Buy tab](#buy-tab)).
 
-A While loop checks its condition before each pass (gil, the seals of your current Grand Company, the
+An If block checks its condition once, when the sequence gets to it. A While loop checks its condition before each pass (gil, the seals of your current Grand Company, the
 chosen scrip's balance, or the item's NQ + HQ count). A loop pass in which no step ran ends the loop, and a round of the sequence in which no step ran
 stops the run, so it never spins. A loop that keeps going round too fast is an error too: 3 passes in a row
 (or 3 rounds of the sequence) under 30 seconds each means its steps are finishing without doing anything.

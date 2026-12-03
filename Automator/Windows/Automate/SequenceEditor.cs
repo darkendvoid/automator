@@ -24,6 +24,13 @@ public sealed class SequenceEditor
     public static readonly Vector4 StepColor = new(0.42f, 0.62f, 1.00f, 1f);
     public const FontAwesomeIcon RepeatIcon = FontAwesomeIcon.Redo;
     public const FontAwesomeIcon WhileIcon = FontAwesomeIcon.SyncAlt;
+    public const FontAwesomeIcon IfIcon = FontAwesomeIcon.CodeBranch;
+
+    /// <summary>If blocks aren't loops: their own colour, so they don't read as one.</summary>
+    public static readonly Vector4 IfColor = new(0.42f, 0.62f, 0.98f, 1f);
+
+    /// <summary>The colour of a loop or If block of this kind.</summary>
+    public static Vector4 ColorOf(LoopKind kind) => kind == LoopKind.If ? IfColor : LoopColor;
 
     private static readonly Guid RootId = Guid.Empty;
 
@@ -121,18 +128,26 @@ public sealed class SequenceEditor
 
     private void DrawLoop(List<SequenceNode> list, int index, SequenceNode node, float width)
     {
-        var isWhile = node.Loop == LoopKind.While;
-        Frame(node.Id, width, LoopColor, inner =>
+        var color = ColorOf(node.Loop);
+        Frame(node.Id, width, color, inner =>
         {
             var pass = plugin.Runner.PassOf(node.Id);
-            var badge = (isWhile, pass) switch
+            var badge = (node.Loop, pass) switch
             {
-                (true, { } p) => $"pass {p} · {ConditionText.Describe(node)}",
-                (true, null) => ConditionText.Describe(node),
-                (false, { } p) => $"pass {p} of {node.Count}",
+                (LoopKind.If, { }) => $"running · {ConditionText.Describe(node)}",
+                (LoopKind.If, null) => ConditionText.Describe(node),
+                (LoopKind.While, { } p) => $"pass {p} · {ConditionText.Describe(node)}",
+                (LoopKind.While, null) => ConditionText.Describe(node),
+                (_, { } p) => $"pass {p} of {node.Count}",
                 _ => $"{node.Count}×",
             };
-            Header(list, index, node, inner, isWhile ? WhileIcon : RepeatIcon, LoopColor, isWhile ? "While" : "Repeat", badge);
+            var (icon, title) = node.Loop switch
+            {
+                LoopKind.If => (IfIcon, "If"),
+                LoopKind.While => (WhileIcon, "While"),
+                _ => (RepeatIcon, "Repeat"),
+            };
+            Header(list, index, node, inner, icon, color, title, badge);
             DrawChildren(node.Children, node, inner);
             DrawLoopFooter(node, inner);
         });
@@ -164,7 +179,7 @@ public sealed class SequenceEditor
             return;
         }
 
-        ImGui.TextColored(LoopColor, "While");
+        ImGui.TextColored(ColorOf(node.Loop), node.Loop == LoopKind.If ? "If" : "While");
 
         var metricW = 126f * scale;
         NextOnRow(metricW, right);

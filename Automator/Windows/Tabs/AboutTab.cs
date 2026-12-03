@@ -60,6 +60,9 @@ public sealed class AboutTab : ITab
             Bullet("While loop: runs the blocks inside it again and again for as long as its condition holds: gil, " +
                    "Grand Company seals, one kind of scrip, or how many of an item are in your bags (\"While Condensed Solution < 4\"). " +
                    "It checks before each pass, so it may not run at all.");
+            Bullet("If block: not a loop. Checks the same kind of condition once, when the sequence gets to it, and " +
+                   "runs the blocks inside it once if it holds; otherwise it skips them (\"If Gil < 500,000\" around a " +
+                   "Withdraw Gil step, say).");
             Bullet("Drag a block by its header to move it, also into and out of loops; drop it back on the " +
                    "Automations list to remove it. The copy button duplicates a block; the X removes it. " +
                    "Ctrl+click Clear empties the sequence.");

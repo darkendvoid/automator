@@ -27,6 +27,8 @@ public sealed class AutomateTab : ITab
             "Repeat what's inside a number of times.\nDrag into the sequence, or click to add it at the end."),
         (LoopKind.While, SequenceEditor.WhileIcon, "while", "While",
             "Repeat what's inside while a condition holds: gil, company seals or an item count\ncompared with a value.\nDrag into the sequence, or click to add it at the end."),
+        (LoopKind.If, SequenceEditor.IfIcon, "if", "If",
+            "Run what's inside once, if a condition holds when the sequence gets to it (gil, company\nseals, scrips or an item count compared with a value); otherwise skip it. Not a loop.\nDrag into the sequence, or click to add it at the end."),
     ];
 
     private readonly Plugin plugin;
@@ -285,7 +287,7 @@ public sealed class AutomateTab : ITab
                 ImGui.SetTooltip(tooltip);
             }
 
-            var color = SequenceEditor.LoopColor;
+            var color = SequenceEditor.ColorOf(kind);
             dl.AddRectFilled(pos, pos + size, ImGui.GetColorU32(Theme.WithAlpha(color, hovered ? 0.18f : 0.08f)), 6f * scale);
             dl.AddRect(pos, pos + size, ImGui.GetColorU32(Theme.WithAlpha(color, hovered ? 1f : 0.7f)), 6f * scale, ImDrawFlags.None, 1.5f * scale);
 

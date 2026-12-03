@@ -17,9 +17,12 @@ public enum LoopKind
 
     /// <summary>Run the body while the condition holds (checked before each pass).</summary>
     While,
+
+    /// <summary>Run the body once if the condition holds when the sequence gets to it; otherwise skip it. Not a loop.</summary>
+    If,
 }
 
-/// <summary>What a While loop compares.</summary>
+/// <summary>What a While loop or an If block compares.</summary>
 public enum WhileMetric
 {
     Gil,
