@@ -64,7 +64,7 @@ public sealed class SellTab : ITab
                 plugin.Runner.RunOnce(plugin.Controller, SequenceNode.NewStep("sell"));
         }
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip("Run the Sell automation once, now. The Sell step in a sequence does the same each time it runs.");
+            ImGui.SetTooltip("Run the Sell action once, now. The Sell step in a sequence does the same each time it runs.");
 
         ImGui.SameLine();
         ImGui.AlignTextToFramePadding();

@@ -16,12 +16,13 @@ public static class ControlButtons
         var w = (ImGui.GetContentRegionAvail().X - spacing * 2) / 3f;
         var size = new Vector2(w, height);
 
-        using (ImRaii.Disabled(c.IsActive))
+        var blocked = c.IsActive ? null : c.StartBlocker();
+        using (ImRaii.Disabled(c.IsActive || blocked != null))
         {
             if (Widgets.IconLabelButton(FontAwesomeIcon.Play, "Start##ctlStart", size, ButtonKind.Accent))
                 c.StartByUser();
         }
-        Tooltip(c.IsActive ? "Already running." : "Start the selected automation.");
+        Tooltip(c.IsActive ? "Already running." : blocked != null ? $"Can't start: {blocked}." : "Start the selected sequence.");
 
         ImGui.SameLine();
         using (ImRaii.Disabled(!c.IsActive || c.IsHeld))

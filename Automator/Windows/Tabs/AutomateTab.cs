@@ -27,7 +27,7 @@ public sealed class AutomateTab : ITab
         (LoopKind.Times, SequenceEditor.RepeatIcon, "repeat", "Repeat",
             "Repeat what's inside a number of times.\nDrag into the sequence, or click to add it at the end."),
         (LoopKind.While, SequenceEditor.WhileIcon, "while", "While",
-            "Repeat what's inside while a condition holds: gil, company seals or an item count\ncompared with a value.\nDrag into the sequence, or click to add it at the end."),
+            "Repeat what's inside while a condition holds: gil, company seals, scrips or an item\ncount compared with a value. Checked before each pass.\nDrag into the sequence, or click to add it at the end."),
         (LoopKind.If, SequenceEditor.IfIcon, "if", "If",
             "Run what's inside once, if a condition holds when the sequence gets to it (gil, company\nseals, scrips or an item count compared with a value); otherwise skip it. Not a loop.\nDrag into the sequence, or click to add it at the end."),
     ];
@@ -313,7 +313,7 @@ public sealed class AutomateTab : ITab
 
     private void DrawStepPalette()
     {
-        Widgets.SectionHeader("Automations");
+        Widgets.SectionHeader("Actions");
         ImGui.PushTextWrapPos(0);
         ImGui.TextDisabled("Drag into the sequence, or double-click to add at the end.");
         ImGui.PopTextWrapPos();
@@ -375,7 +375,7 @@ public sealed class AutomateTab : ITab
         if (!usable)
         {
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip($"{PluginDependency.MissingText(missing)}\nInstall it on the Plugins tab to use {step.Name}.");
+                ImGui.SetTooltip($"{PluginDependency.MissingText(missing)}\nInstall it on the Plugins tab to use this action.");
         }
         else
         {

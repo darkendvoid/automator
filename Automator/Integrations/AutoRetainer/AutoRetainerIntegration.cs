@@ -106,7 +106,7 @@ public sealed class AutoRetainerIntegration : ISwitchable, IDisposable
             {
                 Phase.WaitingToStart => $"{Capitalise(what)} ready: waiting for the character to be free",
                 Phase.HandedOver => $"AutoRetainer is handling {what}",
-                _ when !controller.IsRunning => "Watching: acts while an automation is running",
+                _ when !controller.IsRunning => "Watching: acts while a run is going",
                 _ when DateTime.UtcNow < cooldownUntil => $"Watching (next check in {(cooldownUntil - DateTime.UtcNow).TotalSeconds:0}s)",
                 _ => "Watching for retainers and deployables",
             };

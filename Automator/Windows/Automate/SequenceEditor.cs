@@ -28,7 +28,7 @@ public sealed class SequenceEditor
     public const FontAwesomeIcon IfIcon = FontAwesomeIcon.CodeBranch;
 
     /// <summary>If blocks aren't loops: their own colour, so they don't read as one.</summary>
-    public static readonly Vector4 IfColor = new(0.42f, 0.62f, 0.98f, 1f);
+    public static readonly Vector4 IfColor = new(0.95f, 0.52f, 0.80f, 1f);
 
     /// <summary>The colour of a loop or If block of this kind.</summary>
     public static Vector4 ColorOf(LoopKind kind) => kind == LoopKind.If ? IfColor : LoopColor;
@@ -721,7 +721,7 @@ public sealed class SequenceEditor
     {
         var scale = ImGuiHelpers.GlobalScale;
         var text = owner == null
-            ? "Drag a loop from the left or an automation from the right"
+            ? "Drag a block from the left or an action from the right"
             : "Drop steps or loops here";
         var height = (owner == null ? 70f : 34f) * scale;
         var pos = ImGui.GetCursorScreenPos();

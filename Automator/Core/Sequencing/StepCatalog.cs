@@ -55,37 +55,35 @@ public static class StepCatalog
     private static readonly Vector4 Red = new(0.95f, 0.45f, 0.45f, 1f);
     private static readonly Vector4 Teal = new(0.30f, 0.80f, 0.76f, 1f);
 
-    private const string Lifestream = "Lifestream";
-    private const string Vnavmesh = "vnavmesh";
 
     public static readonly IReadOnlyList<StepDefinition> All =
     [
         new("gather", "Gather", "Gathering & crafting", FontAwesomeIcon.Leaf, Green,
             "Run a GatherBuddy Reborn auto-gather list until it's done.",
-            StepParameter.GatherList, "GatherBuddyReborn", Vnavmesh),
+            StepParameter.GatherList, "GatherBuddyReborn"),
         new("craft", "Craft", "Gathering & crafting", FontAwesomeIcon.Hammer, Amber,
             "Run an Artisan crafting list until it's done.",
             StepParameter.CraftList, "Artisan"),
 
         new("collectables-gathered", "Turn In Gathered Collectables", "Turn-ins", FontAwesomeIcon.Award, Violet,
             "Hand Miner, Botanist and Fisher collectables to the nearest collectable appraiser for scrips. Near the scrip cap, buys the rows of the chosen Buy list priced in that scrip first.",
-            StepParameter.BuyList, Lifestream, Vnavmesh),
+            StepParameter.BuyList),
         new("collectables-crafted", "Turn In Crafted Collectables", "Turn-ins", FontAwesomeIcon.Award, Violet,
             "Hand crafted collectables to the nearest collectable appraiser for scrips. Near the scrip cap, buys the rows of the chosen Buy list priced in that scrip first.",
-            StepParameter.BuyList, Lifestream, Vnavmesh),
+            StepParameter.BuyList),
         new("gc-turnin", "Grand Company Turn-in", "Turn-ins", FontAwesomeIcon.Flag, Blue,
             "AutoRetainer's Grand Company delivery: Expert Delivery hand-ins and its seal exchange plan.",
-            StepParameter.None, "AutoRetainer", Lifestream),
+            StepParameter.None, "AutoRetainer"),
 
         new("sell", "Sell", "Buying & selling", FontAwesomeIcon.Coins, Gold,
             "Sell a Sell list through your retainers: NPC items to a vendor first, then Market items listed.",
-            StepParameter.SellList, Lifestream, Vnavmesh),
+            StepParameter.SellList),
         new("buy", "Buy", "Buying & selling", FontAwesomeIcon.ShoppingCart, Lime,
             "Top up a Buy list from NPC vendors and the market board: travels to each and buys what's missing.",
-            StepParameter.BuyList, Lifestream, Vnavmesh),
+            StepParameter.BuyList),
         new("withdraw-gil", "Withdraw Gil", "Buying & selling", FontAwesomeIcon.MoneyBillWave, Gold,
             "At a summoning bell, take each retainer's gil above the amount Settings say to leave on it.",
-            StepParameter.None, Lifestream, Vnavmesh),
+            StepParameter.None),
 
         new("run-sequence", "Run Sequence", "Control", FontAwesomeIcon.Forward, Teal,
             "Load another saved sequence and run it from the top, in place of this one: chain sequences together.",

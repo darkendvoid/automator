@@ -114,7 +114,7 @@ public sealed class SettingsTab : ITab
             ar.Apply();
         }
         Widgets.HelpMarker(
-            "While an automation is running and AutoRetainer reports this character's retainers or deployables " +
+            "While a run is going and AutoRetainer reports this character's retainers or deployables " +
             "(submarines, airships) ready: Automator pauses, waits until the character is free (out of combat, " +
             "not in a duty or cutscene, standing still), turns on AutoRetainer's single-character multi mode, " +
             "waits for AutoRetainer to finish everything, then resumes. Multi mode stays on this character: it " +
@@ -344,8 +344,6 @@ public sealed class SettingsTab : ITab
                 }
             }
         }
-        if (cfg.TeleportBeforeCrafting && !plugin.Dependencies.IsLoaded(LifestreamIpc.InternalName))
-            ImGui.TextColored(Theme.Orange, "Needs Lifestream (Plugins tab)");
 
 
         ImGui.Spacing();

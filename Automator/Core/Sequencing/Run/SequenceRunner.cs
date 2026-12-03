@@ -590,6 +590,11 @@ public sealed class SequenceRunner : IAutomation
     private List<string> Check(AutomationController c)
     {
         var problems = new List<string>();
+        if (plugin.Dependencies.MissingRequired is { Count: > 0 } critical)
+        {
+            problems.Add($"Critical plugins are missing: {string.Join(", ", critical.Select(d => d.DisplayName))}. Install and enable them on the Plugins tab.");
+            return problems;
+        }
         if (nodes.Count == 0)
         {
             problems.Add("The sequence is empty. Build one on the Automate tab.");
@@ -623,8 +628,6 @@ public sealed class SequenceRunner : IAutomation
                     if (!int.TryParse(node.Parameter, out _)) problems.Add("A Craft step has no crafting list chosen.");
                     if (!plugin.Dependencies.IsLoaded(ArtisanIpc.InternalName))
                         problems.Add("Craft needs Artisan, which isn't installed or enabled (Plugins tab).");
-                    if (plugin.Configuration.TeleportBeforeCrafting && !plugin.Dependencies.IsLoaded(LifestreamIpc.InternalName))
-                        problems.Add("Teleport Prior To Crafting needs Lifestream, which isn't installed or enabled (Plugins tab).");
                     break;
                 case "sell":
                     runnable++;
@@ -687,10 +690,6 @@ public sealed class SequenceRunner : IAutomation
             problems.Add($"A Sell step's list \"{node.ParameterLabel}\" was deleted; pick another on the Automate tab.");
         else if (!list.Items.Any(e => e.ItemId != 0))
             problems.Add($"Sell: the Sell list \"{list.Name}\" is empty.");
-        if (!plugin.Dependencies.IsLoaded(LifestreamIpc.InternalName))
-            problems.Add($"Sell needs Lifestream to get to the Retainer Location For Buy/Sell ({DestinationText.Name(cfg.RetainerLocation, cfg.RetainerCity)}), and it isn't installed or enabled (Plugins tab).");
-        if (!plugin.Dependencies.IsLoaded("vnavmesh"))
-            problems.Add("Sell needs vnavmesh to walk to the summoning bell, and it isn't installed or enabled (Plugins tab).");
         CheckRetainerLocation(problems);
     }
 
@@ -706,18 +705,12 @@ public sealed class SequenceRunner : IAutomation
     {
         var cfg = plugin.Configuration;
         CheckRetainerLocation(problems);
-        if (!plugin.Dependencies.IsLoaded(LifestreamIpc.InternalName))
-            problems.Add($"Withdraw Gil needs Lifestream to get to the Retainer Location For Buy/Sell ({DestinationText.Name(cfg.RetainerLocation, cfg.RetainerCity)}), and it isn't installed or enabled (Plugins tab).");
-        if (!plugin.Dependencies.IsLoaded("vnavmesh"))
-            problems.Add("Withdraw Gil needs vnavmesh to walk to the summoning bell, and it isn't installed or enabled (Plugins tab).");
     }
 
     private unsafe void CheckGcTurnIn(List<string> problems)
     {
         if (!plugin.Dependencies.IsLoaded(AutoRetainerIntegration.PluginName))
             problems.Add("Grand Company Turn-in is done by AutoRetainer, and it isn't installed or enabled (Plugins tab).");
-        if (!plugin.Dependencies.IsLoaded(LifestreamIpc.InternalName))
-            problems.Add("Grand Company Turn-in needs Lifestream (AutoRetainer travels with it), and it isn't installed or enabled (Plugins tab).");
         var ps = FFXIVClientStructs.FFXIV.Client.Game.UI.PlayerState.Instance();
         if (ps != null && ps->IsLoaded && ps->GrandCompany == 0)
             problems.Add("Grand Company Turn-in: this character isn't in a Grand Company.");
@@ -727,10 +720,6 @@ public sealed class SequenceRunner : IAutomation
     {
         if (plugin.BuyLists.For(node.Parameter) == null)
             problems.Add($"A Collectable Turn-in step's Buy list \"{node.ParameterLabel}\" was deleted; pick another on the Automate tab.");
-        if (!plugin.Dependencies.IsLoaded(LifestreamIpc.InternalName))
-            problems.Add("Collectable Turn-in needs Lifestream to travel to the appraiser, and it isn't installed or enabled (Plugins tab).");
-        if (!plugin.Dependencies.IsLoaded("vnavmesh"))
-            problems.Add("Collectable Turn-in needs vnavmesh to walk to the appraiser, and it isn't installed or enabled (Plugins tab).");
         if (!plugin.Vendors.IsReady)
             problems.Add("Collectable Turn-in: the game data is still loading; try again in a few seconds.");
     }
@@ -742,10 +731,6 @@ public sealed class SequenceRunner : IAutomation
             problems.Add($"A Buy step's list \"{node.ParameterLabel}\" was deleted; pick another on the Automate tab.");
         else if (!list.Items.Any(e => e.ItemId != 0))
             problems.Add($"Buy: the Buy list \"{list.Name}\" is empty.");
-        if (!plugin.Dependencies.IsLoaded(LifestreamIpc.InternalName))
-            problems.Add("Buy needs Lifestream to travel to vendors, and it isn't installed or enabled (Plugins tab).");
-        if (!plugin.Dependencies.IsLoaded("vnavmesh"))
-            problems.Add("Buy needs vnavmesh to walk to vendors, and it isn't installed or enabled (Plugins tab).");
         if (!plugin.Vendors.IsReady)
             problems.Add("Buy: the vendor list is still loading; try again in a few seconds.");
     }

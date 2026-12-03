@@ -68,7 +68,7 @@ public sealed class BuyTab : ITab
                 plugin.Runner.RunOnce(plugin.Controller, SequenceNode.NewStep("buy"));
         }
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip("Run the Buy automation once, now. The Buy step in a sequence does the same each time it runs.");
+            ImGui.SetTooltip("Run the Buy action once, now. The Buy step in a sequence does the same each time it runs.");
 
         ImGui.SameLine();
         ImGui.AlignTextToFramePadding();

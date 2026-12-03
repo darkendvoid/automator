@@ -1,9 +1,10 @@
 # Automator
 
-Dalamud plugin (API 15) that chains other plugins into one long-running routine. A sequence of steps and loops
-(gather, craft, turn in collectables, Grand Company delivery, buy, sell, withdraw gil) runs top to bottom, over and
-over, until stopped. It works with GatherBuddy Reborn, Artisan, Lifestream, vnavmesh and AutoRetainer, and has a
-tabbed main window and a floating Start / Pause / Stop panel.
+Dalamud plugin (API 15) that chains plugins and its own actions into one long-running routine. A sequence of
+steps, loops and If blocks (gather, craft, turn in collectables, Grand Company delivery, buy, sell, withdraw gil,
+SomethingNeedDoing macros, waits) runs top to bottom, over and over, until stopped. It needs Lifestream and vnavmesh
+to travel; GatherBuddy Reborn, Artisan, AutoRetainer and SomethingNeedDoing are needed only by the actions that use
+them. It has a tabbed main window and a floating Start / Pause / Stop panel.
 
 ## Windows
 
@@ -16,16 +17,16 @@ tab, gets a scroll bar only when its content doesn't fit. The title bar button s
   update, the plugin-change event), hides the floating window, blocks Start / Pause / Stop and installs, and
   greys out the tabs. On hooks everything up again. It is remembered between sessions; `/automator on` and
   `/automator off` do the same.
-- **Dashboard**: current state, elapsed time, Start / Pause / Stop, a picker for the **Automation** (a saved
+- **Dashboard**: current state, elapsed time, Start / Pause / Stop, a picker for the **Sequence** (a saved
   sequence; choosing one loads it onto the Automate tab, asking first if that has unsaved changes; locked while
   running), the run's figures, and an activity log. **This run** (or *Last run*, kept until the next Start)
   counts: finished passes of each sequence (a round, or a turn between Run Sequence switches; how many had a step
   end with a warning, and the one under way as "+ running"), gil spent and withdrawn, scrips
   and seals spent and earned, collectables turned in, items listed on the market (hover for listings and their
-  value at the asking price), items bought, vendor sales, and the crafting and gathering lists finished. The
+  value at the asking price), items bought, vendor sales, the crafting and gathering lists finished and the SomethingNeedDoing scripts run. The
   Activity log follows new lines while scrolled to the bottom and stays put while scrolled up; **Clear** sits in
   its title row.
-- **Automate**: build a sequence of loops and automations by drag and drop (see below). **Start** runs it.
+- **Automate**: build a sequence of blocks and actions by drag and drop (see below). **Start** runs it.
 - **Sell**: the Sell lists (see below), and **Sell now** to run the one in use once.
 - **Buy**: the Buy lists, items kept topped up from NPC vendors and the market board (see below), and **Buy now**.
 - **Settings**, in three panes:
@@ -45,12 +46,13 @@ tab, gets a scroll bar only when its content doesn't fit. The title bar button s
     center*, *Only travel to save at least* (gil) and, for rows with no max price, the multiple of the Universalis
     average to pay up to.
 - **Plugins**: AutoRetainer, GatherBuddy Reborn, Artisan, vnavmesh, Lifestream and SomethingNeedDoing as cards.
-  **vnavmesh and Lifestream are required**: Automator's own travel and walking to NPCs use them, and while either
-  isn't installed and enabled a red **Critical Plugins Are Missing** bar shows under the window header (click it for
-  the Plugins tab). The others are needed only by the automations that use them: GatherBuddy Reborn for Gather,
-  Artisan for Craft, AutoRetainer for Grand Company Turn-in and the retainer/deployable hand-over,
-  SomethingNeedDoing for Run SomethingNeedDoing Script. Selling, withdrawing gil and buying (gil, seals, scrips) are
-  Automator's own and don't need AutoRetainer. The name button is **green** when the
+  **vnavmesh and Lifestream are required**: Automator's own travel and walking to NPCs use them. While either isn't
+  installed and enabled, a red **Critical Plugins Are Missing** bar shows under the window header (click it for the
+  Plugins tab), every tab but Plugins and About is locked, and nothing can start (Start is greyed out, and
+  `/automator start` says why in the Activity log). The others are needed only by the actions that use them:
+  GatherBuddy Reborn for Gather, Artisan for Craft, AutoRetainer for Grand Company Turn-in and the
+  retainer/deployable hand-over, SomethingNeedDoing for Run SomethingNeedDoing Script. Selling, withdrawing gil and
+  buying (gil, seals, scrips, the market board) are Automator's own and don't need AutoRetainer. The name button is **green** when the
   plugin is installed and loaded (click it to open that plugin's window) and **orange** when it isn't, with a
   separate **Install** button under it (or *Enable in /xlplugins* when it is installed but switched off).
   **Install All Missing** installs every plugin on the list that isn't installed, one after another.
@@ -76,11 +78,11 @@ main window's title bar button.
 | Path | What's there |
 | --- | --- |
 | `Core/ISwitchable.cs` | what the Enabled switch drives: `Enable()` hooks a part up, `Disable()` stops it and removes its handlers |
-| `Core/AutomationController.cs` | Start / Pause / Resume / Stop, elapsed time, ticks the selected automation every frame |
-| `Core/IAutomation.cs` | what an automation implements: `OnStart`, `Tick`, `OnPause`, `OnResume`, `OnStop`, `Status` |
+| `Core/AutomationController.cs` | Start / Pause / Resume / Stop (refused while required plugins are missing), elapsed time, ticks the sequence runner every frame |
+| `Core/IAutomation.cs` | what the controller runs (the sequence runner): `OnStart`, `Tick`, `OnPause`, `OnResume`, `OnStop`, `Status` |
 | `Core/ActivityLog.cs` | capped log shown on the Dashboard |
 | `Core/RunStats.cs` | the run's figures on the Dashboard, recorded by the steps as they go; cleared on Start |
-| `Core/Dependencies/PluginDependency.cs` | the plugins on the Plugins tab: internal name, display name, repository URL |
+| `Core/Dependencies/PluginDependency.cs` | the plugins on the Plugins tab: internal name, display name, repository URL, required or not |
 | `Core/Dependencies/DependencyService.cs` | installed / loaded detection from `IDalamudPluginInterface.InstalledPlugins`, refreshed on `ActivePluginsChanged` |
 | `Core/Dependencies/DalamudInstaller.cs` | installs through Dalamud's own plugin manager (see below) |
 | `Integrations/AutoRetainer/AutoRetainerIpc.cs` | AutoRetainer's IPC calls through Dalamud call gates |
@@ -92,7 +94,7 @@ main window's title bar button.
 | `Plugin.cs`, `Configuration.cs` | the plugin entry point (services, windows, the command) and the saved settings |
 | `Core/Sequencing/SequenceNode.cs` | the sequence model: loops (with children) and steps |
 | `Core/Sequencing/Run/IStepRun.cs` | what a running step implements: `Start`, `Tick`, `Pause`, `Resume`, `Stop`, `Status`, `Message` |
-| `Core/Sequencing/StepCatalog.cs` | the automations offered in the palette |
+| `Core/Sequencing/StepCatalog.cs` | the actions offered in the Actions column, and the plugins each needs |
 | `Core/GameData/ItemCatalog.cs` | item names from the game data, for item pickers |
 | `Core/Sequencing/SequenceLibrary.cs` | saving and loading sequences as JSON files |
 | `Core/Sequencing/Run/SequenceRunner.cs` | runs the sequence: walks blocks and loops, checks While and If conditions, waits for the character between steps |
@@ -107,8 +109,9 @@ main window's title bar button.
 | `Integrations/Vnavmesh/VnavmeshIpc.cs` | vnavmesh: walk close to a point, is it moving, stop |
 | `Core/GameData/GameUi.cs` | driving game windows: find, fire callbacks, click buttons, advance dialogue, read menus |
 | `Core/Selling/*` | the Sell list model; retainer texts from game data, bag and retainer reading, leaving the bell |
-| `Core/Sequencing/Run/SellStepRun.cs` | the Sell automation |
-| `Core/Sequencing/Run/WithdrawGilStepRun.cs` | the Withdraw Gil automation |
+| `Core/Sequencing/Run/SellStepRun.cs` | the Sell step |
+| `Core/Sequencing/Run/WithdrawGilStepRun.cs` | the Withdraw Gil step |
+| `Core/Sequencing/Run/WaitStepRun.cs` | the Wait step |
 | `Core/Lists/NamedLists.cs`, `UI/ListBar.cs` | the named Buy and Sell lists, which one is in use; the bar above them (pick, New, Duplicate, Rename, Delete) |
 | `Windows/Tabs/SellTab.cs`, `UI/ItemPicker.cs` | the Sell tab; the searchable item picker it shares with the While loop and the Buy tab |
 | `Core/Buying/VendorCatalog.cs` | what NPCs sell for gil, seals and scrips, who sells it, where they stand, and every zone's aetherytes and shards (game data) |
@@ -117,7 +120,7 @@ main window's title bar button.
 | `Core/Buying/VendorRoutes.cs` | the nearest attuned aetheryte or shard to a vendor, and the trips there |
 | `Core/Buying/ScripSearch.cs` | finds an item in the scrip exchange window by category and shop name, looking through the others when it isn't where expected |
 | `Core/Buying/ShopScreens.cs` | the Buy row model; NPC menus, the Shop window, the Grand Company and scrip exchanges, bags and gil; leaving a vendor |
-| `Core/Sequencing/Run/BuyStepRun.cs`, `Windows/Tabs/BuyTab.cs` | the Buy automation; the Buy tab |
+| `Core/Sequencing/Run/BuyStepRun.cs`, `Windows/Tabs/BuyTab.cs` | the Buy step; the Buy tab |
 | `Core/Sequencing/Run/MarketStepRun.cs` | Buy's market board rows: prices, the world plan, world changes, buying listings |
 | `Core/Market/MarketScreens.cs`, `Core/Market/Universalis.cs`, `Core/GameData/Cities.cs` | the market board's windows; Universalis prices; the major cities (their board and bell zone, world-change gateway) |
 | `Core/Market/MarketMath.cs` | which listings to buy: the least gil in total for the amount, or bulk up to Max stack |
@@ -127,6 +130,9 @@ main window's title bar button.
 | `Core/Sequencing/Run/SndStepRun.cs` | the Run SomethingNeedDoing Script step: starts the macro and waits for it to end |
 | `Core/Sequencing/Run/TravelStepRun.cs`, `ChainRun.cs`, `LazyRun.cs` | travel before crafting and to a retainer bell; running parts of a step one after another; a part made only when it starts |
 | `Integrations/Artisan/ArtisanIpc.cs` | Artisan's crafting lists over IPC: list them, start, pause, watch, cancel |
+| `Integrations/Artisan/ArtisanSettings.cs`, `ArtisanConsumables.cs` | Artisan's saved settings (each list's recipes, their food, potions and manuals); which of those the character lacks |
+| `Integrations/GatherBuddy/GatherBuddySettings.cs` | GatherBuddy Reborn's saved settings Gather needs (materia extraction) |
+| `Core/GameData/Landing.cs`, `Core/GameData/WorldTravel.cs` | landing the mount before an AutoRetainer hand-over; whether the character is in the World Visit queue |
 | `UI/Theme.cs` | colours and style (dark slate with a teal accent), pushed around Automator's windows only |
 | `UI/Layout.cs` | `Layout.Panes` (responsive panes) and `Layout.ScrollRegion` |
 | `UI/Widgets.cs` | section headers, accent / danger / icon buttons, status dot, key-value rows |
@@ -141,30 +147,33 @@ Three columns:
 
 | Left (narrow) | Middle | Right |
 | --- | --- | --- |
-| Block types: **Repeat**, **While** and **If** | The sequence (gold): blocks run top to bottom, then start again, until stopped | Automations: Gather, Craft; Turn In Gathered Collectables, Turn In Crafted Collectables, Grand Company Turn-in; Sell, Buy, Withdraw Gil; Run Sequence, Run SomethingNeedDoing Script, Wait, Stop, Log Out |
+| Block types: **Repeat**, **While** and **If** | The sequence: blocks run top to bottom, then start again, until stopped | Actions: Gather, Craft; Turn In Gathered Collectables, Turn In Crafted Collectables, Grand Company Turn-in; Sell, Buy, Withdraw Gil; Run Sequence, Run SomethingNeedDoing Script, Wait, Stop, Log Out |
 
-- An automation whose plugins aren't installed and enabled is greyed out in the right column and can't be added;
-  hovering it says which ("Missing Artisan Plugin"). A block already in the sequence says the same under it.
-- Drag a loop or an automation into the sequence, into the gaps between blocks or into a loop. Clicking a loop
-  type, or double-clicking an automation, adds it at the end.
+- An action is what a step does; dragged into the sequence, it becomes a step. An action whose plugin isn't
+  installed and enabled is greyed out in the Actions column and can't be added; hovering it says which ("Missing
+  Artisan Plugin"). A step already in the sequence says the same under it. (Lifestream and vnavmesh aren't listed
+  per action: without them nothing can be used at all.)
+- Drag a block or an action into the sequence, into the gaps between blocks or into a loop. Clicking a block
+  type, or double-clicking an action, adds it at the end.
 - Loops (green) nest. Their bottom line says how long they go on:
   - **Repeat** `[N −+] times`;
   - **While** `[Gil | Company Seals | Scrips | Item Count] [> >= < <= == !=] [value −+]`. Item Count adds a searchable
     picker of every item in the game; Scrips adds a picker of the scrips collectables pay in (purple and orange,
     crafters' and gatherers', from game data). The +/− steps suit the amount (1,000 gil, 100 seals, 50 scrips,
     1 item; Ctrl for bigger steps).
-- **If** blocks (light blue) aren't loops: `If [Gil | Company Seals | Scrips | Item Count] [> >= < <= == !=] [value −+]`
+- **If** blocks (pink) aren't loops: `If [Gil | Company Seals | Scrips | Item Count] [> >= < <= == !=] [value −+]`
   checks once when the sequence gets to it, runs what's inside once if it holds, and skips it otherwise (the
   Activity log says which). Same conditions and pickers as While; If blocks nest with loops either way.
 - Steps (blue) carry their choice: **Gather** picks a GatherBuddy Reborn auto-gather list (read from its
   `auto_gather_lists.json`, since it has no IPC for them), **Craft** picks an Artisan crafting list
   (`Artisan.GetLists` IPC), **Sell** and **Buy** pick one of the Sell or Buy tab's lists, and the two Collectable
-  Turn-in steps pick the Buy list they spend scrips with near the cap. A new Sell or Buy block starts on the list
+  Turn-in steps pick the Buy list they spend scrips with near the cap, **Run Sequence** picks a saved sequence, **Run
+  SomethingNeedDoing Script** a SomethingNeedDoing macro, and **Wait** a number of seconds. A new Sell or Buy block starts on the list
   its tab is on; *The Sell/Buy tab's list* instead follows whatever the tab is on when the step runs (what
   sequences from before 0.18 use). Each step logs which list it's using; a deleted list stops the run from starting.
 - Drag a block by its header to move it, anywhere: into or out of a loop, or from one loop to another. Drop it
   between blocks, on a step (before it over its top half, after it over its bottom half), or on a loop (before it
-  over its header row, otherwise into it at the end; the loop is outlined). Drop it on the automations column to
+  over its header row, otherwise into it at the end; the loop is outlined). Drop it on the Actions column to
   remove it. Each block has duplicate
   and remove buttons. Ctrl+click *Clear* empties the sequence.
 
@@ -181,14 +190,13 @@ bottom, each loop as its footer says, then the whole sequence again, until **Sto
 is locked; the running step has a teal outline and each loop shows which pass it's on. The Dashboard log says what
 happened at each step and each loop check.
 
-Before starting it checks the whole sequence and refuses to start, listing what's wrong: a Gather or Craft step
-with no list, a Sell, Buy or Collectable Turn-in step whose list was deleted (or an empty Sell or Buy list), a While
-loop or If block with no item or scrip chosen, a Grand Company Turn-in for a character in no Grand Company, the game data still
-loading, and any plugin a step needs that isn't loaded (GatherBuddy Reborn for Gather; Artisan for Craft, plus
-Lifestream with *Teleport Prior To Crafting*; Lifestream and vnavmesh for Sell, Buy, Withdraw Gil and the
-collectable turn-ins; AutoRetainer and Lifestream for Grand Company Turn-in; SomethingNeedDoing for Run
-SomethingNeedDoing Script, whose macro must still be in SND). A Free Company with no house stops
-the run. Between steps, before an AutoRetainer handover and before each trip with Lifestream, a crafting log, gathering
+Before starting it checks that Lifestream and vnavmesh are loaded, then the whole sequence, and refuses to start,
+listing what's wrong: a Gather or Craft step with no list, a Sell, Buy or Collectable Turn-in step whose list was
+deleted (or an empty Sell or Buy list), a Run Sequence step whose sequence isn't saved any more, a Run
+SomethingNeedDoing Script step with no macro (or one deleted in SND), a While loop or If block with no item or scrip
+chosen, a Grand Company Turn-in for a character in no Grand Company, the game data still loading, and any plugin a
+step needs that isn't loaded (GatherBuddy Reborn for Gather, Artisan for Craft, AutoRetainer for Grand Company
+Turn-in, SomethingNeedDoing for Run SomethingNeedDoing Script). A Free Company with no house stops the run. Between steps, before an AutoRetainer handover and before each trip with Lifestream, a crafting log, gathering
 window or materia extraction window left open is closed. A trip Lifestream refused is tried again 3 seconds later
 (3 tries in all). The game's crafting / gathering state decides whether one is really open; a window that ignores its close
 button 3 times is closed directly, and closing gives up after 8 seconds (logging the game's condition flags and the
@@ -200,7 +208,7 @@ moving).
 | --- | --- | --- |
 | **Gather** | Switches on only the chosen list in GatherBuddy Reborn (the others go off for the duration and are put back afterwards) and turns auto-gather on | the inventory holds every quantity on the list (NQ + HQ, as GatherBuddy Reborn counts); each item that reaches its quantity is logged with how many are in the bags once the character has left the node it came from (a node of collectables gives several, so "9/1", not "1/1"). Auto-gather then stays on until the character leaves the gathering window (up to 60 seconds), so the node in hand is finished, and, when equipped gear is at 100% spiritbond and GatherBuddy Reborn's *Enable materia extraction* is on (or its extraction window is open), until the materia has been extracted (up to 60 seconds more). When everything still needed is on timed nodes or fish that are down, it asks GatherBuddy Reborn when the next comes up and waits for it (the status shows which and when), as long as that's within the Settings tab's *Wait for timed nodes up to* (90 minutes by default; an Eorzean day is 70). It moves on, with a warning, if auto-gather is turned off, if the next window is further off than that, if an item has been up 10 minutes without being gathered, or if it has had nothing to gather for 15 minutes with nothing timed due |
 | **Turn In Gathered Collectables** / **Turn In Crafted Collectables** | Hands the collectables in the bags (gathered: Miner, Botanist, Fisher; crafted: the eight crafters) to the collectable appraiser picked in Settings (*Collectable turn-in location*; when that one isn't unlocked or reachable, or it's set to Nearest, the one this character has unlocked (*Inscrutable Tastes*, and later quests for Idyllshire, Rhalgr's Reach, Eulmore, Radz-at-Han and Solution Nine) that's closest to an attuned aetheryte, or one in the zone you're in). Travels and walks there like Buy, opens the appraiser's window, then for each collectable picks its job tab and the item and trades it, logging the scrips it earned. Collectables below the appraiser's lowest collectability stay in the bags (logged at the start). Before a hand-in that would take a scrip over its cap (or when the appraiser warns that it would), it answers No, leaves, runs the rows of the step's Buy list priced in that scrip at a scrip exchange, and comes back. If there are no such rows, or buying them didn't make room, it keeps those collectables, turns in the rest and ends with a warning (Settings: *At the scrip cap, keep collectables and carry on*, on by default; off, it stops with an error). Either way no scrips are lost | No collectables of its kind the appraiser takes are left in the bags. The summary gives the scrips earned |
-| **Grand Company Turn-in** | Sends `/autoretainer deliver`: AutoRetainer travels to your Grand Company with Lifestream (`/li gc`), spends seals at the quartermaster by its exchange plan and hands in Expert Delivery items at the personnel officer, repeating until nothing is left. Needs AutoRetainer and Lifestream, a Grand Company, and the character's GC delivery mode in AutoRetainer not *Disabled*. Pause and Stop call `AutoRetainer.PluginState.AbortAllTasks`, stop Lifestream and vnavmesh and close the delivery windows; Resume asks again | AutoRetainer (`PluginState.IsBusy`) has been idle for 5 seconds. Fails if it hasn't started within 20 seconds (it says why in chat), or after 30 minutes |
+| **Grand Company Turn-in** | Sends `/autoretainer deliver`: AutoRetainer travels to your Grand Company with Lifestream (`/li gc`), spends seals at the quartermaster by its exchange plan and hands in Expert Delivery items at the personnel officer, repeating until nothing is left. Needs AutoRetainer, a Grand Company, and the character's GC delivery mode in AutoRetainer not *Disabled*. Pause and Stop call `AutoRetainer.PluginState.AbortAllTasks`, stop Lifestream and vnavmesh and close the delivery windows; Resume asks again | AutoRetainer (`PluginState.IsBusy`) has been idle for 5 seconds. Fails if it hasn't started within 20 seconds (it says why in chat), or after 30 minutes |
 | **Craft** | With *Teleport Prior To Crafting* on (Settings → General), first travels with Lifestream and waits until the character has arrived (FC Workshop: `/li ws` through `Lifestream.ExecuteCommand`; skipped when already in a workshop). Before each try it closes crafting and gathering windows and stops movement (Lifestream abort, vnavmesh stop). A try has failed only when the trip has gone completely quiet outside the workshop for 10 seconds (Lifestream idle, no vnavmesh path, no zone change, the character still and not casting), since Lifestream reports itself idle for moments between its own tasks; when Lifestream says it's busy but the character has stood still for 15 seconds (not casting, loading, in a menu or on a path: stuck at the door, say), the try is cancelled rather than left to Lifestream's own timeout; or after 3 minutes. Waiting in the World Visit queue (the game's `WaitingToVisitOtherWorld` / `ReadyingVisitOtherWorld` conditions) is the trip going, not stuck: it isn't cancelled and doesn't count towards the 3 minutes, for up to 30 minutes. After 3 failed tries the run stops with an error. Then, with Artisan's *Abort if no food/potion* on, checks the list's food, potions and manuals (read from Artisan's saved settings, `Artisan.json`: each recipe's own, else Artisan's defaults, skipped for recipes far enough below the crafter's level): if one is neither up nor in the bags, the list isn't started and the step ends with a warning naming it, since Artisan would keep the list running without crafting those recipes. Otherwise starts the chosen Artisan list (`Artisan.StartListById`) | Artisan has finished the list. If Artisan pauses the list on its own for 30 seconds (usually out of materials), the list is cancelled and the sequence moves on. The same when the list stays running but nothing happens for 90 seconds (no synthesis, repair or materia window, no crafting action, the character not moving), except that a list that hasn't crafted anything yet is first restarted, up to 2 times: Automator cancels it, empties Artisan's queue of pre-craft tasks (a task stuck retrying there holds a list up silently), closes the crafting log, waits for Artisan to settle (3 to 20 seconds) and starts the list again |
 
 **Control steps**:
@@ -260,7 +268,7 @@ of earlier versions becomes the first, "Sell list".
 
 A list of items, one row each: **Item** (searchable, like the While loop's item picker), **Item ID** (filled in),
 **Sell to** (NPC or Market), and for Market items an **Amount** and a **Price** (gil each). *In bags* shows how
-many you have. **Sell now** runs the Sell automation once; the **Sell** step in a sequence runs the same thing.
+many you have. **Sell now** runs the Sell action once; the **Sell** step in a sequence runs the same thing.
 
 What Sell does:
 
@@ -303,7 +311,7 @@ exchange trades for crafters' or gatherers' scrips, and anything that can be tra
 pay for even one is skipped without a trip),
 **Price (each)** (from a vendor: its price in its currency, hover for how much you have and the scrip cap; on the
 market board: the max price, see below), **Max stack** (market board rows only, see below), **HQ** (market board rows of items
-that come in high quality, see below) and how many are *In bags*. Rows can be dragged by their grip to reorder them. **Buy now** runs the Buy automation once; the **Buy** step
+that come in high quality, see below) and how many are *In bags*. Rows can be dragged by their grip to reorder them. **Buy now** runs the Buy action once; the **Buy** step
 in a sequence does the same.
 
 **Vendor** is one of:
@@ -386,12 +394,12 @@ and the cross-world plan looks at high-quality listings only. The summary gives 
 
 ## AutoRetainer integration
 
-Ticked in Settings, and only while an automation is running (Start pressed):
+Ticked in Settings, and only while a run is going (Start pressed):
 
 1. every 3 seconds it asks AutoRetainer whether this character's retainers
    (`AreAnyRetainersAvailableForCurrentChara`) or submarines / airships (`AreAnyEnabledVesselsReady`) are ready;
-2. if so it pauses the run with a hold ("Waiting for AutoRetainer"). The automation's `OnPause` runs, and
-   Pause / Resume are locked until the hold ends (Stop still works);
+2. if so it pauses the run with a hold ("Waiting for AutoRetainer"). The running step is paused as with Pause,
+   and Pause / Resume are locked until the hold ends (Stop still works);
 3. it waits until the character is free: out of combat, not in a duty, cutscene, event or menu, not crafting,
    gathering, casting, jumping or flying, and standing still for a second. Caught in the air (paused between
    gathering nodes), the character is landed with the mount's Dismount;
@@ -426,7 +434,7 @@ same code path as the Install button in `/xlplugins`:
 Every member is looked up by name when Automator loads. If Dalamud changes them, Install falls back to
 `OpenPluginInstallerTo`, which opens `/xlplugins` searching for the plugin, and the tab says so.
 
-An automation that throws is stopped and the error goes to the activity log and `/xllog`.
+A step that throws an exception stops the run, and the error goes to the activity log and `/xllog`.
 
 ## Icon
 

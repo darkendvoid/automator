@@ -26,30 +26,34 @@ public sealed class AboutTab : ITab
     {
         Section("Overview", true, () =>
         {
-            Para("Automator chains other plugins into one long-running routine. It doesn't gather, craft or path on " +
-                 "its own: it tells the plugins that do when to start, waits for them to finish, and handles what " +
-                 "happens between them (travelling, NPC shops, collectable appraisers, the market board, retainers).");
-            Bullet("GatherBuddy Reborn: gathering, from its auto-gather lists.");
-            Bullet("Artisan: crafting, from its crafting lists.");
-            Bullet("Lifestream: teleports, the aethernet, world changes, going home.");
+            Para("Automator chains plugins and its own actions into one long-running routine: a sequence of steps " +
+                 "and loops that runs over and over until you stop it. Gathering and crafting are done by the plugins " +
+                 "made for them; Automator tells them when to start, waits for them to finish, and handles what " +
+                 "happens between them.");
+            Para("Its own actions drive the game's windows themselves: selling and withdrawing gil at a summoning " +
+                 "bell, NPC shops (gil, Grand Company seals, scrips), collectable appraisers and the market board.");
+            Para("Required: Automator travels and walks to NPCs with these. While either is missing, a red \"Critical " +
+                 "Plugins Are Missing\" bar shows under the header and everything but the Plugins and About tabs is locked.");
+            Bullet("Lifestream: teleports, the aethernet, world changes, going to the FC house.");
             Bullet("vnavmesh: walking to vendors, appraisers, summoning bells and market boards.");
-            Bullet("AutoRetainer: retainer ventures (with the integration on) and Grand Company delivery.");
-            Bullet("SomethingNeedDoing (optional): your own macros, as a step, for plugins Automator doesn't work with.");
-            Para("Selling and withdrawing gil at a summoning bell, NPC shops, collectable appraisers and the market " +
-                 "board are Automator's own: it drives the game's windows itself.");
-            Para("vnavmesh and Lifestream are required: a red \"Critical Plugins Are Missing\" bar shows under the " +
-                 "header while either is missing. The rest are needed only by the automations that use them; an " +
-                 "automation whose plugin is missing is greyed out, and hovering it says which. The Plugins tab installs them.");
+            Para("Needed only by the actions that use them (an action whose plugin is missing is greyed out, and " +
+                 "hovering it says which):");
+            Bullet("GatherBuddy Reborn: Gather, from its auto-gather lists.");
+            Bullet("Artisan: Craft, from its crafting lists.");
+            Bullet("AutoRetainer: Grand Company Turn-in, and the retainer/deployable hand-over (Settings).");
+            Bullet("SomethingNeedDoing: Run SomethingNeedDoing Script, for plugins Automator doesn't work with.");
+            Para("The Plugins tab installs them.");
         });
 
         Section("Getting started", true, () =>
         {
-            Step(1, "Plugins tab: install and enable the plugins your steps need.");
+            Step(1, "Plugins tab: install Lifestream and vnavmesh, and the plugins of the actions you want.");
             Step(2, "Set up the lists your steps use: gather lists in GatherBuddy Reborn, crafting lists in Artisan, " +
                     "and Automator's own Buy and Sell lists on their tabs.");
-            Step(3, "Automate tab: build a sequence out of steps and loops, then Save it with a name.");
-            Step(4, "Dashboard: pick the automation and press Start. The Activity log says what it's doing, and " +
-                    "This run counts sequence runs, gil and scrips spent, withdrawals, listings and purchases.");
+            Step(3, "Automate tab: build a sequence out of actions and blocks, then Save it with a name.");
+            Step(4, "Dashboard: pick the sequence and press Start. The Activity log says what it's doing, and " +
+                    "This run counts sequence passes, gil and scrips spent and earned, withdrawals, listings, " +
+                    "purchases and the lists and scripts finished.");
             Step(5, "Pause or Stop any time from the Dashboard, the floating window or /automator.");
         });
 
@@ -57,8 +61,8 @@ public sealed class AboutTab : ITab
         {
             Para("A sequence is a list of blocks run top to bottom. When it reaches the end it starts again from the " +
                  "top, over and over, until you stop it.");
-            Bullet("Steps: drag one from the Automations list on the right into the sequence, or double-click to add " +
-                   "it at the end. Most steps pick a list from a dropdown.");
+            Bullet("Steps: drag an action from the Actions list on the right into the sequence, or double-click it to " +
+                   "add it at the end. Most steps pick something from a dropdown (a list, a sequence, a macro).");
             Bullet("Repeat loop: runs the blocks inside it a set number of times.");
             Bullet("While loop: runs the blocks inside it again and again for as long as its condition holds: gil, " +
                    "Grand Company seals, one kind of scrip, or how many of an item are in your bags (\"While Condensed Solution < 4\"). " +
@@ -67,21 +71,22 @@ public sealed class AboutTab : ITab
                    "runs the blocks inside it once if it holds; otherwise it skips them (\"If Gil < 500,000\" around a " +
                    "Withdraw Gil step, say).");
             Bullet("Drag a block by its header to move it, also into and out of loops; drop it back on the " +
-                   "Automations list to remove it. The copy button duplicates a block; the X removes it. " +
+                   "Actions list to remove it. The copy button duplicates a block; the X removes it. " +
                    "Ctrl+click Clear empties the sequence.");
-            Bullet("New, Save, Save As, Duplicate and Delete manage saved sequences. The Dashboard's Automation dropdown " +
+            Bullet("New, Save, Save As, Duplicate and Delete manage saved sequences. The Dashboard's Sequence dropdown " +
                    "loads one; a sequence with unsaved changes asks first.");
             Para("While a run is going the sequence is locked: Stop to change it. The block being run is outlined.");
         });
 
-        Section("Steps", false, () =>
+        Section("Actions", false, () =>
         {
             Term("Gather", "Runs a GatherBuddy Reborn auto-gather list until it's done. When everything left is on a " +
                            "timed node, it waits for the node to come up (up to the Settings limit) instead of giving up. " +
                            "When it's done, it lets GatherBuddy Reborn finish the node and extract materia from gear " +
                            "at 100% spiritbond before switching auto-gather off.");
             Term("Craft", "Runs an Artisan crafting list until it's done (only your own lists are offered, not Artisan's " +
-                          "premade ones). It isn't started when Artisan is set to use food, a potion or a manual you " +
+                          "premade ones), first travelling to the FC Workshop or House with Teleport Prior To Crafting on. " +
+                          "It isn't started when Artisan is set to use food, a potion or a manual you " +
                           "don't have (and isn't up), and it's cancelled with a warning when Artisan pauses it, or " +
                           "keeps it running without crafting, for a while; the sequence then moves on. A list that sat idle " +
                           "before crafting anything is reset and started again first, up to 2 times.");
@@ -93,7 +98,10 @@ public sealed class AboutTab : ITab
             Term("Grand Company Turn-in", "AutoRetainer's Expert Delivery and its seal exchange plan.");
             Term("Sell", "Sells a Sell list through your retainers: vendor items to the retainer's vendor, then market " +
                          "items put up for sale.");
-            Term("Buy", "Tops a Buy list up: NPC vendors first, then the market board.");
+            Term("Buy", "Tops a Buy list up: NPC vendors first (gil, seals or scrips), then the market board.");
+            Term("Withdraw Gil", "At a summoning bell of the Retainer Location For Buy/Sell, takes each retainer's gil above the " +
+                                 "amount Settings say to leave on it. Put it before Buy in a loop so the gil keeps " +
+                                 "coming back from your retainers' sales.");
             Term("Run Sequence", "Loads another saved sequence and runs it from the top in place of this one, to chain " +
                                  "sequences together (or start this one over). Save a sequence before running it if it " +
                                  "has one of these: loading another would lose unsaved changes.");
@@ -106,9 +114,6 @@ public sealed class AboutTab : ITab
             Term("Wait", "Waits a set number of seconds, then carries on. Pausing the run pauses the countdown.");
             Term("Stop", "Ends the run there, like the Stop button.");
             Term("Log Out", "Ends the run and logs the character out.");
-            Term("Withdraw Gil", "At a summoning bell of the Retainer Location For Buy/Sell, takes each retainer's gil above the " +
-                                 "amount Settings say to leave on it. Put it before Buy in a loop so the gil keeps " +
-                                 "coming back from your retainers' sales.");
         });
 
         Section("Buy lists", false, () =>
@@ -156,7 +161,7 @@ public sealed class AboutTab : ITab
                             "(the Activity log also goes to the Dalamud log), how long Gather waits for timed " +
                             "nodes, Teleport Prior To Crafting, and the floating window (show it, lock its position).");
             Term("Retainers", "The AutoRetainer integration (a run pauses when retainers are ready, lets AutoRetainer " +
-                              "handle them, then carries on); the Retainer Location For Buy/Sell For Buy/Sell, where Sell and " +
+                              "handle them, then carries on); the Retainer Location For Buy/Sell, where Sell and " +
                               "Withdraw Gil find a summoning bell (FC Workshop, FC House, or a bell in one of the major " +
                               "cities); and the " +
                               "gil to leave on each retainer.");
@@ -166,8 +171,9 @@ public sealed class AboutTab : ITab
 
         Section("When something goes wrong", false, () =>
         {
-            Para("Before a run starts, the whole sequence is checked (lists chosen and not deleted, the plugins each " +
-                 "step needs loaded); anything wrong is listed and the run doesn't start. A loop or round of the " +
+            Para("Before a run starts, the required plugins and the whole sequence are checked (lists, sequences and " +
+                 "macros chosen and not deleted, the plugins each step needs loaded); anything wrong is listed and the " +
+                 "run doesn't start. A loop or round of the " +
                  "sequence that goes round 3 times in a row in under 30 seconds each is stopped as spinning: its " +
                  "steps are finishing without doing anything.");
             Para("A step that fails stops the run and says why in the Activity log (with Log out on error, it also " +

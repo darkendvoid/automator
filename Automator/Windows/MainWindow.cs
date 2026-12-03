@@ -16,6 +16,7 @@ public sealed class MainWindow : Window
 {
     private readonly Plugin plugin;
     private readonly List<ITab> tabs;
+    private bool criticalMissing;
     private readonly string tabBarId;
     private ITab? requestedTab;
 
@@ -153,7 +154,7 @@ public sealed class MainWindow : Window
     {
         drew = true;
         DrawHeader();
-        DrawMissingPlugins();
+        criticalMissing = DrawMissingPlugins();
 
         // ImGui remembers a tab bar's order for the whole game session (across plugin reloads), so the
         // ID includes the order: changing it in code then gives a fresh tab bar instead of the old order.
@@ -179,7 +180,14 @@ public sealed class MainWindow : Window
             // The tab body fills what's left of the window and gets a scroll bar only if it needs one.
             // While Automator is disabled it is still shown, but nothing in it can be used.
             var started = System.Diagnostics.Stopwatch.GetTimestamp();
-            using (ImRaii.Disabled(!plugin.IsEnabled))
+            // Without the required plugins only the Plugins and About tabs can be used.
+            var locked = criticalMissing && tab is not (PluginsTab or AboutTab);
+            if (locked)
+            {
+                ImGui.TextColored(Theme.Danger, "Install and enable the required plugins (vnavmesh and Lifestream) on the Plugins tab first.");
+                ImGui.Spacing();
+            }
+            using (ImRaii.Disabled(!plugin.IsEnabled || locked))
                 Layout.ScrollRegion($"##body{tab.Title}", tab.Draw);
             var ms = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
             if (ms > 250) Plugin.Log.Warning("The {Tab} tab took {Ms:0} ms to draw", tab.Title, ms);
@@ -188,10 +196,10 @@ public sealed class MainWindow : Window
     }
 
     /// <summary>A red bar under the header while a required plugin (vnavmesh, Lifestream) isn't installed and loaded.</summary>
-    private void DrawMissingPlugins()
+    private bool DrawMissingPlugins()
     {
         var missing = plugin.Dependencies.MissingRequired;
-        if (missing.Count == 0) return;
+        if (missing.Count == 0) return false;
         var names = string.Join(", ", missing.Select(d => d.DisplayName));
         var w = ImGui.GetContentRegionAvail().X;
         var h = ImGui.GetFrameHeight() + 4f * ImGuiHelpers.GlobalScale;
@@ -204,12 +212,13 @@ public sealed class MainWindow : Window
         if (ImGui.IsItemHovered())
         {
             ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-            ImGui.SetTooltip($"Not installed or not enabled: {names}.\nTravel, walking to NPCs and most automations need them. Click to open the Plugins tab.");
+            ImGui.SetTooltip($"Not installed or not enabled: {names}.\nAutomator travels and walks to NPCs with them: everything but the Plugins and About tabs is locked until they're in. Click to open the Plugins tab.");
         }
         var text = $"Critical Plugins Are Missing: {names}";
         var size = ImGui.CalcTextSize(text);
         dl.AddText(pos + new Vector2(8f * ImGuiHelpers.GlobalScale, (h - size.Y) / 2f), ImGui.GetColorU32(Theme.Danger), text);
         ImGui.Spacing();
+        return true;
     }
 
     private void DrawHeader()
@@ -231,7 +240,7 @@ public sealed class MainWindow : Window
 
         // The status text gets whatever room is left before the switch, shortened with "..." if needed.
         ImGui.SameLine();
-        var status = !enabled ? "· automations, listeners and commands are off"
+        var status = !enabled ? "· runs, listeners and commands are off"
             : c.IsActive ? $"· {Widgets.FormatElapsed(c.Elapsed)} · {c.Status}" : $"· {c.Status}";
         ImGui.TextDisabled(Widgets.Ellipsize(status, switchX - ImGui.GetCursorPosX() - style.ItemSpacing.X));
 

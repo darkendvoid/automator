@@ -63,8 +63,8 @@ public sealed class DashboardTab : ITab
 
         ImGui.Spacing();
         ImGui.PushTextWrapPos(0);
-        ImGui.TextDisabled("Start runs the chosen automation over and over until you stop it. Choosing one here also " +
-                           "switches the Automate tab. Each Sell and Buy step picks its own list in the sequence.");
+        ImGui.TextDisabled("Start runs the chosen sequence over and over until you stop it. Choosing one here also " +
+                           "loads it onto the Automate tab. Each step picks its own list there.");
         ImGui.PopTextWrapPos();
 
         DrawStats();
@@ -159,14 +159,14 @@ public sealed class DashboardTab : ITab
         ImGui.TextColored(Theme.Accent, text);
     }
 
-    /// <summary>The automation (a saved sequence) a run uses.</summary>
+    /// <summary>The saved sequence a run uses.</summary>
     private void DrawChoices()
     {
         var scale = ImGuiHelpers.GlobalScale;
         // SameLine measures from the window's edge: the label's start, its width, then a gap.
-        var labelW = ImGui.GetCursorPosX() + ImGui.CalcTextSize("Automation").X + ImGui.GetStyle().ItemSpacing.X * 2;
+        var labelW = ImGui.GetCursorPosX() + ImGui.CalcTextSize("Sequence").X + ImGui.GetStyle().ItemSpacing.X * 2;
 
-        Label("Automation", labelW);
+        Label("Sequence", labelW);
         ImGui.SetNextItemWidth(-1);
         var cfg = plugin.Configuration;
         var dirty = plugin.SequenceDirty;

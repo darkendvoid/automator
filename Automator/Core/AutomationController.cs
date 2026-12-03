@@ -81,7 +81,7 @@ public sealed class AutomationController : ISwitchable, IDisposable
     public string Status => State switch
     {
         RunState.Stopped when !IsEnabled => "Disabled",
-        RunState.Stopped => Selected == null ? "Idle: no automation selected" : "Idle",
+        RunState.Stopped => Selected == null ? "Idle: no sequence selected" : "Idle",
         RunState.Paused when HoldReason != null => HoldReason,
         RunState.Paused => "Paused",
         _ => Selected?.Status is { Length: > 0 } s ? s : "Running",
@@ -104,9 +104,17 @@ public sealed class AutomationController : ISwitchable, IDisposable
         Start();
     }
 
+    /// <summary>Why nothing can start right now (critical plugins missing), or null.</summary>
+    public Func<string?> StartBlocker { get; set; } = () => null;
+
     public void Start()
     {
         if (IsActive || !IsEnabled) return;
+        if (StartBlocker() is { } blocked)
+        {
+            Activity.Add(LogLevel.Error, $"Can't start: {blocked}");
+            return;
+        }
         State = RunState.Running;
         StartedAt = DateTime.Now;
         elapsed.Restart();

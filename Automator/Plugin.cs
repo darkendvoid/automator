@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Automator.Core;
 using Automator.Core.Dependencies;
 using Automator.Core.Buying;
@@ -94,6 +95,9 @@ public sealed class Plugin : IDalamudPlugin
         };
         Controller.StateChanged += OnStateChanged;
         Controller.ClearActivityOnUserStart = () => Configuration.ClearActivityOnStart;
+        Controller.StartBlocker = () => Dependencies.MissingRequired is { Count: > 0 } missing
+            ? $"critical plugins are missing ({string.Join(", ", missing.Select(d => d.DisplayName))}); install them on the Plugins tab"
+            : null;
         Dependencies = new DependencyService(PluginInterface, Log);
         Sequences = new SequenceLibrary(PluginInterface.ConfigDirectory, Log);
         if (Configuration.MigrateLists()) SaveConfig();
