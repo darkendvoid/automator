@@ -8,6 +8,26 @@ SomethingNeedDoing macros, waits) runs top to bottom, over and over, until stopp
 to travel; GatherBuddy Reborn, Artisan, AutoRetainer and SomethingNeedDoing are needed only by the actions that use
 them. It has a tabbed main window and a floating Start / Pause / Stop panel.
 
+## Install
+
+1. In game, open `/xlsettings` → **Experimental** → **Custom Plugin Repositories**.
+2. Paste this URL into an empty row and click **+**:
+
+   ```
+   https://raw.githubusercontent.com/darkendvoid/DalamudPlugins/main/repo.json
+   ```
+
+3. Make sure its **Enabled** box is ticked, then click **Save and Close**.
+4. Open `/xlplugins`, search for **Automator** and click **Install**.
+5. Open it with `/automator`. On its **Plugins** tab, install **Lifestream** and **vnavmesh** (both required), plus the
+   plugins for the actions you want: GatherBuddy Reborn (Gather), Artisan (Craft), AutoRetainer (Grand Company
+   Turn-in, retainer hand-over) and SomethingNeedDoing (macros). Automator asks before adding another plugin's
+   repository to Dalamud.
+6. The **About** tab has a getting-started guide.
+
+Updates arrive through `/xlplugins` like any other plugin. Releases and changelogs:
+[github.com/darkendvoid/automator/releases](https://github.com/darkendvoid/automator/releases).
+
 ## Windows
 
 **Main window** (`/automator`): tabs for Dashboard, Automate, Sell, Buy, Settings, Plugins and About, with an **Enabled** switch in
@@ -469,21 +489,6 @@ A step that throws an exception stops the run, and the error goes to the activit
 
 `Automator/images/icon.png` (512×512): a conveyor belt carrying the Sell, Craft and Gather step icons (moving right, so Gather comes off first). It's drawn
 by `tools/icon/make.py` (Pillow, with the FontAwesome font Dalamud ships) and listed in the manifest's `IconUrl`.
-
-## Install
-
-1. In game, open `/xlsettings` → Experimental → Custom Plugin Repositories and add
-
-   ```
-   https://raw.githubusercontent.com/darkendvoid/DalamudPlugins/main/repo.json
-   ```
-
-2. Tick it, then **Save and Close**.
-3. Open `/xlplugins`, search for **Automator** and install it.
-4. On its **Plugins** tab, install **Lifestream** and **vnavmesh** (required), and the plugins of the actions you want
-   to use. Automator asks before adding a plugin's repository to Dalamud.
-
-Releases: [github.com/darkendvoid/automator/releases](https://github.com/darkendvoid/automator/releases).
 
 ## Build as a dev plugin
 
