@@ -52,6 +52,8 @@ public sealed class AutoRetainerIntegration : ISwitchable, IDisposable
     private readonly DependencyService deps;
     private readonly IFramework framework;
     private readonly ICondition condition;
+    private readonly Landing landing;
+    private bool landingLogged;
     private readonly IPlayerState player;
     private readonly IPluginLog log;
     private readonly AutoRetainerIpc ipc;
@@ -72,6 +74,7 @@ public sealed class AutoRetainerIntegration : ISwitchable, IDisposable
         GameWindows windows, IPluginLog log)
     {
         this.windows = windows;
+        landing = new Landing(condition);
         this.config = config;
         this.controller = controller;
         this.deps = deps;
@@ -190,6 +193,7 @@ public sealed class AutoRetainerIntegration : ISwitchable, IDisposable
 
         what = retainers && deployables ? "retainers and deployables" : retainers ? "retainers" : "deployables";
         if (!controller.Hold($"Waiting for AutoRetainer ({what} ready)")) return;
+        landingLogged = false;
         log.Information("AutoRetainer reports {What} ready; holding the run", what);
         Enter(Phase.WaitingToStart, now);
     }
@@ -211,6 +215,12 @@ public sealed class AutoRetainerIntegration : ISwitchable, IDisposable
             var blocker = windows.CloseCraftingAndGathering(now) ?? readiness.Blocker(now);
             if (blocker != null)
             {
+                // Paused in the air between gathering nodes: come down, or AutoRetainer can't start.
+                if (landing.Step(now) && !landingLogged)
+                {
+                    landingLogged = true;
+                    controller.Activity.Add(LogLevel.Info, "Landing so AutoRetainer can take over");
+                }
                 if (now - phaseSince > StartTimeout)
                 {
                     controller.Activity.Add(LogLevel.Warning, $"AutoRetainer hand-over didn't start: {blocker}. Trying again in 10 minutes.");

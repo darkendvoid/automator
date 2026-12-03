@@ -212,6 +212,12 @@ public sealed unsafe class BuyStepRun : IStepRun
                 log(LogLevel.Warning, $"Not buying {name}: {why}");
                 continue;
             }
+            // Not even one affordable: no trip for it.
+            if (deal.Each > 0 && deal.Have() < deal.Each)
+            {
+                log(LogLevel.Info, $"Not buying {name}: one costs {deal.Format(deal.Each)}, you have {deal.Have():N0}");
+                continue;
+            }
             var (key, spot, label) = Choose(entry, item, deal.Kind);
             if (key == null)
             {

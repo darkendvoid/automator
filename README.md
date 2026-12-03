@@ -167,8 +167,9 @@ Lifestream with *Teleport Prior To Crafting*; Lifestream and vnavmesh for Sell, 
 collectable turn-ins; AutoRetainer and Lifestream for Grand Company Turn-in). A Free Company with no house stops
 the run. Between steps, before an AutoRetainer handover and before each trip with Lifestream, a crafting log, gathering
 window or materia extraction window left open is closed. A trip Lifestream refused is tried again 3 seconds later
-(3 tries in all). The game's crafting / gathering state decides whether one is really open, and closing gives up after
-15 seconds; the wait between steps gives up after 60 seconds and logs what it was waiting on.
+(3 tries in all). The game's crafting / gathering state decides whether one is really open; a window that ignores its close
+button 3 times is closed directly, and closing gives up after 8 seconds (logging the game's condition flags and the
+windows shown); the wait between steps gives up after 60 seconds and logs what it was waiting on.
 Between steps it waits until the character is free (out of the gathering or crafting window, not casting or
 moving).
 
@@ -257,7 +258,8 @@ step in a sequence picks its own Buy list.
 A list of items to keep topped up from NPC vendors (for gil, Grand Company seals or scrips) and the market board:
 **Item** (searchable: items some NPC sells for gil, a Grand Company quartermaster trades for seals, or a scrip
 exchange trades for crafters' or gatherers' scrips, and anything that can be traded on the market board),
-**Item ID**, **Vendor**, **Amount** (top up to this many: Buy only buys what's missing, so it's safe in a loop),
+**Item ID**, **Vendor**, **Amount** (top up to this many: Buy only buys what's missing, so it's safe in a loop; a row whose currency can't
+pay for even one is skipped without a trip),
 **Price (each)** (from a vendor: its price in its currency, hover for how much you have and the scrip cap; on the
 market board: the max price, see below), **Max stack** (market board rows only, see below), **HQ** (market board rows of items
 that come in high quality, see below) and how many are *In bags*. Rows can be dragged by their grip to reorder them. **Buy now** runs the Buy automation once; the **Buy** step
@@ -350,7 +352,8 @@ Ticked in Settings, and only while an automation is running (Start pressed):
 2. if so it pauses the run with a hold ("Waiting for AutoRetainer"). The automation's `OnPause` runs, and
    Pause / Resume are locked until the hold ends (Stop still works);
 3. it waits until the character is free: out of combat, not in a duty, cutscene, event or menu, not crafting,
-   gathering, casting, jumping or flying, and standing still for a second;
+   gathering, casting, jumping or flying, and standing still for a second. Caught in the air (paused between
+   gathering nodes), the character is landed with the mount's Dismount;
 4. it turns on AutoRetainer's single-character multi mode (`EnableSingleMultiMode`), which handles this
    character only and never logs in to others;
 5. it waits for AutoRetainer's `OnSingleMultiModeFinished`. Fallbacks: AutoRetainer idle with multi mode off

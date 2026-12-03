@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Component.GUI;
@@ -23,7 +25,13 @@ public sealed unsafe class GameWindows
     ];
 
     /// <summary>Stop trying to close windows after this long, so nothing waits on them forever.</summary>
-    private static readonly TimeSpan GiveUp = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan GiveUp = TimeSpan.FromSeconds(8);
+
+    /// <summary>After this many closes a window ignored, it's closed outright instead of through its callback.</summary>
+    private const int CallbackTries = 3;
+
+    private string? lastClosed;
+    private int closeTries;
 
     private readonly IGameGui gui;
     private readonly ICondition condition;
@@ -56,6 +64,8 @@ public sealed unsafe class GameWindows
         if (waitingOn == null)
         {
             tryingSince = null;
+            lastClosed = null;
+            closeTries = 0;
             reportedStuck = false;
             return null;
         }
@@ -64,7 +74,8 @@ public sealed unsafe class GameWindows
         if (!reportedStuck)
         {
             reportedStuck = true;
-            log.Warning("Gave up closing crafting / gathering windows after {Seconds}s: {What}", GiveUp.TotalSeconds, waitingOn);
+            log.Warning("Gave up closing crafting / gathering windows after {Seconds}s: {What}. Conditions: {Conditions}; windows: {Windows}",
+                GiveUp.TotalSeconds, waitingOn, ActiveConditions(), VisibleWindows());
         }
         return null;
     }
@@ -112,13 +123,34 @@ public sealed unsafe class GameWindows
             if (forGathering ? !gathering : !crafting) continue;
             var window = Visible(addon);
             if (window == null) continue;
-            Fire(window, -1);
+            closeTries = lastClosed == addon ? closeTries + 1 : 1;
+            lastClosed = addon;
             lastAction = now;
+            if (closeTries > CallbackTries)
+            {
+                // The window ignored its close button: take it down directly.
+                window->Close(true);
+                return lastWhat = $"closing the {name} window ({addon}) directly";
+            }
+            Fire(window, -1);
             if (forGathering) closedGatheringAt = now;
             return lastWhat = $"closing the {name} window ({addon})";
         }
 
         return gathering ? "waiting for the gathering window to close" : "waiting for the crafting log to close";
+    }
+
+    /// <summary>The condition flags that are set, for the log when closing gets stuck.</summary>
+    private string ActiveConditions()
+        => string.Join(", ", Enum.GetValues<ConditionFlag>().Where(f => f != ConditionFlag.None && condition[f]).Distinct());
+
+    /// <summary>The crafting, gathering, materia and Yes / No windows shown, for the log when closing gets stuck.</summary>
+    private string VisibleWindows()
+    {
+        var names = new List<string>();
+        foreach (var name in Closable.Select(c => c.Addon).Concat(Materia.Windows).Append("SelectYesno").Append("Synthesis").Append("SynthesisSimple"))
+            if (Visible(name) != null) names.Add(name);
+        return names.Count == 0 ? "none" : string.Join(", ", names);
     }
 
     /// <summary>The Yes button of a visible Yes / No prompt. Returns false when there isn't one.</summary>
