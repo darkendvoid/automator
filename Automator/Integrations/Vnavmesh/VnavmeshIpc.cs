@@ -32,12 +32,15 @@ public sealed class VnavmeshIpc
         buildProgress = pi.GetIpcSubscriber<float>("vnavmesh.Nav.BuildProgress");
     }
 
-    /// <summary>Walks to within <paramref name="range"/> of a point. False when vnavmesh didn't take it (not loaded, no mesh).</summary>
-    public bool MoveCloseTo(Vector3 destination, float range)
+    /// <summary>
+    /// Walks (or, with <paramref name="fly"/>, flies) to within <paramref name="range"/> of a point. False when
+    /// vnavmesh didn't take it (not loaded, no mesh).
+    /// </summary>
+    public bool MoveCloseTo(Vector3 destination, float range, bool fly = false)
     {
         try
         {
-            return moveCloseTo.InvokeFunc(destination, false, range);
+            return moveCloseTo.InvokeFunc(destination, fly, range);
         }
         catch (Exception ex)
         {

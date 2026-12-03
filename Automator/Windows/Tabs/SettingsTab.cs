@@ -145,7 +145,7 @@ public sealed class SettingsTab : ITab
         {
             if (combo)
             {
-                foreach (var d in DestinationText.ForCrafting)
+                foreach (var d in DestinationText.FreeCompany)
                 {
                     if (!ImGui.Selectable(DestinationText.Name(d), cfg.RetainerLocation == d)) continue;
                     cfg.RetainerLocation = d;
@@ -331,21 +331,27 @@ public sealed class SettingsTab : ITab
             "FC Workshop: Lifestream's \"/li ws\" (the Free Company house, then into the workshop). Already inside " +
             "the house, it walks in through the entrance to additional chambers instead.\n" +
             "FC House: the house itself, not its workshop: \"/li ws\" to the workshop, then out through the " +
-            "workshop exit into the house.");
+            "workshop exit into the house.\n" +
+            "Custom Location: a spot you record. Teleports to the attuned aetheryte or aethernet shard nearest it " +
+            "(unless already in its zone and closer), then gets on the chosen mount and flies there with vnavmesh " +
+            "when this character can fly in the zone, else rides or walks, and gets off.");
 
         using (ImRaii.Disabled(!cfg.TeleportBeforeCrafting))
         {
             ImGui.SetNextItemWidth(Math.Min(220f * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X));
-            using var combo = ImRaii.Combo("##teleportTo", DestinationText.Name(cfg.TeleportBeforeCraftingTo));
-            if (combo)
+            using (var combo = ImRaii.Combo("##teleportTo", DestinationText.Name(cfg.TeleportBeforeCraftingTo)))
             {
-                foreach (var t in DestinationText.ForCrafting)
+                if (combo)
                 {
-                    if (!ImGui.Selectable(DestinationText.Name(t), cfg.TeleportBeforeCraftingTo == t)) continue;
-                    cfg.TeleportBeforeCraftingTo = t;
-                    plugin.SaveConfig();
+                    foreach (var t in DestinationText.ForCrafting)
+                    {
+                        if (!ImGui.Selectable(DestinationText.Name(t), cfg.TeleportBeforeCraftingTo == t)) continue;
+                        cfg.TeleportBeforeCraftingTo = t;
+                        plugin.SaveConfig();
+                    }
                 }
             }
+            if (cfg.TeleportBeforeCraftingTo == Destination.Custom) DrawCustomLocation();
         }
 
 
@@ -353,5 +359,105 @@ public sealed class SettingsTab : ITab
         ImGui.Spacing();
         Widgets.SectionHeader("Floating window");
         DrawFloating();
+    }
+    /// <summary>The recorded Custom Location with Record and Clear, and the mount to get there on.</summary>
+    private void DrawCustomLocation()
+    {
+        var cfg = plugin.Configuration;
+        using var indent = ImRaii.PushIndent();
+
+        var loc = cfg.CustomLocation;
+        if (loc == null)
+        {
+            ImGui.TextDisabled("No location recorded yet.");
+        }
+        else
+        {
+            ImGui.TextUnformatted(loc.Describe(Plugin.DataManager));
+            if (plugin.Vendors.IsReady
+                && VendorRoutes.Best(plugin.Vendors.PointsIn(loc.Territory), loc.Position, out _) == null)
+            {
+                ImGui.TextColored(Theme.Warning, "No attuned aetheryte in this zone: it can only be reached from inside it.");
+            }
+        }
+
+        var why = WhyCantRecord();
+        using (ImRaii.Disabled(why != null))
+        {
+            if (ImGui.Button("Record current location")) Record();
+        }
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(why ?? "Save where the character is standing now as the Custom Location.");
+        if (loc != null)
+        {
+            ImGui.SameLine();
+            if (ImGui.Button("Clear##customLocation"))
+            {
+                cfg.CustomLocation = null;
+                plugin.SaveConfig();
+            }
+        }
+
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted("Mount");
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(Math.Min(220f * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X));
+        using (var combo = ImRaii.Combo("##travelMount", Riding.Name(Plugin.DataManager, cfg.TravelMount)))
+        {
+            if (combo)
+            {
+                if (ImGui.Selectable("Mount Roulette", cfg.TravelMount == 0))
+                {
+                    cfg.TravelMount = 0;
+                    plugin.SaveConfig();
+                }
+                ImGui.Separator();
+                foreach (var (id, name) in Riding.Owned(Plugin.DataManager))
+                {
+                    if (!ImGui.Selectable($"{name}##mount{id}", cfg.TravelMount == id)) continue;
+                    cfg.TravelMount = id;
+                    plugin.SaveConfig();
+                }
+            }
+        }
+        Widgets.HelpMarker(
+            "What to ride to the Custom Location when it's more than 30 yalms off and the zone allows mounts: " +
+            "Mount Roulette, or one of this character's mounts. If it can't be summoned, the character walks.");
+    }
+
+    /// <summary>Why the current spot can't be recorded, or null when it can.</summary>
+    private unsafe string? WhyCantRecord()
+    {
+        if (Plugin.ObjectTable.LocalPlayer == null) return "Not logged in.";
+        if (Plugin.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.BoundByDuty]) return "Can't record a spot inside a duty.";
+        var housing = FFXIVClientStructs.FFXIV.Client.Game.HousingManager.Instance();
+        if (housing != null && (housing->IsInside() || housing->IsInWorkshop()))
+            return "Can't record a spot inside a house; use FC Workshop or FC House for those.";
+        if (Plugin.DataManager.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().TryGetRow(Plugin.ClientState.TerritoryType, out var tt)
+            && tt.TerritoryIntendedUse.RowId == 13)
+            return "Can't record a spot in a housing district: which ward to go to isn't known.";
+        if (!plugin.Vendors.IsReady) return "Still reading the game data.";
+        if (plugin.Vendors.PointsIn(Plugin.ClientState.TerritoryType).Count == 0)
+            return "This zone has no aetheryte to teleport to, so it can't be a Custom Location.";
+        return null;
+    }
+
+    private void Record()
+    {
+        var me = Plugin.ObjectTable.LocalPlayer;
+        if (me == null) return;
+        var territory = Plugin.ClientState.TerritoryType;
+        var zone = Plugin.DataManager.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().TryGetRow(territory, out var tt)
+            ? tt.PlaceName.ValueNullable?.Name.ExtractText() ?? ""
+            : "";
+        plugin.Configuration.CustomLocation = new CustomLocation
+        {
+            Territory = territory,
+            X = me.Position.X,
+            Y = me.Position.Y,
+            Z = me.Position.Z,
+            Zone = zone.Length > 0 ? zone : $"zone {territory}",
+        };
+        plugin.SaveConfig();
     }
 }

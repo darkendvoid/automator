@@ -90,7 +90,8 @@ public sealed class AboutTab : ITab
                            "When it's done, it lets GatherBuddy Reborn finish the node and extract materia from gear " +
                            "at 100% spiritbond before switching auto-gather off.");
             Term("Craft", "Runs an Artisan crafting list until it's done (only your own lists are offered, not Artisan's " +
-                          "premade ones), first travelling to the FC Workshop or House with Teleport Prior To Crafting on. " +
+                          "premade ones), first travelling to the FC Workshop, FC House or a recorded Custom Location (flying " +
+                          "there on your chosen mount when it can) with Teleport Prior To Crafting on. " +
                           "It isn't started when Artisan is set to use food, a potion or a manual you " +
                           "don't have (and isn't up), and it's cancelled with a warning when Artisan pauses it, or " +
                           "keeps it running without crafting, for a while; the sequence then moves on. A list that sat idle " +

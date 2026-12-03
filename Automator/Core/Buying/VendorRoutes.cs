@@ -23,12 +23,15 @@ public static unsafe class VendorRoutes
     /// The attuned aetheryte or shard (whose city aetheryte is attuned too) nearest the vendor, and how far it
     /// is from the vendor; null when there's none.
     /// </summary>
-    public static AetherPoint? Best(VendorSpot spot, out float distance)
+    public static AetherPoint? Best(VendorSpot spot, out float distance) => Best(spot.Points, spot.Position, out distance);
+
+    /// <summary>Of <paramref name="points"/>, the attuned one nearest <paramref name="position"/>, and how far it is.</summary>
+    public static AetherPoint? Best(IEnumerable<AetherPoint> points, Vector3 position, out float distance)
     {
         AetherPoint? best = null;
         distance = float.MaxValue;
-        var npc = new Vector2(spot.Position.X, spot.Position.Z);
-        foreach (var p in spot.Points)
+        var npc = new Vector2(position.X, position.Z);
+        foreach (var p in points)
         {
             if (!Attuned(p.AetheryteId) || !Attuned(p.MainId)) continue;
             var d = Vector2.Distance(p.Position, npc);

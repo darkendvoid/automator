@@ -307,6 +307,10 @@ public sealed class VendorCatalog
     /// <summary>The collectable appraisers Buy's travel can reach (their zone has an aetheryte).</summary>
     public IReadOnlyList<Appraiser> Appraisers => IsReady ? loading!.Result.Appraisers : [];
 
+    /// <summary>The aetherytes and aethernet shards in a zone (none while loading).</summary>
+    public IReadOnlyList<AetherPoint> PointsIn(uint territory)
+        => IsReady ? loading!.Result.Points.Values.Where(p => p.Territory == territory).ToList() : [];
+
     /// <summary>An aetheryte or shard by its Aetheryte row.</summary>
     public AetherPoint? Point(uint aetheryteId)
         => IsReady && loading!.Result.Points.TryGetValue(aetheryteId, out var p) ? p : null;

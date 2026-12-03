@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Automator.Core.Buying;
+using Automator.Core.GameData;
 using Automator.Core.Market;
 using Automator.Core.Lists;
 using Automator.Core.Selling;
@@ -49,6 +50,12 @@ public sealed class Configuration : IPluginConfiguration
     public bool TeleportBeforeCrafting { get; set; }
 
     public Destination TeleportBeforeCraftingTo { get; set; } = Destination.FcWorkshop;
+
+    /// <summary>The spot recorded for <see cref="Destination.Custom"/>, or null.</summary>
+    public CustomLocation? CustomLocation { get; set; }
+
+    /// <summary>The mount for getting to the Custom Location: a Mount row, or 0 for Mount Roulette.</summary>
+    public uint TravelMount { get; set; }
 
     /// <summary>Where the Sell step goes to find a summoning bell.</summary>
     public Destination RetainerLocation { get; set; } = Destination.FcWorkshop;

@@ -525,6 +525,12 @@ public sealed class SequenceRunner : IAutomation
     /// </summary>
     private IStepRun GoTo(AutomationController c, Destination destination)
     {
+        if (destination == Destination.Custom)
+        {
+            return new LazyRun(() => new CustomLocationRun(plugin.Configuration.CustomLocation, plugin.Configuration.TravelMount,
+                plugin.Vendors, plugin.Lifestream, plugin.Vnavmesh, Plugin.ObjectTable, Plugin.ClientState, Plugin.Condition,
+                Plugin.DataManager, trip => Travel(c, trip), m => c.Activity.Add(LogLevel.Info, m)));
+        }
         if (destination == Destination.City)
         {
             var city = plugin.Configuration.RetainerCity;

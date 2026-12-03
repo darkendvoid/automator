@@ -20,6 +20,9 @@ public enum Destination
     /// only, not for crafting). Saved as 2, which was Limsa Lominsa before the other cities.
     /// </summary>
     City,
+
+    /// <summary>A spot recorded in Settings (<see cref="Configuration.CustomLocation"/>), for crafting only.</summary>
+    Custom,
 }
 
 public static class DestinationText
@@ -29,14 +32,18 @@ public static class DestinationText
         Destination.FcWorkshop => "FC Workshop",
         Destination.FcHouse => "FC House",
         Destination.City => "a city",
+        Destination.Custom => "Custom Location",
         _ => t.ToString(),
     };
 
     /// <summary>The name with the city filled in: "FC Workshop", "Kugane".</summary>
     public static string Name(Destination t, City city) => t == Destination.City ? Cities.Name(city) : Name(t);
 
-    /// <summary>The destinations Teleport Prior To Crafting offers: the Free Company's.</summary>
-    public static readonly Destination[] ForCrafting = [Destination.FcWorkshop, Destination.FcHouse];
+    /// <summary>The destinations Teleport Prior To Crafting offers: the Free Company's, or a recorded spot.</summary>
+    public static readonly Destination[] ForCrafting = [Destination.FcWorkshop, Destination.FcHouse, Destination.Custom];
+
+    /// <summary>The Free Company's places, which Retainer Location offers besides the cities.</summary>
+    public static readonly Destination[] FreeCompany = [Destination.FcWorkshop, Destination.FcHouse];
 
 }
 
