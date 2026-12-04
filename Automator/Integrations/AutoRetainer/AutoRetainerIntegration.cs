@@ -2,6 +2,7 @@ using System;
 using Automator.Core;
 using Automator.Core.Dependencies;
 using Automator.Core.GameData;
+using Automator.Integrations.Vnavmesh;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
@@ -71,10 +72,10 @@ public sealed class AutoRetainerIntegration : ISwitchable, IDisposable
 
     public AutoRetainerIntegration(IDalamudPluginInterface pi, Configuration config, AutomationController controller,
         DependencyService deps, IFramework framework, ICondition condition, IObjectTable objects, IPlayerState player,
-        GameWindows windows, IPluginLog log)
+        GameWindows windows, VnavmeshIpc vnavmesh, IPluginLog log)
     {
         this.windows = windows;
-        landing = new Landing(condition);
+        landing = new Landing(condition, objects, vnavmesh);
         this.config = config;
         this.controller = controller;
         this.deps = deps;
@@ -107,7 +108,7 @@ public sealed class AutoRetainerIntegration : ISwitchable, IDisposable
                 Phase.WaitingToStart => $"{Capitalise(what)} ready: waiting for the character to be free",
                 Phase.HandedOver => $"AutoRetainer is handling {what}",
                 _ when !controller.IsRunning => "Watching: acts while a run is going",
-                _ when DateTime.UtcNow < cooldownUntil => $"Watching (next check in {(cooldownUntil - DateTime.UtcNow).TotalSeconds:0}s)",
+                _ when DateTime.Now < cooldownUntil => $"Watching (next check in {(cooldownUntil - DateTime.Now).TotalSeconds:0}s)",
                 _ => "Watching for retainers and deployables",
             };
         }
@@ -162,7 +163,7 @@ public sealed class AutoRetainerIntegration : ISwitchable, IDisposable
 
     private void OnUpdate(IFramework _)
     {
-        var now = DateTime.UtcNow;
+        var now = DateTime.Now;
         readiness.Track(now);
 
         switch (phase)

@@ -17,6 +17,7 @@ public sealed class VnavmeshIpc
     private readonly ICallGateSubscriber<Vector3, bool, float, bool> moveCloseTo;
     private readonly ICallGateSubscriber<bool> navReady;
     private readonly ICallGateSubscriber<float> buildProgress;
+    private readonly ICallGateSubscriber<Vector3, bool, float, Vector3?> pointOnFloor;
     private readonly IPluginLog log;
 
     public VnavmeshIpc(IDalamudPluginInterface pi, IPluginLog log)
@@ -30,6 +31,7 @@ public sealed class VnavmeshIpc
         moveCloseTo = pi.GetIpcSubscriber<Vector3, bool, float, bool>("vnavmesh.SimpleMove.PathfindAndMoveCloseTo");
         navReady = pi.GetIpcSubscriber<bool>("vnavmesh.Nav.IsReady");
         buildProgress = pi.GetIpcSubscriber<float>("vnavmesh.Nav.BuildProgress");
+        pointOnFloor = pi.GetIpcSubscriber<Vector3, bool, float, Vector3?>("vnavmesh.Query.Mesh.PointOnFloor");
     }
 
     /// <summary>
@@ -46,6 +48,23 @@ public sealed class VnavmeshIpc
         {
             log.Warning("vnavmesh.SimpleMove.PathfindAndMoveCloseTo failed: {Message}", ex.Message);
             return false;
+        }
+    }
+
+    /// <summary>
+    /// The nearest ground a mount can land on, within <paramref name="halfExtentXZ"/> sideways of a point; null
+    /// when there's none, or vnavmesh isn't loaded or has no mesh.
+    /// </summary>
+    public Vector3? LandableGround(Vector3 near, float halfExtentXZ)
+    {
+        try
+        {
+            return pointOnFloor.InvokeFunc(near, false, halfExtentXZ);
+        }
+        catch (Exception ex)
+        {
+            log.Verbose("vnavmesh.Query.Mesh.PointOnFloor failed: {Message}", ex.Message);
+            return null;
         }
     }
 

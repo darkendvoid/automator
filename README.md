@@ -451,7 +451,7 @@ Ticked in Settings, and only while a run is going (Start pressed):
    and Pause / Resume are locked until the hold ends (Stop still works);
 3. it waits until the character is free: out of combat, not in a duty, cutscene, event or menu, not crafting,
    gathering, casting, jumping or flying, and standing still for a second. Caught in the air (paused between
-   gathering nodes), the character is landed with the mount's Dismount;
+   gathering nodes), the character is landed with the mount's Dismount (where the game won't land, over water say, it first flies to the nearest ground vnavmesh says can be landed on);
 4. it turns on AutoRetainer's single-character multi mode (`EnableSingleMultiMode`), which handles this
    character only and never logs in to others;
 5. it waits for AutoRetainer's `OnSingleMultiModeFinished`. Fallbacks: AutoRetainer idle with multi mode off

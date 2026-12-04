@@ -142,7 +142,7 @@ public sealed class Plugin : IDalamudPlugin
         Runner = new SequenceRunner(this);
         Controller.Select(Runner);
         AutoRetainer = new AutoRetainerIntegration(PluginInterface, Configuration, Controller, Dependencies,
-            Framework, Condition, ObjectTable, PlayerState, Windows, Log);
+            Framework, Condition, ObjectTable, PlayerState, Windows, Vnavmesh, Log);
         switchables.Add(Controller);
         switchables.Add(Dependencies);
         switchables.Add(AutoRetainer);

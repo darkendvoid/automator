@@ -71,6 +71,14 @@ public sealed unsafe class GameWindows
             closeTries = 0;
             reportedStuck = false;
         }
+        // Times from later than now (the clock was set back) would read as "just closed the gathering window"
+        // and hold every caller until the give-up.
+        if (now < lastCall)
+        {
+            lastAction = DateTime.MinValue;
+            closedGatheringAt = DateTime.MinValue;
+            tryingSince = null;
+        }
         lastCall = now;
         var waitingOn = Step(now);
         if (waitingOn == null)
