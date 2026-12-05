@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Automator.Core.GameData;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Plugin.Services;
@@ -456,6 +457,16 @@ public sealed unsafe class ShopScreens
             return Acted(now, "ending the conversation");
         }
         return InEvent ? "waiting for the conversation to end" : null;
+    }
+
+    /// <summary>The conditions set and the NPC windows shown, for the log when leaving takes a while.</summary>
+    public string Diagnose()
+    {
+        var flags = string.Join(", ", Enum.GetValues<ConditionFlag>().Where(f => f != ConditionFlag.None && condition[f]).Distinct());
+        var shown = ((string[])["SelectYesno", QuantityDialog, ItemDialog, "Shop", ScripWindow, "CollectablesShop", "ItemHistory",
+                "ItemSearchResult", "ItemSearch", SealWindow, "SelectIconString", "SelectString", "Talk"])
+            .Where(n => ui.Visible(n) != null).ToList();
+        return $"conditions: {flags}; windows: {(shown.Count == 0 ? "none" : string.Join(", ", shown))}";
     }
 
     private string Acted(DateTime now, string what)

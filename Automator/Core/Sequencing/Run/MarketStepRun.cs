@@ -64,6 +64,9 @@ public sealed unsafe class MarketStepRun : IStepRun
 
     private Phase phase;
     private DateTime phaseSince;
+    private bool reportedSlowLeave;
+    private static readonly TimeSpan SlowLeave = TimeSpan.FromSeconds(4);
+    private static readonly TimeSpan LeaveLimit = TimeSpan.FromSeconds(15);
     private DateTime nextAction;
     private DateTime lastRequest;
     private Task<Dictionary<uint, ItemPrices>>? pricing;
@@ -438,6 +441,7 @@ public sealed unsafe class MarketStepRun : IStepRun
         mismatches = 0;
         if (itemIndex >= trip.Items.Count)
         {
+            reportedSlowLeave = false;
             Enter(Phase.Leave, now);
             return;
         }
@@ -617,8 +621,17 @@ public sealed unsafe class MarketStepRun : IStepRun
 
     private StepOutcome TickLeave(DateTime now)
     {
-        Status = "Leaving the market board";
-        if (shops.Leave(now) != null && now - phaseSince < TimeSpan.FromSeconds(15)) return StepOutcome.Running;
+        var waiting = shops.Leave(now);
+        Status = waiting == null ? "Leaving the market board" : $"Leaving the market board: {waiting}";
+        if (waiting != null && now - phaseSince > SlowLeave && !reportedSlowLeave)
+        {
+            reportedSlowLeave = true;
+            pluginLog.Warning("Leaving the market board is taking a while: {What}; {State}", waiting, shops.Diagnose());
+        }
+        if (waiting != null && now - phaseSince < LeaveLimit) return StepOutcome.Running;
+        if (waiting != null) pluginLog.Warning("Gave up leaving the market board after {Seconds}s: {What}; {State}", LeaveLimit.TotalSeconds, waiting, shops.Diagnose());
+        else if (reportedSlowLeave) pluginLog.Information("Left the market board after {Seconds:0.0}s", (now - phaseSince).TotalSeconds);
+        reportedSlowLeave = false;
         tripIndex++;
         BeginTrip(now);
         return StepOutcome.Running;
