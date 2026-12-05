@@ -46,6 +46,12 @@ public sealed class GatherStepRun : IStepRun
     private readonly GatherBuddySettings settings;
     private DateTime? materiaSince;
 
+    /// <summary>Waited <see cref="MateriaLimit"/> for extraction already: don't wait (or warn) again.</summary>
+    private bool materiaGaveUp;
+
+    /// <summary>This step switched auto-gather on: only then does GatherBuddy Reborn extract materia for it.</summary>
+    private bool gathered;
+
     private readonly GatherBuddyIpc gbr;
     private readonly GatherListSource lists;
     private readonly string listName;
@@ -272,6 +278,7 @@ public sealed class GatherStepRun : IStepRun
 
     private void TurnOn(DateTime now)
     {
+        gathered = true;
         onSince = now;
         waitingSince = null;
         due = null;
@@ -301,9 +308,10 @@ public sealed class GatherStepRun : IStepRun
 
         // Gear at 100% spiritbond: GatherBuddy Reborn extracts the materia (when that's on) as soon as it's off the
         // node. Auto-gather stays on until that's done, or its window would be left open and block what comes next.
+        // It only extracts while auto-gathering: when the list was already complete, nothing will extract it here.
         var extracting = Materia.WindowOpen(ui);
-        var ready = extracting ? 0 : Materia.ReadyCount();
-        if (extracting || (ready > 0 && settings.ExtractsMateria))
+        var ready = extracting || !gathered ? 0 : Materia.ReadyCount();
+        if (!materiaGaveUp && (extracting || (ready > 0 && settings.ExtractsMateria)))
         {
             outOfWindowSince = null;
             if (materiaSince == null)
@@ -316,6 +324,7 @@ public sealed class GatherStepRun : IStepRun
                 Status = $"{listName} complete; GatherBuddy Reborn is extracting materia";
                 return StepOutcome.Running;
             }
+            materiaGaveUp = true;
             log(LogLevel.Warning, $"Materia extraction wasn't done after {MateriaLimit.TotalSeconds:0} seconds; going on");
         }
 
