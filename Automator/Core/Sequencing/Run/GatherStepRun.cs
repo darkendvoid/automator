@@ -76,6 +76,16 @@ public sealed class GatherStepRun : IStepRun
     /// </summary>
     private readonly Func<IStepRun> moveAway;
     private IStepRun? movingAway;
+
+    /// <summary>
+    /// Travelled away once already: when it sticks again, the game (or the server) won't let that node go, and only
+    /// restarting the game has cleared it. The character is taken away once more and the run stops.
+    /// </summary>
+    private bool movedAwayBefore;
+    private bool stopAfterMove;
+
+    /// <summary>Starts the message a run stops with when the game needs restarting (the plugin adds a notification).</summary>
+    public const string RestartNeeded = "Restart the game:";
     private long haveSum = -1;
     private long gainMark = -1;
     private DateTime? unstickSince;
@@ -273,7 +283,13 @@ public sealed class GatherStepRun : IStepRun
                         log(LogLevel.Info, "The stuck gathering state cleared; carrying on.");
                         return StepOutcome.Running;
                     }
-                    log(LogLevel.Info, "The stuck gathering state cleared; travelling away before gathering again so the same node isn't used again at once.");
+                    if (movedAwayBefore)
+                    {
+                        stopAfterMove = true;
+                        log(LogLevel.Warning, "The character got stuck at a gathering point again after travelling away; travelling away once more, then stopping the run.");
+                    }
+                    else
+                        log(LogLevel.Info, "The stuck gathering state cleared; travelling away before gathering again so the same node isn't used again at once.");
                     BeginMoveAway(now);
                     return StepOutcome.Running;
                 }
@@ -288,8 +304,8 @@ public sealed class GatherStepRun : IStepRun
             if (now - since > UnstickLimit)
             {
                 windows.LogGameState("Clearing the stuck gathering state gave up");
-                Message = "The game kept the character in its gathering state with no gathering window open (nothing can move, " +
-                          "teleport or log out like that), and nothing Automator tried cleared it. Stopping the run.";
+                Message = $"{RestartNeeded} the game kept the character stuck gathering with no gathering window open (nothing can " +
+                          "move, teleport or log out like that), and nothing Automator tried cleared it. Only restarting the game has fixed this.";
                 return Finish(StepOutcome.Failed);
             }
             Status = $"{listName}: clearing a stuck gathering state ({doing ?? "waiting"})";
@@ -429,7 +445,16 @@ public sealed class GatherStepRun : IStepRun
             return StepOutcome.Running;
         }
         movingAway = null;
+        movedAwayBefore = true;
         windows.MovedAwayFromStuckNode();
+        if (stopAfterMove)
+        {
+            Message = $"{RestartNeeded} the character got stuck gathering at the same node again after travelling away and back " +
+                      "(it can't move, teleport or log out while stuck). Automator cleared it and " +
+                      (outcome == StepOutcome.Failed ? "tried to travel away" : "travelled away") +
+                      ", but gathering there will stick again until the game is restarted.";
+            return Finish(StepOutcome.Failed);
+        }
         if (outcome == StepOutcome.Failed)
             log(LogLevel.Warning, $"Couldn't travel away from the node that got stuck ({trip.Message ?? "no reason given"}); gathering again from here.");
         else

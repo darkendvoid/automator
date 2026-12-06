@@ -34,6 +34,7 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static IFramework Framework { get; private set; } = null!;
     [PluginService] internal static IChatGui ChatGui { get; private set; } = null!;
     [PluginService] internal static ICondition Condition { get; private set; } = null!;
+    [PluginService] internal static INotificationManager Notifications { get; private set; } = null!;
     [PluginService] internal static IObjectTable ObjectTable { get; private set; } = null!;
     [PluginService] internal static IPlayerState PlayerState { get; private set; } = null!;
     [PluginService] internal static IDataManager DataManager { get; private set; } = null!;
@@ -320,6 +321,25 @@ public sealed class Plugin : IDalamudPlugin
         catch (System.Exception ex)
         {
             Log.Warning(ex, "Reading the game state after an error failed");
+        }
+        if (error.StartsWith(Automator.Core.Sequencing.Run.GatherStepRun.RestartNeeded, System.StringComparison.Ordinal))
+        {
+            // Said everywhere, whatever the chat setting: the run can't go on until the game is restarted.
+            ChatGui.PrintError($"Automator stopped. {error}", "Automator");
+            try
+            {
+                Notifications.AddNotification(new Dalamud.Interface.ImGuiNotification.Notification
+                {
+                    Title = "Automator: restart the game",
+                    Content = error,
+                    Type = Dalamud.Interface.ImGuiNotification.NotificationType.Error,
+                    InitialDuration = System.TimeSpan.FromMinutes(30),
+                });
+            }
+            catch (System.Exception ex)
+            {
+                Log.Warning(ex, "Showing the restart notification failed");
+            }
         }
         if (!Configuration.LogoutOnError || !IsEnabled) return;
         ChatGui.PrintError("Logging out because the run stopped with an error (Log out on error is on).", "Automator");
