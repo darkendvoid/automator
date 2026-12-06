@@ -8,6 +8,7 @@ using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
 using FFXIVClientStructs.FFXIV.Client.Game.Event;
+using EventHandler = FFXIVClientStructs.FFXIV.Client.Game.Event.EventHandler;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 
@@ -259,19 +260,17 @@ public sealed unsafe class GameWindows
         forceEnds++;
         nextNudge = now + NudgeGap;
         lastAction = now;
-        var go = (GameObjectStruct*)node.Address;
-        var handler = go->EventHandler;
-        if (handler == null || handler->Info.EventId.ContentId != EventHandlerContent.GatheringPoint)
+        var handler = GatheringHandler(node, out var found);
+        if (handler == null)
         {
-            log.Warning("Can't end the stuck gathering at {Node}: it has no gathering event handler ({Handler})",
-                node.Name.TextValue, handler == null ? "none" : handler->Info.EventId.ContentId.ToString());
+            log.Warning("Can't end the stuck gathering at {Node}: no gathering event handler found ({Found})", node.Name.TextValue, found);
             forceEnds = ForceEnds.Length;
             return null;
         }
         var gp = (GatheringPointEventHandler*)handler;
-        log.Warning("Stuck gathering at {Node}: {What} (try {Try} of {Max}). Handler: event {Event:X}, scene {Scene}, flags {Flags}, lua {Lua}, " +
+        log.Warning("Stuck gathering at {Node}: {What} (try {Try} of {Max}). Handler ({Found}): event {Event:X}, scene {Scene}, flags {Flags}, lua {Lua}, " +
                     "type {Type}, remaining {Remaining}/{Count}; conditions: {Conditions}",
-            node.Name.TextValue, what, forceEnds, ForceEnds.Length, (uint)handler->Info.EventId, handler->Scene, handler->SceneFlags,
+            node.Name.TextValue, what, forceEnds, ForceEnds.Length, found, (uint)handler->Info.EventId, handler->Scene, handler->SceneFlags,
             handler->LuaStatus, handler->EventType, gp->RemainingCount, gp->Count, ActiveConditions());
         switch (forceEnds)
         {
@@ -287,6 +286,60 @@ public sealed unsafe class GameWindows
         }
         return $"{what} at the gathering point";
     }
+
+    /// <summary>
+    /// The gathering point event handler the character is stuck in, and where it was found (for the log): the node's
+    /// own, the one its event id names, or among all the game's gathering point handlers, the one with a scene going
+    /// for the character or this node.
+    /// </summary>
+    private EventHandler* GatheringHandler(IGameObject node, out string found)
+    {
+        var go = (GameObjectStruct*)node.Address;
+        if (IsGathering(go->EventHandler))
+        {
+            found = "the node's own";
+            return go->EventHandler;
+        }
+        var fw = EventFramework.Instance();
+        if (fw == null)
+        {
+            found = "no event framework";
+            return null;
+        }
+        var id = (uint)go->EventId;
+        var byId = id != 0 ? fw->GetEventHandlerById(id) : null;
+        if (IsGathering(byId))
+        {
+            found = $"by the node's event id {id:X}";
+            return byId;
+        }
+
+        var me = objects.LocalPlayer;
+        var player = me == null ? null : (GameObjectStruct*)me.Address;
+        EventHandler* best = null;
+        var bestScore = 0;
+        var seen = new List<string>();
+        foreach (ref var pair in fw->EventHandlerModule.EventHandlerMap)
+        {
+            var h = pair.Item2.Value;
+            if (!IsGathering(h)) continue;
+            var score = (h->SceneGameObject == go || h->EventGameObject == go ? 4 : 0)
+                        + (player != null && h->SceneGameObject == player ? 2 : 0)
+                        + (h->Scene != 0 || h->SceneGameObject != null ? 1 : 0);
+            if (score > 0)
+                seen.Add($"{(uint)h->Info.EventId:X} (scene {h->Scene}, scene object {(h->SceneGameObject == null ? "none" : h->SceneGameObject == player ? "the character" : h->SceneGameObject == go ? "the node" : "other")}, lua {h->LuaStatus})");
+            if (score > bestScore)
+            {
+                best = h;
+                bestScore = score;
+            }
+        }
+        var summary = $"node event id {id:X}; gathering handlers in a scene: {(seen.Count == 0 ? "none" : string.Join(", ", seen))}";
+        found = best == null ? summary : $"from the handler list; {summary}";
+        return best;
+    }
+
+    private static bool IsGathering(EventHandler* h) => h != null && h->Info.EventId.ContentId == EventHandlerContent.GatheringPoint;
 
     private IGameObject? NearestGatheringPoint()
     {
