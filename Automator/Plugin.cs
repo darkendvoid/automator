@@ -1,3 +1,4 @@
+using Dalamud.Game.ClientState.Conditions;
 using System.Collections.Generic;
 using System.Linq;
 using Automator.Core;
@@ -88,6 +89,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         Configuration = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
         DebugLog.Init(Log, () => Configuration.DebugLogging);
+        Condition.ConditionChange += OnConditionChange;
         Version = typeof(Plugin).Assembly.GetName().Version?.ToString(3) ?? "?";
 
         Controller = new AutomationController(Framework, Log);
@@ -324,6 +326,32 @@ public sealed class Plugin : IDalamudPlugin
         Logout.Begin();
     }
 
+    /// <summary>Game states worth a line in a debug log when they change: the ones a stuck character shows.</summary>
+    private static readonly System.Collections.Generic.HashSet<ConditionFlag> TracedConditions =
+    [
+        ConditionFlag.Gathering, ConditionFlag.ExecutingGatheringAction, (ConditionFlag)85, ConditionFlag.Fishing,
+        ConditionFlag.OccupiedInEvent, ConditionFlag.OccupiedInQuestEvent, ConditionFlag.Occupied, ConditionFlag.Occupied30,
+        ConditionFlag.Occupied33, ConditionFlag.Occupied38, ConditionFlag.Occupied39, ConditionFlag.BetweenAreas,
+    ];
+
+    private int conditionLines;
+    private System.DateTime conditionMinute;
+
+    /// <summary>Debug Logging: changes to <see cref="TracedConditions"/>, at most 30 lines a minute.</summary>
+    private void OnConditionChange(ConditionFlag flag, bool value)
+    {
+        if (!TracedConditions.Contains(flag) || !DebugLog.On) return;
+        var now = System.DateTime.UtcNow;
+        if (now - conditionMinute > System.TimeSpan.FromMinutes(1))
+        {
+            if (conditionLines > 30) DebugLog.Write("Condition changes: {Count} more in the last minute not written", conditionLines - 30);
+            conditionMinute = now;
+            conditionLines = 0;
+        }
+        if (++conditionLines > 30) return;
+        DebugLog.Write("Condition {Flag} {State}", flag, value ? "on" : "off");
+    }
+
     private void OnStateChanged(RunState state, string reason)
     {
         // A run stopped by hand is often stopped because it looked stuck: note what the game was doing.
@@ -386,6 +414,7 @@ public sealed class Plugin : IDalamudPlugin
         PluginInterface.UiBuilder.OpenConfigUi -= OpenSettings;
         CommandManager.RemoveHandler(CommandName);
         ItemMenu.Disable();
+        Condition.ConditionChange -= OnConditionChange;
         Controller.StateChanged -= OnStateChanged;
         Controller.Failed -= OnFailed;
         // The run first: stopping its step may start leaving a bell or a shop, which needs the helpers below.

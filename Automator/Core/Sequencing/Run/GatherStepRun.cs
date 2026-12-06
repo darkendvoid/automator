@@ -61,6 +61,14 @@ public sealed class GatherStepRun : IStepRun
     /// </summary>
     private static readonly TimeSpan NoGainStuckAfter = TimeSpan.FromMinutes(2);
     private DateTime? noGainSince;
+
+    /// <summary>The gathering state can drop for a moment and come straight back: gaps shorter than this don't count.</summary>
+    private static readonly TimeSpan GatheringGap = TimeSpan.FromSeconds(5);
+    private DateTime lastGatheringAt = DateTime.MinValue;
+
+    /// <summary>A cleared stuck state has to stay clear this long before auto-gather goes back on.</summary>
+    private static readonly TimeSpan ClearSettle = TimeSpan.FromSeconds(5);
+    private DateTime? clearSince;
     private long haveSum = -1;
     private long gainMark = -1;
     private DateTime? unstickSince;
@@ -240,10 +248,22 @@ public sealed class GatherStepRun : IStepRun
             var doing = windows.CloseCraftingAndGathering(now);
             if (!condition[ConditionFlag.Gathering] && !condition[ConditionFlag.ExecutingGatheringAction])
             {
-                log(LogLevel.Info, "The stuck gathering state cleared; carrying on.");
-                stuckSince = unstickSince = null;
-                if (completeAt == null) TurnOn(now);
+                // It can clear for a moment and come back: wait until it stays clear before gathering again.
+                clearSince ??= now;
+                if (now - clearSince >= ClearSettle)
+                {
+                    log(LogLevel.Info, "The stuck gathering state cleared; carrying on.");
+                    stuckSince = unstickSince = clearSince = null;
+                    if (completeAt == null) TurnOn(now);
+                    return StepOutcome.Running;
+                }
+                Status = $"{listName}: the stuck gathering state cleared; making sure it stays clear";
                 return StepOutcome.Running;
+            }
+            if (clearSince != null)
+            {
+                windows.LogGameState("The stuck gathering state came back after clearing");
+                clearSince = null;
             }
             if (now - since > UnstickLimit)
             {
@@ -258,11 +278,14 @@ public sealed class GatherStepRun : IStepRun
         // Gathering with nothing gained: the clock restarts whenever a list item's count changes or the state ends.
         var inGathering = (condition[ConditionFlag.Gathering] || condition[ConditionFlag.ExecutingGatheringAction])
                           && !condition[ConditionFlag.Fishing];
-        if (!inGathering || haveSum != gainMark)
+        if (inGathering) lastGatheringAt = now;
+        var notGathering = now - lastGatheringAt > GatheringGap;
+        if (notGathering || haveSum != gainMark)
         {
             gainMark = haveSum;
-            noGainSince = inGathering ? now : null;
+            noGainSince = notGathering ? null : now;
         }
+        else noGainSince ??= now;
 
         if (windows.GatheringWithoutWindow()) stuckSince ??= now;
         else stuckSince = null;
