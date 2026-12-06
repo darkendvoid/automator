@@ -219,13 +219,15 @@ public sealed class AutomationController : ISwitchable, IDisposable
 
     private static readonly System.Text.RegularExpressions.Regex Numbers = new(@"\d[\d.,:%]*", System.Text.RegularExpressions.RegexOptions.Compiled);
     private static readonly TimeSpan StatusRepeat = TimeSpan.FromSeconds(30);
-    private readonly Dictionary<string, DateTime> statusSeen = new();
+    private static readonly TimeSpan StatusHeartbeat = TimeSpan.FromMinutes(5);
+    private readonly Dictionary<string, (DateTime Seen, DateTime Logged)> statusSeen = new();
     private string? lastStatusShape;
 
     /// <summary>
     /// Debug Logging: each new status ("Walking to the summoning bell (12 y)") once, so the log shows what a step was
-    /// doing between its start and end. Counts and distances don't make a status new; one seen again within half a
-    /// minute isn't repeated, so two statuses taking turns don't flood the log.
+    /// doing between its start and end. Counts and distances don't make a status new. Statuses that keep taking turns
+    /// (another plugin's "Moving to node" / "Gathering") are written again only after half a minute without them, or
+    /// every few minutes while they go on, so a long step can't flood the log.
     /// </summary>
     private void TraceStatus()
     {
@@ -235,10 +237,10 @@ public sealed class AutomationController : ISwitchable, IDisposable
         if (shape == lastStatusShape) return;
         lastStatusShape = shape;
         var now = DateTime.UtcNow;
-        if (statusSeen.TryGetValue(shape, out var at) && now - at < StatusRepeat) return;
+        var write = !statusSeen.TryGetValue(shape, out var last) || now - last.Seen >= StatusRepeat || now - last.Logged >= StatusHeartbeat;
         if (statusSeen.Count > 500) statusSeen.Clear();
-        statusSeen[shape] = now;
-        DebugLog.Write("Status: {Status}", status);
+        statusSeen[shape] = (now, write ? now : last.Logged);
+        if (write) DebugLog.Write("Status: {Status}", status);
     }
 
     /// <summary>An automation that throws is stopped rather than taking the plugin down.</summary>

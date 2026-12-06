@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Automator.Core.GameData;
+using Automator.Core.Lists;
 using Automator.Core.Selling;
 using Automator.Integrations.Vnavmesh;
 using Dalamud.Game.ClientState.Objects.Enums;
@@ -557,6 +558,7 @@ public sealed unsafe class SellStepRun : IStepRun
     private static void OpenItemMenu(BagSlot slot)
     {
         var inventory = AgentModule.Instance()->GetAgentByInternalId(AgentId.Inventory);
+        ItemContextMenu.OpeningOwnMenu();
         AgentInventoryContext.Instance()->OpenForItemSlot(slot.Container, slot.Slot, 0, inventory->GetAddonId());
     }
 

@@ -33,6 +33,10 @@ public sealed unsafe class ItemContextMenu : ISwitchable
     private readonly IChatGui chat;
     private readonly IPluginLog log;
 
+    /// <summary>Menus Automator opens itself (the Sell step's item menus) get no entries and no log line.</summary>
+    private static readonly TimeSpan OwnMenuWindow = TimeSpan.FromSeconds(1);
+    private static DateTime ownMenuAt = DateTime.MinValue;
+
     private ulong lastHovered;
     private DateTime hoverEndedAt = DateTime.MinValue;
 
@@ -47,6 +51,9 @@ public sealed unsafe class ItemContextMenu : ISwitchable
     }
 
     public bool IsEnabled { get; private set; }
+
+    /// <summary>Call just before Automator opens an item menu itself, so it's left as the game made it.</summary>
+    public static void OpeningOwnMenu() => ownMenuAt = DateTime.UtcNow;
 
     public void Enable()
     {
@@ -73,6 +80,7 @@ public sealed unsafe class ItemContextMenu : ISwitchable
     private void OnMenuOpened(IMenuOpenedArgs args)
     {
         if (!plugin.Configuration.ItemContextMenu) return;
+        if (DateTime.UtcNow - ownMenuAt < OwnMenuWindow) return;
         try
         {
             var (raw, source) = ItemFor(args);
