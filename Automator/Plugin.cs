@@ -40,6 +40,7 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static IGameGui GameGui { get; private set; } = null!;
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
     [PluginService] internal static IMarketBoard MarketBoard { get; private set; } = null!;
+    [PluginService] internal static IContextMenu ContextMenu { get; private set; } = null!;
 
     public Configuration Configuration { get; }
     public AutomationController Controller { get; }
@@ -69,6 +70,7 @@ public sealed class Plugin : IDalamudPlugin
     public CollectableScreens Collectables { get; }
     public MarketScreens Market { get; }
     public ShopExit ShopExit { get; }
+    public ItemContextMenu ItemMenu { get; }
 
     public GamePrompts Prompts { get; }
     public SequenceRunner Runner { get; }
@@ -85,6 +87,7 @@ public sealed class Plugin : IDalamudPlugin
     public Plugin()
     {
         Configuration = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+        DebugLog.Init(Log, () => Configuration.DebugLogging);
         Version = typeof(Plugin).Assembly.GetName().Version?.ToString(3) ?? "?";
 
         Controller = new AutomationController(Framework, Log);
@@ -146,6 +149,8 @@ public sealed class Plugin : IDalamudPlugin
         switchables.Add(Controller);
         switchables.Add(Dependencies);
         switchables.Add(AutoRetainer);
+        ItemMenu = new ItemContextMenu(this, ContextMenu, GameGui, DataManager, ChatGui, Log);
+        switchables.Add(ItemMenu);
         if (Configuration.Enabled)
             switchables.ForEach(s => s.Enable());
 
@@ -165,6 +170,37 @@ public sealed class Plugin : IDalamudPlugin
     }
 
     public void SaveConfig() => PluginInterface.SavePluginConfig(Configuration);
+
+    /// <summary>
+    /// Debug Logging: the versions, other plugins and settings a run starts with, so a log sent in with a problem says
+    /// what it ran on.
+    /// </summary>
+    public unsafe void LogEnvironment(string why)
+    {
+        if (!DebugLog.On) return;
+        try
+        {
+            var fw = FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.Instance();
+            DebugLog.Write("{Why}: Automator {Version}, game {Game}, client language {Language}, Dalamud API {Api}",
+                why, Version, fw == null ? "?" : fw->GameVersionString, ClientState.ClientLanguage, PluginInterface.Manifest.DalamudApiLevel);
+            var plugins = PluginInterface.InstalledPlugins
+                .Where(p => p.IsLoaded)
+                .OrderBy(p => p.InternalName, System.StringComparer.OrdinalIgnoreCase)
+                .Select(p => $"{p.InternalName} {p.Version}");
+            DebugLog.Write("Plugins loaded: {Plugins}", string.Join(", ", plugins));
+            var settings = typeof(Configuration).GetProperties()
+                .Where(p => p.CanRead && p.GetIndexParameters().Length == 0
+                            && (p.PropertyType.IsPrimitive || p.PropertyType.IsEnum || p.PropertyType == typeof(string))
+                            && p.Name != nameof(Configuration.SequenceSnapshot))
+                .Select(p => $"{p.Name}={p.GetValue(Configuration)}");
+            DebugLog.Write("Settings: {Settings}; Custom Location: {Custom}", string.Join(", ", settings),
+                Configuration.CustomLocation?.Describe(DataManager) ?? "none");
+        }
+        catch (System.Exception ex)
+        {
+            DebugLog.Write(ex, "Writing the versions and settings to the log failed");
+        }
+    }
 
     /// <summary>The vendor catalog and the item list have been read (in the background, after loading).</summary>
     public bool GameDataReady => Vendors.IsReady && Items.IsReady;
@@ -270,9 +306,18 @@ public sealed class Plugin : IDalamudPlugin
         SaveConfig();
     }
 
-    /// <summary>A run stopped with an error: log out if Settings says so.</summary>
+    /// <summary>A run stopped with an error: note what the game was doing (always), and log out if Settings says so.</summary>
     private void OnFailed(string error)
     {
+        try
+        {
+            Log.Warning("Run stopped with an error: {Error}. Status was: {Status}. Game state: {State}",
+                error, Controller.StatusAtStop, GameSnapshot.Describe(Condition, ClientState, ObjectTable, DataManager));
+        }
+        catch (System.Exception ex)
+        {
+            Log.Warning(ex, "Reading the game state after an error failed");
+        }
         if (!Configuration.LogoutOnError || !IsEnabled) return;
         ChatGui.PrintError("Logging out because the run stopped with an error (Log out on error is on).", "Automator");
         Logout.Begin();
@@ -326,6 +371,7 @@ public sealed class Plugin : IDalamudPlugin
         PluginInterface.UiBuilder.OpenMainUi -= ToggleMainWindow;
         PluginInterface.UiBuilder.OpenConfigUi -= OpenSettings;
         CommandManager.RemoveHandler(CommandName);
+        ItemMenu.Disable();
         Controller.StateChanged -= OnStateChanged;
         Controller.Failed -= OnFailed;
         // The run first: stopping its step may start leaving a bell or a shop, which needs the helpers below.

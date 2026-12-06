@@ -134,8 +134,11 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Print start, pause and stop messages to chat.</summary>
     public bool ChatNotifications { get; set; } = true;
 
-    /// <summary>Also write the Activity stream to the Dalamud log (/xllog), to look at a run afterwards.</summary>
+    /// <summary>Also write the Activity stream, and extra [Debug] detail, to the Dalamud log (/xllog), to look at a run afterwards.</summary>
     public bool DebugLogging { get; set; }
+
+    /// <summary>"Add to Sell list" / "Add to Buy list" in the game's right-click menus for items.</summary>
+    public bool ItemContextMenu { get; set; }
 
     /// <summary>
     /// Collectable turn-in at a scrip's cap, with nothing left to spend it on: keep those collectables and carry on

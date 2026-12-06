@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using Dalamud.Plugin.Services;
 
@@ -77,6 +78,9 @@ public sealed class AutomationController : ISwitchable, IDisposable
     public string? HoldReason { get; private set; }
 
     public bool IsHeld => HoldReason != null;
+
+    /// <summary>What the status said just before the run last stopped, for the log when it stopped with an error.</summary>
+    public string StatusAtStop { get; private set; } = "";
 
     public string Status => State switch
     {
@@ -197,6 +201,7 @@ public sealed class AutomationController : ISwitchable, IDisposable
     private void StopInternal(string reason, LogLevel level)
     {
         if (!IsActive) return;
+        StatusAtStop = Status;
         HoldReason = null;
         State = RunState.Stopped;
         elapsed.Stop();
@@ -209,6 +214,31 @@ public sealed class AutomationController : ISwitchable, IDisposable
     {
         if (State != RunState.Running || Selected == null) return;
         Safely(() => Selected.Tick(this));
+        TraceStatus();
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex Numbers = new(@"\d[\d.,:%]*", System.Text.RegularExpressions.RegexOptions.Compiled);
+    private static readonly TimeSpan StatusRepeat = TimeSpan.FromSeconds(30);
+    private readonly Dictionary<string, DateTime> statusSeen = new();
+    private string? lastStatusShape;
+
+    /// <summary>
+    /// Debug Logging: each new status ("Walking to the summoning bell (12 y)") once, so the log shows what a step was
+    /// doing between its start and end. Counts and distances don't make a status new; one seen again within half a
+    /// minute isn't repeated, so two statuses taking turns don't flood the log.
+    /// </summary>
+    private void TraceStatus()
+    {
+        if (!DebugLog.On) return;
+        var status = Status;
+        var shape = Numbers.Replace(status, "#");
+        if (shape == lastStatusShape) return;
+        lastStatusShape = shape;
+        var now = DateTime.UtcNow;
+        if (statusSeen.TryGetValue(shape, out var at) && now - at < StatusRepeat) return;
+        if (statusSeen.Count > 500) statusSeen.Clear();
+        statusSeen[shape] = now;
+        DebugLog.Write("Status: {Status}", status);
     }
 
     /// <summary>An automation that throws is stopped rather than taking the plugin down.</summary>

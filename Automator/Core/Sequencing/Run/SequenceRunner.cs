@@ -124,6 +124,8 @@ public sealed class SequenceRunner : IAutomation
             c.Stop(problems.Count == 1 ? $"Can't start: {problems[0]}" : $"Can't start: {problems.Count} problems (see the Dashboard log)");
             return;
         }
+        plugin.LogEnvironment($"Run start ({Name})");
+        DebugLog.Write("Sequence: {Steps}", Outline(nodes));
         frames.Add(new Frame(nodes, null, DateTime.Now));
         round = 1;
         CountRun(c);
@@ -351,6 +353,8 @@ public sealed class SequenceRunner : IAutomation
         step = run;
         stepNode = node;
         stepStartedAt = now;
+        DebugLog.Write("Step start: {Step} (type {Type}, choice {Choice}, round {Round})", StepName(node), node.StepType,
+            node.ParameterLabel ?? node.Parameter ?? "none", round);
         var choice = node.ParameterLabel ?? (node.StepType == "wait" ? $"{WaitStepRun.SecondsOf(node)} seconds" : null);
         c.Activity.Add(LogLevel.Info, string.IsNullOrEmpty(choice) ? StepName(node) : $"{StepName(node)}: {choice}");
         run.Start(now);
@@ -414,6 +418,7 @@ public sealed class SequenceRunner : IAutomation
 
         c.Stats.EndPass();
         c.Activity.Add(LogLevel.Info, $"Run Sequence: now running \"{name}\"");
+        DebugLog.Write("Sequence: {Steps}", Outline(plugin.Configuration.Sequence.Nodes));
         step = null;
         stepNode = null;
         frames.Clear();
@@ -605,6 +610,8 @@ public sealed class SequenceRunner : IAutomation
         }
         var ended = step!;
         var message = ended.Message;
+        DebugLog.Write("Step end: {Step} → {Outcome} after {Duration:hh\\:mm\\:ss}; last status \"{Status}\"; message: {Message}",
+            stepNode == null ? "?" : StepName(stepNode), outcome, now - stepStartedAt, ended.Status, message ?? "none");
         step = null;
         stepNode = null;
         waitForCharacter = true;
@@ -786,6 +793,12 @@ public sealed class SequenceRunner : IAutomation
         if (!plugin.Vendors.IsReady)
             problems.Add("Buy: the vendor list is still loading; try again in a few seconds.");
     }
+
+    /// <summary>The blocks in order, loops with their contents in brackets, for the debug log.</summary>
+    private static string Outline(IEnumerable<SequenceNode> blocks)
+        => string.Join(", ", blocks.Select(n => n.Children.Count > 0
+            ? $"{StepName(n)} [{Outline(n.Children)}]"
+            : (n.ParameterLabel ?? n.Parameter) is { } p ? $"{StepName(n)} ({p})" : StepName(n)));
 
     private static IEnumerable<SequenceNode> All(IEnumerable<SequenceNode> nodes)
         => nodes.SelectMany(n => All(n.Children).Prepend(n));

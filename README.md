@@ -55,7 +55,7 @@ tab, gets a scroll bar only when its content doesn't fit. The title bar button s
   - *General*: *Chat messages on start, pause and stop*, *Clear Activity on Start* (empties the Activity log
     when you press Start or use `/automator start`; not on a Run Sequence hand-over or a one-off Sell / Buy run),
     *Log out on error*, *At the scrip cap, keep collectables
-    and carry on*, *Collectable turn-in location* (Nearest, or a named appraiser; also where scrips are spent), *Debug Logging* (also write the Activity stream to the Dalamud log, marked `[Activity]`),
+    and carry on*, *Collectable turn-in location* (Nearest, or a named appraiser; also where scrips are spent), *Debug Logging* (also write the Activity stream to the Dalamud log, marked `[Activity]`, plus `[Debug]` detail: versions, other plugins and settings at each start, each step's start, end, result and time, status changes, and problems talking to other plugins; turn it on when reporting a problem and send `dalamud.log`), *Add to Sell / Buy list in item right-click menus* (see below),
     *Wait for timed nodes up to* (minutes, for Gather), *Teleport Prior To Crafting* (a checkbox and where to: FC
     Workshop, FC House or *Custom Location*: a spot recorded with *Record current location*, shown as its zone and
     map coordinates, with a *Mount* drop-down of the character's mounts, Mount Roulette by default), and under a *Floating window* heading, *Show floating window* and *Lock position*.
@@ -103,6 +103,8 @@ main window's title bar button.
 
 | Path | What's there |
 | --- | --- |
+| `Core/DebugLog.cs` | `[Debug]` lines written only with Debug Logging on (repeating ones throttled), and the game-state line written whenever a run stops with an error |
+| `Core/Lists/ItemContextMenu.cs` | *Add to Sell / Buy list* in the game's item right-click menus: which item (inventory slot, the window's agent, or the hovered item) and adding it |
 | `Core/ISwitchable.cs` | what the Enabled switch drives: `Enable()` hooks a part up, `Disable()` stops it and removes its handlers |
 | `Core/AutomationController.cs`, `Core/IAutomation.cs` | Start / Pause / Resume / Stop (Start refused while required plugins are missing), holds for the AutoRetainer hand-over, the activity log and elapsed time; ticks the sequence runner every frame |
 | `Core/IAutomation.cs` | what the controller runs (the sequence runner): `OnStart`, `Tick`, `OnPause`, `OnResume`, `OnStop`, `Status` |
@@ -300,6 +302,19 @@ There can be several Sell lists. The bar on top picks the one the tab shows (and
 follow the tab use), and has **New**, **Duplicate** (a copy of the list in use, switched to), **Rename** and **Delete**
 (Ctrl+click; the last list stays). Drag a row by its grip (⋮ on the left) to move it up or down. Lists are saved with the configuration as they're edited. The single Sell list
 of earlier versions becomes the first, "Sell list".
+
+Lists can be changed while a run is going: rows added, edited, removed or moved, and lists made, renamed or switched. A step
+takes its list as it is when the step starts, so a change is used the next time a step with that list starts (the step
+running already keeps what it started with). *Sell now* / *Buy now* and *Delete* wait until the run stops.
+
+**Right-click menus** (Settings → General, *Add to Sell / Buy list in item right-click menus*, off by default): right-clicking an
+item in the game shows *Add to Sell list "…"* and *Add to Buy list "…"*, marked with a boxed A, wherever the game's
+menu is for an item: your bags, armoury, saddlebags and retainers, item links in chat, the crafting and gathering logs,
+recipe trees, the market board search and other item lists (elsewhere it uses the item the mouse was over as the menu
+opened). The item goes on the list shown on the Sell or Buy tab: Sell to an NPC vendor (or the market, for an item with no
+vendor price); Buy from an NPC when one sells it, else the market board, topped up to 99. Sell is offered for items a
+vendor buys or the market board takes, Buy for items an NPC sells or the market board has; an item already on the list
+shows as *On … list* instead. Chat confirms each one.
 
 A list of items, one row each: **Item** (searchable, like the While loop's item picker), **Item ID** (filled in),
 **Sell to** (NPC or Market), and for Market items an **Amount** and a **Price (each)** in gil. *In bags* shows how

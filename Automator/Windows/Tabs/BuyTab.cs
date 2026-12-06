@@ -27,7 +27,8 @@ public sealed class BuyTab : ITab
     public BuyTab(Plugin plugin)
     {
         this.plugin = plugin;
-        lists = new ListBar<BuyListData>(plugin.BuyLists, "buy", m => plugin.Controller.Activity.Add(Core.LogLevel.Info, m));
+        lists = new ListBar<BuyListData>(plugin.BuyLists, "buy", m => plugin.Controller.Activity.Add(Core.LogLevel.Info, m),
+            () => plugin.Controller.IsActive);
         buyable = id => plugin.Vendors.IsBuyable(id);
     }
 
@@ -38,22 +39,18 @@ public sealed class BuyTab : ITab
     public void Draw()
     {
         var running = plugin.Controller.IsActive;
-        using (ImRaii.Disabled(running))
-        {
-            lists.Draw();
-            ImGui.Spacing();
-            DrawToolbar();
-        }
+        lists.Draw();
+        ImGui.Spacing();
+        DrawToolbar(running);
         if (running)
-            ImGui.TextColored(Theme.Accent, "Running. Stop to change or switch the Buy list.");
+            ImGui.TextColored(Theme.Accent, "Running: changes here are used the next time a step uses this Buy list (the step running now keeps the list it started with).");
         if (!plugin.Vendors.IsReady)
             ImGui.TextDisabled("Reading the vendor list...");
         ImGui.Spacing();
-        using (ImRaii.Disabled(running))
-            DrawTable();
+        DrawTable();
     }
 
-    private void DrawToolbar()
+    private void DrawToolbar(bool running)
     {
         if (Widgets.IconLabelButton(FontAwesomeIcon.Plus, "Add item", Vector2.Zero))
         {
@@ -61,14 +58,14 @@ public sealed class BuyTab : ITab
             plugin.SaveConfig();
         }
         ImGui.SameLine();
-        var canBuy = plugin.BuyLists.Active.Items.Any(e => e.ItemId != 0) && plugin.IsEnabled && plugin.Vendors.IsReady;
+        var canBuy = plugin.BuyLists.Active.Items.Any(e => e.ItemId != 0) && plugin.IsEnabled && plugin.Vendors.IsReady && !running;
         using (ImRaii.Disabled(!canBuy))
         {
             if (Widgets.IconLabelButton(FontAwesomeIcon.ShoppingCart, "Buy now", Vector2.Zero, ButtonKind.Accent))
                 plugin.Runner.RunOnce(plugin.Controller, SequenceNode.NewStep("buy"));
         }
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip("Run the Buy action once, now. The Buy step in a sequence does the same each time it runs.");
+            ImGui.SetTooltip(running ? "A run is going: stop it first to run this on its own." : "Run the Buy action once, now. The Buy step in a sequence does the same each time it runs.");
 
         ImGui.SameLine();
         ImGui.AlignTextToFramePadding();
@@ -278,7 +275,7 @@ public sealed class BuyTab : ITab
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("Remove");
         }
 
-        if (reorder.Apply(list, e => e.Id, plugin.Controller.IsActive))
+        if (reorder.Apply(list, e => e.Id))
             plugin.SaveConfig();
 
         if (remove is { } r && !reorder.Dragging)

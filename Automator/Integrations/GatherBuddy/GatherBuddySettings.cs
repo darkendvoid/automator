@@ -1,3 +1,4 @@
+using Automator.Core;
 using System;
 using System.IO;
 using System.Text.Json;
@@ -50,6 +51,7 @@ public sealed class GatherBuddySettings
         catch (Exception ex)
         {
             log.Debug(ex, "Reading GatherBuddy Reborn's settings failed");
+            DebugLog.Throttled(ex, "Reading GatherBuddy Reborn's settings failed", "Reading GatherBuddy Reborn's settings failed");
         }
     }
 }

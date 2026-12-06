@@ -1,3 +1,4 @@
+using Automator.Core;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -145,6 +146,7 @@ public sealed class ArtisanSettings
         catch (Exception ex)
         {
             log.Debug(ex, "Reading Artisan's settings failed");
+            DebugLog.Throttled(ex, "Reading Artisan's settings failed", "Reading Artisan's settings failed");
         }
     }
 

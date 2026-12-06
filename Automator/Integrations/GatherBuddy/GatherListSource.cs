@@ -1,3 +1,4 @@
+using Automator.Core;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -74,6 +75,7 @@ public sealed class GatherListSource
             {
                 // Mid-write by GatherBuddy, or a format change: keep what we had and try again next time.
                 log.Debug(ex, "Reading GatherBuddy Reborn lists failed");
+                DebugLog.Throttled(ex, "Reading GatherBuddy Reborn lists failed", "Reading GatherBuddy Reborn lists failed");
                 Problem = "Couldn't read GatherBuddy Reborn's gather lists.";
             }
             return lists;

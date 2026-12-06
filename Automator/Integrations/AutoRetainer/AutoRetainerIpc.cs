@@ -1,3 +1,4 @@
+using Automator.Core;
 using System;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Ipc;
@@ -55,6 +56,7 @@ public sealed class AutoRetainerIpc : IDisposable
         catch (Exception ex)
         {
             log.Verbose("AutoRetainer AbortAllTasks failed: {Message}", ex.Message);
+            DebugLog.Throttled("AutoRetainer AbortAllTasks failed: {Message}", "AutoRetainer AbortAllTasks failed: {Message}", ex.Message);
         }
     }
 
@@ -97,6 +99,7 @@ public sealed class AutoRetainerIpc : IDisposable
         catch (Exception ex)
         {
             log.Debug(ex, "Unsubscribing from AutoRetainer failed");
+            DebugLog.Throttled(ex, "Unsubscribing from AutoRetainer failed", "Unsubscribing from AutoRetainer failed");
         }
         finishedHandler = null;
     }
@@ -111,6 +114,7 @@ public sealed class AutoRetainerIpc : IDisposable
         {
             // IpcNotReadyError when AutoRetainer isn't loaded; anything else is worth a debug line.
             log.Verbose("AutoRetainer IPC call failed: {Message}", ex.Message);
+            DebugLog.Throttled("AutoRetainer IPC call failed: {Message}", "AutoRetainer IPC call failed: {Message}", ex.Message);
             return null;
         }
     }

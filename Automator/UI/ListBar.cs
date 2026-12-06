@@ -9,7 +9,8 @@ using Dalamud.Interface.Utility.Raii;
 namespace Automator.UI;
 
 /// <summary>
-/// Above a Buy or Sell list: which list is in use (a picker), and New, Duplicate, Rename and Delete (Ctrl+click).
+/// Above a Buy or Sell list: which list is in use (a picker), and New, Duplicate, Rename and Delete (Ctrl+click; not
+/// while a run is going).
 /// </summary>
 public sealed class ListBar<T> where T : class, INamedList
 {
@@ -18,12 +19,14 @@ public sealed class ListBar<T> where T : class, INamedList
     private readonly ListBook<T> book;
     private readonly string id;
     private readonly Action<string> info;
+    private readonly Func<bool> running;
     private Prompt prompt;
     private bool promptRequested;
     private string nameInput = "";
 
-    public ListBar(ListBook<T> book, string id, Action<string> info)
+    public ListBar(ListBook<T> book, string id, Action<string> info, Func<bool> running)
     {
+        this.running = running;
         this.book = book;
         this.id = id;
         this.info = info;
@@ -59,7 +62,9 @@ public sealed class ListBar<T> where T : class, INamedList
 
         ImGui.SameLine();
         var last = book.All.Count <= 1;
-        using (ImRaii.Disabled(last || !ImGui.GetIO().KeyCtrl))
+        // A running sequence (or one it switches to) names its lists by id: deleting one mid-run would leave its step skipped.
+        var busy = running();
+        using (ImRaii.Disabled(last || busy || !ImGui.GetIO().KeyCtrl))
         {
             if (Widgets.IconLabelButton(FontAwesomeIcon.Trash, $"Delete##{id}Delete", new Vector2(80f * scale, 0), ButtonKind.Danger))
             {
@@ -67,7 +72,9 @@ public sealed class ListBar<T> where T : class, INamedList
                 if (book.Delete()) info($"Deleted {book.Kind} \"{name}\"");
             }
         }
-        Tip(last ? $"The last {book.Kind} can't be deleted." : $"Hold Ctrl and click to delete \"{active.Name}\".");
+        Tip(last ? $"The last {book.Kind} can't be deleted."
+            : busy ? $"Lists can't be deleted while a run is going: a step may still use \"{active.Name}\"."
+            : $"Hold Ctrl and click to delete \"{active.Name}\".");
 
         DrawPrompt();
     }

@@ -1,3 +1,4 @@
+using Automator.Core;
 using System;
 using System.Numerics;
 using Dalamud.Plugin;
@@ -64,6 +65,7 @@ public sealed class VnavmeshIpc
         catch (Exception ex)
         {
             log.Verbose("vnavmesh.Query.Mesh.PointOnFloor failed: {Message}", ex.Message);
+            DebugLog.Throttled("vnavmesh.Query.Mesh.PointOnFloor failed: {Message}", "vnavmesh.Query.Mesh.PointOnFloor failed: {Message}", ex.Message);
             return null;
         }
     }
@@ -83,6 +85,7 @@ public sealed class VnavmeshIpc
             catch (Exception ex)
             {
                 log.Verbose("vnavmesh.Nav.IsReady failed: {Message}", ex.Message);
+                DebugLog.Throttled("vnavmesh.Nav.IsReady failed: {Message}", "vnavmesh.Nav.IsReady failed: {Message}", ex.Message);
                 return null;
             }
         }
@@ -100,6 +103,7 @@ public sealed class VnavmeshIpc
             catch (Exception ex)
             {
                 log.Verbose("vnavmesh state failed: {Message}", ex.Message);
+                DebugLog.Throttled("vnavmesh state failed: {Message}", "vnavmesh state failed: {Message}", ex.Message);
                 return false;
             }
         }
@@ -116,6 +120,7 @@ public sealed class VnavmeshIpc
         catch (Exception ex)
         {
             log.Verbose("vnavmesh stop failed: {Message}", ex.Message);
+            DebugLog.Throttled("vnavmesh stop failed: {Message}", "vnavmesh stop failed: {Message}", ex.Message);
         }
     }
 }

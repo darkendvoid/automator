@@ -295,7 +295,25 @@ public sealed class SettingsTab : ITab
         Widgets.HelpMarker(
             "Also write everything in the Dashboard's Activity stream to the Dalamud log (/xllog, and dalamud.log on " +
             "disk), marked [Activity]. The Activity stream itself only lasts until the plugin unloads; the log keeps " +
-            "it, for looking at a run afterwards.");
+            "it, for looking at a run afterwards.\n" +
+            "It also adds detail marked [Debug]: at each start, the Automator and game versions, your other plugins and " +
+            "these settings; each step's result and how long it took; each change of status; problems talking to other " +
+            "plugins. Turn it on when reporting a problem, and send dalamud.log (it's in the XIVLauncher folder, under logs).");
+
+        var contextMenu = cfg.ItemContextMenu;
+        if (ImGui.Checkbox("Add to Sell / Buy list in item right-click menus", ref contextMenu))
+        {
+            cfg.ItemContextMenu = contextMenu;
+            plugin.SaveConfig();
+        }
+        Widgets.HelpMarker(
+            "Right-clicking an item in the game (your bags, armoury, saddlebags or a retainer's, a link in chat, the " +
+            "crafting or gathering log, a recipe tree, the market board search and other item lists) shows " +
+            "\"Add to Sell list\" and \"Add to Buy list\", marked with a boxed A. The item goes on the list chosen on the " +
+            "Sell or Buy tab, with the usual defaults (Sell: to an NPC vendor; Buy: from an NPC when one sells it, else " +
+            "the market board), which you can change there. It works while a run is going: the list is used the next time " +
+            "its step starts.\nSell is offered for items a vendor buys or the market board takes; Buy only for items an NPC " +
+            "sells or the market board has.");
 
         ImGui.Spacing();
         ImGui.AlignTextToFramePadding();

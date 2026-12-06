@@ -26,7 +26,8 @@ public sealed class SellTab : ITab
     public SellTab(Plugin plugin)
     {
         this.plugin = plugin;
-        lists = new ListBar<SellListData>(plugin.SellLists, "sell", m => plugin.Controller.Activity.Add(Core.LogLevel.Info, m));
+        lists = new ListBar<SellListData>(plugin.SellLists, "sell", m => plugin.Controller.Activity.Add(Core.LogLevel.Info, m),
+            () => plugin.Controller.IsActive);
     }
 
     public string Title => "Sell";
@@ -36,20 +37,16 @@ public sealed class SellTab : ITab
     public void Draw()
     {
         var running = plugin.Controller.IsActive;
-        using (ImRaii.Disabled(running))
-        {
-            lists.Draw();
-            ImGui.Spacing();
-            DrawToolbar();
-        }
-        if (running)
-            ImGui.TextColored(Theme.Accent, "Running. Stop to change or switch the Sell list.");
+        lists.Draw();
         ImGui.Spacing();
-        using (ImRaii.Disabled(running))
-            DrawTable();
+        DrawToolbar(running);
+        if (running)
+            ImGui.TextColored(Theme.Accent, "Running: changes here are used the next time a step uses this Sell list (the step running now keeps the list it started with).");
+        ImGui.Spacing();
+        DrawTable();
     }
 
-    private void DrawToolbar()
+    private void DrawToolbar(bool running)
     {
         if (Widgets.IconLabelButton(FontAwesomeIcon.Plus, "Add item", new Vector2(0, 0)))
         {
@@ -57,14 +54,14 @@ public sealed class SellTab : ITab
             plugin.SaveConfig();
         }
         ImGui.SameLine();
-        var canSell = plugin.SellLists.Active.Items.Any(e => e.ItemId != 0) && plugin.IsEnabled;
+        var canSell = plugin.SellLists.Active.Items.Any(e => e.ItemId != 0) && plugin.IsEnabled && !running;
         using (ImRaii.Disabled(!canSell))
         {
             if (Widgets.IconLabelButton(FontAwesomeIcon.Coins, "Sell now", new Vector2(0, 0), ButtonKind.Accent))
                 plugin.Runner.RunOnce(plugin.Controller, SequenceNode.NewStep("sell"));
         }
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip("Run the Sell action once, now. The Sell step in a sequence does the same each time it runs.");
+            ImGui.SetTooltip(running ? "A run is going: stop it first to run this on its own." : "Run the Sell action once, now. The Sell step in a sequence does the same each time it runs.");
 
         ImGui.SameLine();
         ImGui.AlignTextToFramePadding();
@@ -203,7 +200,7 @@ public sealed class SellTab : ITab
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("Remove");
         }
 
-        if (reorder.Apply(list, e => e.Id, plugin.Controller.IsActive))
+        if (reorder.Apply(list, e => e.Id))
             plugin.SaveConfig();
 
         if (remove is { } r && !reorder.Dragging)

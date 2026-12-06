@@ -202,6 +202,7 @@ public sealed class VendorCatalog
         catch (Exception ex)
         {
             log.Debug(ex, "Reading the layout cache failed; scanning the layouts again");
+            DebugLog.Throttled(ex, "Reading the layout cache failed; scanning the layouts again", "Reading the layout cache failed; scanning the layouts again");
         }
     }
 
@@ -215,6 +216,7 @@ public sealed class VendorCatalog
         catch (Exception ex)
         {
             log.Debug(ex, "Writing the layout cache failed");
+            DebugLog.Throttled(ex, "Writing the layout cache failed", "Writing the layout cache failed");
         }
     }
 

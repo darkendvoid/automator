@@ -1,3 +1,4 @@
+using Automator.Core;
 using System;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Ipc;
@@ -111,6 +112,7 @@ public sealed class LifestreamIpc
         catch (Exception ex)
         {
             log.Verbose("Lifestream.CanVisitSameDC failed: {Message}", ex.Message);
+            DebugLog.Throttled("Lifestream.CanVisitSameDC failed: {Message}", "Lifestream.CanVisitSameDC failed: {Message}", ex.Message);
             return null;
         }
     }
@@ -127,6 +129,7 @@ public sealed class LifestreamIpc
             catch (Exception ex)
             {
                 log.Verbose("Lifestream.IsBusy failed: {Message}", ex.Message);
+                DebugLog.Throttled("Lifestream.IsBusy failed: {Message}", "Lifestream.IsBusy failed: {Message}", ex.Message);
                 return null;
             }
         }
@@ -147,6 +150,7 @@ public sealed class LifestreamIpc
             catch (Exception ex)
             {
                 log.Verbose("Lifestream.HasFreeCompanyHouse failed: {Message}", ex.Message);
+                DebugLog.Throttled("Lifestream.HasFreeCompanyHouse failed: {Message}", "Lifestream.HasFreeCompanyHouse failed: {Message}", ex.Message);
                 return null;
             }
         }
@@ -161,6 +165,7 @@ public sealed class LifestreamIpc
         catch (Exception ex)
         {
             log.Verbose("Lifestream.Abort failed: {Message}", ex.Message);
+            DebugLog.Throttled("Lifestream.Abort failed: {Message}", "Lifestream.Abort failed: {Message}", ex.Message);
         }
     }
 }

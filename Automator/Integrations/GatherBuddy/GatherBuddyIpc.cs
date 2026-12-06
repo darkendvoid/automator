@@ -1,3 +1,4 @@
+using Automator.Core;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -109,6 +110,7 @@ public sealed class GatherBuddyIpc
         catch (Exception ex)
         {
             log.Verbose("Reading GatherBuddy Reborn's uptime for {Item} failed: {Message}", itemId, ex.Message);
+            DebugLog.Throttled("Reading GatherBuddy Reborn's uptime for {Item} failed: {Message}", "Reading GatherBuddy Reborn's uptime for {Item} failed: {Message}", itemId, ex.Message);
             return new Uptime(UptimeKind.Unknown);
         }
     }
@@ -253,6 +255,7 @@ public sealed class GatherBuddyIpc
         catch (Exception ex)
         {
             log.Verbose("GatherBuddy Reborn IPC failed: {Message}", ex.Message);
+            DebugLog.Throttled("GatherBuddy Reborn IPC failed: {Message}", "GatherBuddy Reborn IPC failed: {Message}", ex.Message);
             return fallback;
         }
     }

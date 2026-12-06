@@ -1,3 +1,4 @@
+using Automator.Core;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -208,6 +209,7 @@ public sealed class SndIpc
         catch (Exception ex)
         {
             log.Debug(ex, "Reading SomethingNeedDoing's macros failed");
+            DebugLog.Throttled(ex, "Reading SomethingNeedDoing's macros failed", "Reading SomethingNeedDoing's macros failed");
             return null;
         }
         return result;
@@ -243,6 +245,7 @@ public sealed class SndIpc
         catch (Exception ex)
         {
             log.Debug(ex, "Reading SomethingNeedDoing's settings failed");
+            DebugLog.Throttled(ex, "Reading SomethingNeedDoing's settings failed", "Reading SomethingNeedDoing's settings failed");
         }
     }
 

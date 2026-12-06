@@ -1,3 +1,4 @@
+using Automator.Core;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -162,6 +163,7 @@ public sealed class ArtisanIpc
         catch (Exception ex)
         {
             log.Verbose("Artisan IPC failed: {Message}", ex.Message);
+            DebugLog.Throttled("Artisan IPC failed: {Message}", "Artisan IPC failed: {Message}", ex.Message);
             return fallback;
         }
     }
@@ -208,6 +210,7 @@ public sealed class ArtisanIpc
         catch (Exception ex)
         {
             log.Verbose("Artisan.GetLists failed: {Message}", ex.Message);
+            DebugLog.Throttled("Artisan.GetLists failed: {Message}", "Artisan.GetLists failed: {Message}", ex.Message);
             lists = [];
             ownLists = [];
             Problem = "Artisan isn't installed or enabled.";
@@ -261,6 +264,7 @@ public sealed class ArtisanIpc
         {
             ownIdsReadFailed = true;
             log.Verbose("Reading Artisan's lists from its config failed: {Message}", ex.Message);
+            DebugLog.Throttled("Reading Artisan's lists from its config failed: {Message}", "Reading Artisan's lists from its config failed: {Message}", ex.Message);
             return null;
         }
     }
