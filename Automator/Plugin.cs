@@ -313,7 +313,7 @@ public sealed class Plugin : IDalamudPlugin
         try
         {
             Log.Warning("Run stopped with an error: {Error}. Status was: {Status}. Game state: {State}",
-                error, Controller.StatusAtStop, GameSnapshot.Describe(Condition, ClientState, ObjectTable, DataManager));
+                error.TrimEnd('.'), Controller.StatusAtStop, GameSnapshot.Describe(Condition, ClientState, ObjectTable, DataManager));
         }
         catch (System.Exception ex)
         {

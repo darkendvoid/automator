@@ -249,7 +249,7 @@ public sealed class GatherStepRun : IStepRun
             {
                 windows.LogGameState("Clearing the stuck gathering state gave up");
                 Message = "The game kept the character in its gathering state with no gathering window open (nothing can move, " +
-                          "teleport or log out like that), and using the gathering point again didn't clear it. Stopping the run.";
+                          "teleport or log out like that), and nothing Automator tried cleared it. Stopping the run.";
                 return Finish(StepOutcome.Failed);
             }
             Status = $"{listName}: clearing a stuck gathering state ({doing ?? "waiting"})";

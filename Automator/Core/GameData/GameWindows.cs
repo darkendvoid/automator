@@ -7,6 +7,7 @@ using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
+using FFXIVClientStructs.FFXIV.Client.Game.Event;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 
@@ -65,6 +66,13 @@ public sealed unsafe class GameWindows
     private int nudges;
     private int hiddenCloses;
 
+    /// <summary>
+    /// Last resort when using the gathering point again changes nothing (the game says an action is still going and
+    /// ignores everything): the game's own ways of ending a gathering interaction, called directly, one per try.
+    /// </summary>
+    private static readonly string[] ForceEnds = ["cancelling the interaction", "cancelling as if the character had moved", "ending the event"];
+    private int forceEnds;
+
     public GameWindows(IGameGui gui, ICondition condition, IPluginLog log, GamePrompts prompts, IObjectTable objects)
     {
         this.prompts = prompts;
@@ -93,6 +101,7 @@ public sealed unsafe class GameWindows
             reportedStuck = false;
             nudges = 0;
             hiddenCloses = 0;
+            forceEnds = 0;
             noWindowSince = null;
         }
         // Times from later than now (the clock was set back) would read as "just closed the gathering window"
@@ -146,6 +155,7 @@ public sealed unsafe class GameWindows
             noWindowSince = null;
             nudges = 0;
             hiddenCloses = 0;
+            forceEnds = 0;
         }
         if (!gathering && !crafting && !confirming) return null;
 
@@ -228,9 +238,10 @@ public sealed unsafe class GameWindows
             return $"closing the hidden {name} window ({addon})";
         }
         noWindowSince ??= now;
-        if (now - noWindowSince < NudgeAfter || now < nextNudge || nudges >= MaxNudges) return null;
+        if (now - noWindowSince < NudgeAfter || now < nextNudge) return null;
         var node = NearestGatheringPoint();
         if (node == null) return null;
+        if (nudges >= MaxNudges) return forceEnds < ForceEnds.Length ? ForceEnd(node, now) : null;
         nudges++;
         nextNudge = now + NudgeGap;
         lastAction = now;
@@ -239,6 +250,42 @@ public sealed unsafe class GameWindows
         var target = TargetSystem.Instance();
         if (target != null) target->InteractWithObject((GameObjectStruct*)node.Address, false);
         return "re-opening the gathering point to close it properly";
+    }
+
+    /// <summary>One of <see cref="ForceEnds"/> on the gathering point's event handler, logging the handler's state first.</summary>
+    private string? ForceEnd(IGameObject node, DateTime now)
+    {
+        var what = ForceEnds[forceEnds];
+        forceEnds++;
+        nextNudge = now + NudgeGap;
+        lastAction = now;
+        var go = (GameObjectStruct*)node.Address;
+        var handler = go->EventHandler;
+        if (handler == null || handler->Info.EventId.ContentId != EventHandlerContent.GatheringPoint)
+        {
+            log.Warning("Can't end the stuck gathering at {Node}: it has no gathering event handler ({Handler})",
+                node.Name.TextValue, handler == null ? "none" : handler->Info.EventId.ContentId.ToString());
+            forceEnds = ForceEnds.Length;
+            return null;
+        }
+        var gp = (GatheringPointEventHandler*)handler;
+        log.Warning("Stuck gathering at {Node}: {What} (try {Try} of {Max}). Handler: event {Event:X}, scene {Scene}, flags {Flags}, lua {Lua}, " +
+                    "type {Type}, remaining {Remaining}/{Count}; conditions: {Conditions}",
+            node.Name.TextValue, what, forceEnds, ForceEnds.Length, (uint)handler->Info.EventId, handler->Scene, handler->SceneFlags,
+            handler->LuaStatus, handler->EventType, gp->RemainingCount, gp->Count, ActiveConditions());
+        switch (forceEnds)
+        {
+            case 1:
+                gp->CancelInteraction();
+                break;
+            case 2:
+                gp->CancelByPlayerMovement(false, false);
+                break;
+            default:
+                gp->EndEvent(false, 0, 0);
+                break;
+        }
+        return $"{what} at the gathering point";
     }
 
     private IGameObject? NearestGatheringPoint()
