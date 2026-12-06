@@ -74,6 +74,14 @@ public sealed unsafe class GameWindows
     private static readonly string[] ForceEnds = ["cancelling the interaction", "cancelling as if the character had moved", "ending the event"];
     private int forceEnds;
 
+    /// <summary>
+    /// A stuck gathering state was ended directly here: the node may stick again if it's used straight away, so the
+    /// next gathering travels away first. Cleared once it has.
+    /// </summary>
+    public bool StuckNodeNearby { get; private set; }
+
+    public void MovedAwayFromStuckNode() => StuckNodeNearby = false;
+
     public GameWindows(IGameGui gui, ICondition condition, IPluginLog log, GamePrompts prompts, IObjectTable objects)
     {
         this.prompts = prompts;
@@ -272,6 +280,7 @@ public sealed unsafe class GameWindows
                     "type {Type}, remaining {Remaining}/{Count}; conditions: {Conditions}",
             node.Name.TextValue, what, forceEnds, ForceEnds.Length, found, (uint)handler->Info.EventId, handler->Scene, handler->SceneFlags,
             handler->LuaStatus, handler->EventType, gp->RemainingCount, gp->Count, ActiveConditions());
+        StuckNodeNearby = true;
         switch (forceEnds)
         {
             case 1:

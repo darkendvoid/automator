@@ -67,8 +67,15 @@ public sealed class GatherStepRun : IStepRun
     private DateTime lastGatheringAt = DateTime.MinValue;
 
     /// <summary>A cleared stuck state has to stay clear this long before auto-gather goes back on.</summary>
-    private static readonly TimeSpan ClearSettle = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan ClearSettle = TimeSpan.FromSeconds(2);
     private DateTime? clearSince;
+
+    /// <summary>
+    /// After a stuck gathering state clears, GatherBuddy Reborn would use the same node again at once and get stuck
+    /// again: the character travels away first (to the crafting location), and auto-gather goes back on after.
+    /// </summary>
+    private readonly Func<IStepRun> moveAway;
+    private IStepRun? movingAway;
     private long haveSum = -1;
     private long gainMark = -1;
     private DateTime? unstickSince;
@@ -112,8 +119,9 @@ public sealed class GatherStepRun : IStepRun
 
     public GatherStepRun(GatherBuddyIpc gbr, GatherListSource lists, string listName,
         Action<LogLevel, string> log, Func<uint, string> itemName, ICondition condition, Func<TimeSpan> maxTimedWait,
-        GameUi ui, GatherBuddySettings settings, GameWindows windows)
+        GameUi ui, GatherBuddySettings settings, GameWindows windows, Func<IStepRun> moveAway)
     {
+        this.moveAway = moveAway;
         this.windows = windows;
         this.ui = ui;
         this.settings = settings;
@@ -162,12 +170,19 @@ public sealed class GatherStepRun : IStepRun
                 break;
         }
         if (IsComplete()) return;
+        if (windows.StuckNodeNearby)
+        {
+            log(LogLevel.Info, "A stuck gathering state was just cleared here; travelling away before gathering so the same node isn't used again at once.");
+            BeginMoveAway(now);
+            return;
+        }
         TurnOn(now);
     }
 
     public StepOutcome Tick(DateTime now)
     {
         if (Message != null) return Finish(StepOutcome.Failed);
+        if (movingAway != null) return TickMoveAway(now);
         if (Unstick(now) is { } unsticking) return unsticking;
         if (completeAt != null) return FinishNode(now);
         if (now < nextCheck) return StepOutcome.Running;
@@ -252,9 +267,14 @@ public sealed class GatherStepRun : IStepRun
                 clearSince ??= now;
                 if (now - clearSince >= ClearSettle)
                 {
-                    log(LogLevel.Info, "The stuck gathering state cleared; carrying on.");
                     stuckSince = unstickSince = clearSince = null;
-                    if (completeAt == null) TurnOn(now);
+                    if (completeAt != null)
+                    {
+                        log(LogLevel.Info, "The stuck gathering state cleared; carrying on.");
+                        return StepOutcome.Running;
+                    }
+                    log(LogLevel.Info, "The stuck gathering state cleared; travelling away before gathering again so the same node isn't used again at once.");
+                    BeginMoveAway(now);
                     return StepOutcome.Running;
                 }
                 Status = $"{listName}: the stuck gathering state cleared; making sure it stays clear";
@@ -372,11 +392,51 @@ public sealed class GatherStepRun : IStepRun
     private static string Span(TimeSpan t)
         => t.TotalMinutes < 1 ? "under a minute" : t.TotalHours >= 1 ? $"{(int)t.TotalHours}h {t.Minutes:00}m" : $"{(int)Math.Ceiling(t.TotalMinutes)} min";
 
-    public void Pause() => gbr.SetAutoGather(false);
+    public void Pause()
+    {
+        if (movingAway != null) movingAway.Pause();
+        else gbr.SetAutoGather(false);
+    }
 
-    public void Resume(DateTime now) => TurnOn(now);
+    public void Resume(DateTime now)
+    {
+        if (movingAway != null) movingAway.Resume(now);
+        else TurnOn(now);
+    }
 
-    public void Stop() => Finish(StepOutcome.Done);
+    public void Stop()
+    {
+        movingAway?.Stop();
+        movingAway = null;
+        Finish(StepOutcome.Done);
+    }
+
+    private void BeginMoveAway(DateTime now)
+    {
+        gbr.SetAutoGather(false);
+        movingAway = moveAway();
+        movingAway.Start(now);
+    }
+
+    /// <summary>The trip away from a node that got stuck; auto-gather back on once it ends, however it ends.</summary>
+    private StepOutcome TickMoveAway(DateTime now)
+    {
+        var trip = movingAway!;
+        var outcome = trip.Tick(now);
+        if (outcome == StepOutcome.Running)
+        {
+            Status = $"{listName}: moving away from the node that got stuck ({trip.Status})";
+            return StepOutcome.Running;
+        }
+        movingAway = null;
+        windows.MovedAwayFromStuckNode();
+        if (outcome == StepOutcome.Failed)
+            log(LogLevel.Warning, $"Couldn't travel away from the node that got stuck ({trip.Message ?? "no reason given"}); gathering again from here.");
+        else
+            log(LogLevel.Info, "Moved away from the node that got stuck; gathering again.");
+        TurnOn(now);
+        return StepOutcome.Running;
+    }
 
     private void TurnOn(DateTime now)
     {
