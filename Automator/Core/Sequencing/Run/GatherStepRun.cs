@@ -53,6 +53,16 @@ public sealed class GatherStepRun : IStepRun
     private static readonly TimeSpan UnstickLimit = TimeSpan.FromSeconds(30);
 
     private DateTime? stuckSince;
+
+    /// <summary>
+    /// In the game's gathering state this long with nothing on the list gathered counts as stuck too, whatever the
+    /// windows say (a gathering window flagged as shown but not on screen, an action that never ends). A node,
+    /// collectables included, gives something well within this.
+    /// </summary>
+    private static readonly TimeSpan NoGainStuckAfter = TimeSpan.FromMinutes(2);
+    private DateTime? noGainSince;
+    private long haveSum = -1;
+    private long gainMark = -1;
     private DateTime? unstickSince;
     private DateTime? materiaSince;
 
@@ -237,6 +247,7 @@ public sealed class GatherStepRun : IStepRun
             }
             if (now - since > UnstickLimit)
             {
+                windows.LogGameState("Clearing the stuck gathering state gave up");
                 Message = "The game kept the character in its gathering state with no gathering window open (nothing can move, " +
                           "teleport or log out like that), and using the gathering point again didn't clear it. Stopping the run.";
                 return Finish(StepOutcome.Failed);
@@ -244,17 +255,31 @@ public sealed class GatherStepRun : IStepRun
             Status = $"{listName}: clearing a stuck gathering state ({doing ?? "waiting"})";
             return StepOutcome.Running;
         }
-        if (!windows.GatheringWithoutWindow())
+        // Gathering with nothing gained: the clock restarts whenever a list item's count changes or the state ends.
+        var inGathering = (condition[ConditionFlag.Gathering] || condition[ConditionFlag.ExecutingGatheringAction])
+                          && !condition[ConditionFlag.Fishing];
+        if (!inGathering || haveSum != gainMark)
         {
-            stuckSince = null;
-            return null;
+            gainMark = haveSum;
+            noGainSince = inGathering ? now : null;
         }
-        stuckSince ??= now;
-        if (now - stuckSince < StuckAfter) return null;
+
+        if (windows.GatheringWithoutWindow()) stuckSince ??= now;
+        else stuckSince = null;
+
+        string why;
+        if (stuckSince is { } s && now - s >= StuckAfter)
+            why = $"The game has had the character in its gathering state with no gathering window for {StuckAfter.TotalSeconds:0} seconds";
+        else if (noGainSince is { } g && now - g >= NoGainStuckAfter)
+            why = $"The game has had the character in its gathering state for {NoGainStuckAfter.TotalMinutes:0} minutes without gathering anything on the list";
+        else
+            return null;
+
         unstickSince = now;
+        noGainSince = null;
         gbr.SetAutoGather(false);
-        log(LogLevel.Warning, $"The game has had the character in its gathering state with no gathering window for {StuckAfter.TotalSeconds:0} " +
-                              "seconds; switching auto-gather off and trying to clear it.");
+        log(LogLevel.Warning, $"{why}; switching auto-gather off and trying to clear it.");
+        windows.LogGameState($"Gather step stuck ({why})");
         Status = $"{listName}: clearing a stuck gathering state";
         return StepOutcome.Running;
     }
@@ -422,15 +447,18 @@ public sealed class GatherStepRun : IStepRun
         if (list.Targets.Count == 0) return true;
         var already = new List<string>();
         var done = 0;
+        long sum = 0;
         foreach (var t in list.Targets)
         {
             var have = GameState.ItemCount(t.ItemId);
+            sum += have;
             if (have < t.Quantity) continue;
             done++;
             if (!reached.Add(t.ItemId)) continue;
             if (firstCheck) already.Add(itemName(t.ItemId));
             else unreported[t.ItemId] = t.Quantity;
         }
+        haveSum = sum;
         if (!AtNode()) ReportGathered();
         if (firstCheck && already.Count > 0)
             log(LogLevel.Info, $"{listName}: already have enough {string.Join(", ", already)}");

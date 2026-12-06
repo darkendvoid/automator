@@ -212,7 +212,8 @@ public sealed unsafe class GameWindows
     /// </summary>
     private string? Unstick(DateTime now)
     {
-        if (condition[ConditionFlag.ExecutingGatheringAction] || condition[ConditionFlag.Fishing]) return null;
+        // An action can be what's stuck (it never ends), so only fishing is left alone; the nudge below waits a moment anyway.
+        if (condition[ConditionFlag.Fishing]) return null;
         foreach (var (addon, name, forGathering) in Closable)
         {
             if (!forGathering) continue;
@@ -251,6 +252,24 @@ public sealed unsafe class GameWindows
             .OrderBy(o => o.Distance)
             .Select(o => o.Node)
             .FirstOrDefault();
+    }
+
+    /// <summary>Writes the game's state to the Dalamud log (always): for a state Automator had to step in on.</summary>
+    public void LogGameState(string why)
+    {
+        try
+        {
+            var me = objects.LocalPlayer;
+            var node = NearestGatheringPoint();
+            log.Warning("{Why}. Conditions: {Conditions}; gathering windows: {Windows}; windows shown: {Shown}; position: {Position}; nearest gathering point: {Node}",
+                why, ActiveConditions(), VisibleWindows(), Automator.Core.GameSnapshot.VisibleWindows(),
+                me == null ? "?" : $"({me.Position.X:0.0}, {me.Position.Y:0.0}, {me.Position.Z:0.0})",
+                node == null ? "none within 5 y" : $"{node.Name.TextValue} ({Vector3.Distance(node.Position, me!.Position):0.0} y)");
+        }
+        catch (Exception ex)
+        {
+            log.Warning(ex, "{Why}; reading the game state failed", why);
+        }
     }
 
     /// <summary>The condition flags that are set, for the log when closing gets stuck.</summary>

@@ -195,6 +195,7 @@ public sealed class Plugin : IDalamudPlugin
                 .Select(p => $"{p.Name}={p.GetValue(Configuration)}");
             DebugLog.Write("Settings: {Settings}; Custom Location: {Custom}", string.Join(", ", settings),
                 Configuration.CustomLocation?.Describe(DataManager) ?? "none");
+            DebugLog.Write("Game state: {State}", GameSnapshot.Describe(Condition, ClientState, ObjectTable, DataManager));
         }
         catch (System.Exception ex)
         {
@@ -325,6 +326,19 @@ public sealed class Plugin : IDalamudPlugin
 
     private void OnStateChanged(RunState state, string reason)
     {
+        // A run stopped by hand is often stopped because it looked stuck: note what the game was doing.
+        if (state == RunState.Stopped && DebugLog.On)
+        {
+            try
+            {
+                DebugLog.Write("Run stopped ({Reason}). Status was: {Status}. Game state: {State}",
+                    reason, Controller.StatusAtStop, GameSnapshot.Describe(Condition, ClientState, ObjectTable, DataManager));
+            }
+            catch (System.Exception ex)
+            {
+                DebugLog.Write(ex, "Reading the game state after a stop failed");
+            }
+        }
         if (Configuration.ChatNotifications)
             ChatGui.Print(reason, "Automator");
     }
