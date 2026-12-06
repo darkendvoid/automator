@@ -118,7 +118,7 @@ public sealed class Plugin : IDalamudPlugin
         Lifestream = new LifestreamIpc(PluginInterface, Log);
         Vnavmesh = new VnavmeshIpc(PluginInterface, Log);
         Prompts = new GamePrompts(DataManager);
-        Windows = new GameWindows(GameGui, Condition, Log, Prompts);
+        Windows = new GameWindows(GameGui, Condition, Log, Prompts, ObjectTable);
         GameUi = new GameUi(GameGui);
         RetainerScreens = new RetainerScreens(GameUi, Condition, new RetainerTexts(DataManager), Prompts);
         RetainerExit = new RetainerExit(Framework, RetainerScreens);

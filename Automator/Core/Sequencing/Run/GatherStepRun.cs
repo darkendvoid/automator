@@ -44,6 +44,16 @@ public sealed class GatherStepRun : IStepRun
 
     private readonly GameUi ui;
     private readonly GatherBuddySettings settings;
+    private readonly GameWindows windows;
+
+    /// <summary>In the gathering state with no gathering window this long: the game's state is stuck.</summary>
+    private static readonly TimeSpan StuckAfter = TimeSpan.FromSeconds(20);
+
+    /// <summary>The longest to try clearing a stuck gathering state before the step fails.</summary>
+    private static readonly TimeSpan UnstickLimit = TimeSpan.FromSeconds(30);
+
+    private DateTime? stuckSince;
+    private DateTime? unstickSince;
     private DateTime? materiaSince;
 
     /// <summary>Waited <see cref="MateriaLimit"/> for extraction already: don't wait (or warn) again.</summary>
@@ -84,8 +94,9 @@ public sealed class GatherStepRun : IStepRun
 
     public GatherStepRun(GatherBuddyIpc gbr, GatherListSource lists, string listName,
         Action<LogLevel, string> log, Func<uint, string> itemName, ICondition condition, Func<TimeSpan> maxTimedWait,
-        GameUi ui, GatherBuddySettings settings)
+        GameUi ui, GatherBuddySettings settings, GameWindows windows)
     {
+        this.windows = windows;
         this.ui = ui;
         this.settings = settings;
         this.maxTimedWait = maxTimedWait;
@@ -139,6 +150,7 @@ public sealed class GatherStepRun : IStepRun
     public StepOutcome Tick(DateTime now)
     {
         if (Message != null) return Finish(StepOutcome.Failed);
+        if (Unstick(now) is { } unsticking) return unsticking;
         if (completeAt != null) return FinishNode(now);
         if (now < nextCheck) return StepOutcome.Running;
         nextCheck = now.AddSeconds(1);
@@ -202,6 +214,48 @@ public sealed class GatherStepRun : IStepRun
         Status = progress.Total > 0
             ? $"{listName} ({progress.Done}/{progress.Total} done): {what}"
             : $"{listName}: {what}";
+        return StepOutcome.Running;
+    }
+
+    /// <summary>
+    /// Watches for the game keeping the character in its gathering state with no gathering window (nothing can move,
+    /// teleport or log out then). After <see cref="StuckAfter"/> it switches auto-gather off and has the windows
+    /// cleared (the gathering point used again so its window closes properly); once clear, auto-gather goes back on.
+    /// Fails the step, which stops the run, when it won't clear. Null while there's nothing stuck.
+    /// </summary>
+    private StepOutcome? Unstick(DateTime now)
+    {
+        if (unstickSince is { } since)
+        {
+            var doing = windows.CloseCraftingAndGathering(now);
+            if (!condition[ConditionFlag.Gathering] && !condition[ConditionFlag.ExecutingGatheringAction])
+            {
+                log(LogLevel.Info, "The stuck gathering state cleared; carrying on.");
+                stuckSince = unstickSince = null;
+                if (completeAt == null) TurnOn(now);
+                return StepOutcome.Running;
+            }
+            if (now - since > UnstickLimit)
+            {
+                Message = "The game kept the character in its gathering state with no gathering window open (nothing can move, " +
+                          "teleport or log out like that), and using the gathering point again didn't clear it. Stopping the run.";
+                return Finish(StepOutcome.Failed);
+            }
+            Status = $"{listName}: clearing a stuck gathering state ({doing ?? "waiting"})";
+            return StepOutcome.Running;
+        }
+        if (!windows.GatheringWithoutWindow())
+        {
+            stuckSince = null;
+            return null;
+        }
+        stuckSince ??= now;
+        if (now - stuckSince < StuckAfter) return null;
+        unstickSince = now;
+        gbr.SetAutoGather(false);
+        log(LogLevel.Warning, $"The game has had the character in its gathering state with no gathering window for {StuckAfter.TotalSeconds:0} " +
+                              "seconds; switching auto-gather off and trying to clear it.");
+        Status = $"{listName}: clearing a stuck gathering state";
         return StepOutcome.Running;
     }
 
@@ -278,6 +332,8 @@ public sealed class GatherStepRun : IStepRun
 
     private void TurnOn(DateTime now)
     {
+        stuckSince = null;
+        unstickSince = null;
         gathered = true;
         onSince = now;
         waitingSince = null;

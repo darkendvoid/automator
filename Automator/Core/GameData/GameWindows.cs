@@ -1,9 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Game.ClientState.Objects.Enums;
+using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin.Services;
+using FFXIVClientStructs.FFXIV.Client.Game.Control;
 using FFXIVClientStructs.FFXIV.Component.GUI;
+using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 
 namespace Automator.Core.GameData;
 
@@ -44,10 +49,26 @@ public sealed unsafe class GameWindows
     private readonly IPluginLog log;
 
     private readonly GamePrompts prompts;
+    private readonly IObjectTable objects;
 
-    public GameWindows(IGameGui gui, ICondition condition, IPluginLog log, GamePrompts prompts)
+    /// <summary>
+    /// The game can leave the character in its gathering state with no gathering window (seen after GatherBuddy
+    /// Reborn's unstuck moved the character as a node opened): nothing can move, teleport or log out. Using the
+    /// gathering point again brings its window back, which then closes the usual way.
+    /// </summary>
+    private static readonly TimeSpan NudgeAfter = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan NudgeGap = TimeSpan.FromSeconds(2.5);
+    private const int MaxNudges = 3;
+    private const float NudgeRange = 5f;
+    private DateTime? noWindowSince;
+    private DateTime nextNudge;
+    private int nudges;
+    private int hiddenCloses;
+
+    public GameWindows(IGameGui gui, ICondition condition, IPluginLog log, GamePrompts prompts, IObjectTable objects)
     {
         this.prompts = prompts;
+        this.objects = objects;
         this.gui = gui;
         this.condition = condition;
         this.log = log;
@@ -70,6 +91,9 @@ public sealed unsafe class GameWindows
             tryingSince = null;
             closeTries = 0;
             reportedStuck = false;
+            nudges = 0;
+            hiddenCloses = 0;
+            noWindowSince = null;
         }
         // Times from later than now (the clock was set back) would read as "just closed the gathering window"
         // and hold every caller until the give-up.
@@ -117,6 +141,12 @@ public sealed unsafe class GameWindows
         var crafting = condition[ConditionFlag.Crafting] || condition[ConditionFlag.PreparingToCraft]
                        || condition[ConditionFlag.ExecutingCraftingAction];
         var confirming = now - closedGatheringAt < TimeSpan.FromSeconds(5);
+        if (!gathering)
+        {
+            noWindowSince = null;
+            nudges = 0;
+            hiddenCloses = 0;
+        }
         if (!gathering && !crafting && !confirming) return null;
 
         // Mid-synthesis the log can't be closed: the craft has to end first.
@@ -164,19 +194,78 @@ public sealed unsafe class GameWindows
             return lastWhat = $"closing the {name} window ({addon})";
         }
 
+        if (gathering && Unstick(now) is { } unsticking) return lastWhat = unsticking;
         return gathering ? "waiting for the gathering window to close" : "waiting for the crafting log to close";
+    }
+
+    /// <summary>
+    /// The game says gathering, no gathering window is up and nothing is being gathered or fished: the state is stuck.
+    /// </summary>
+    public bool GatheringWithoutWindow()
+        => condition[ConditionFlag.Gathering] && !condition[ConditionFlag.ExecutingGatheringAction] && !condition[ConditionFlag.Fishing]
+           && !Closable.Any(c => c.ForGathering && Visible(c.Addon) != null);
+
+    /// <summary>
+    /// One step towards clearing a gathering state with no window shown: a gathering window that's loaded but hidden
+    /// is closed; else, after a moment, the nearest gathering point is used again (a few times) so its window comes
+    /// back and closes the usual way. Null when there's nothing more to try.
+    /// </summary>
+    private string? Unstick(DateTime now)
+    {
+        if (condition[ConditionFlag.ExecutingGatheringAction] || condition[ConditionFlag.Fishing]) return null;
+        foreach (var (addon, name, forGathering) in Closable)
+        {
+            if (!forGathering) continue;
+            var ptr = gui.GetAddonByName(addon);
+            if (ptr.IsNull || ptr.IsVisible || hiddenCloses >= 2 * CallbackTries) continue;
+            var hidden = (AtkUnitBase*)ptr.Address;
+            hiddenCloses++;
+            lastAction = now;
+            closedGatheringAt = now;
+            if (hiddenCloses > CallbackTries) hidden->Close(true);
+            else Fire(hidden, -1);
+            return $"closing the hidden {name} window ({addon})";
+        }
+        noWindowSince ??= now;
+        if (now - noWindowSince < NudgeAfter || now < nextNudge || nudges >= MaxNudges) return null;
+        var node = NearestGatheringPoint();
+        if (node == null) return null;
+        nudges++;
+        nextNudge = now + NudgeGap;
+        lastAction = now;
+        log.Information("The game says gathering but no gathering window is open; using {Node} again (try {Try} of {Max}) so it can be closed",
+            node.Name.TextValue, nudges, MaxNudges);
+        var target = TargetSystem.Instance();
+        if (target != null) target->InteractWithObject((GameObjectStruct*)node.Address, false);
+        return "re-opening the gathering point to close it properly";
+    }
+
+    private IGameObject? NearestGatheringPoint()
+    {
+        var me = objects.LocalPlayer;
+        if (me == null) return null;
+        return objects
+            .Where(o => o.ObjectKind == ObjectKind.GatheringPoint && o.IsTargetable)
+            .Select(o => (Node: o, Distance: Vector3.Distance(o.Position, me.Position)))
+            .Where(o => o.Distance <= NudgeRange)
+            .OrderBy(o => o.Distance)
+            .Select(o => o.Node)
+            .FirstOrDefault();
     }
 
     /// <summary>The condition flags that are set, for the log when closing gets stuck.</summary>
     private string ActiveConditions()
         => string.Join(", ", Enum.GetValues<ConditionFlag>().Where(f => f != ConditionFlag.None && condition[f]).Distinct());
 
-    /// <summary>The crafting, gathering, materia and Yes / No windows shown, for the log when closing gets stuck.</summary>
+    /// <summary>The crafting, gathering, materia and Yes / No windows loaded (shown or hidden), for the log when closing gets stuck.</summary>
     private string VisibleWindows()
     {
         var names = new List<string>();
         foreach (var name in Closable.Select(c => c.Addon).Concat(Materia.Windows).Append("SelectYesno").Append("Synthesis").Append("SynthesisSimple"))
-            if (Visible(name) != null) names.Add(name);
+        {
+            var ptr = gui.GetAddonByName(name);
+            if (!ptr.IsNull) names.Add(ptr.IsVisible ? name : $"{name} (hidden)");
+        }
         return names.Count == 0 ? "none" : string.Join(", ", names);
     }
 
