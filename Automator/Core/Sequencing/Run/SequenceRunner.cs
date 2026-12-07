@@ -109,6 +109,9 @@ public sealed class SequenceRunner : IAutomation
     /// <summary>The step running now, for the editor to highlight.</summary>
     public Guid? CurrentStep => step != null ? stepNode?.Id : null;
 
+    /// <summary>The step running now as "Gather: Maple Logs" (its action, and its choice when it has one), or null.</summary>
+    public string? CurrentStepLabel => step != null && stepNode is { } n ? Label(n) : null;
+
     /// <summary>Which pass a loop is on while the run is inside it, or null.</summary>
     public int? PassOf(Guid loopId) => frames.FirstOrDefault(f => f.Loop?.Id == loopId)?.Pass;
 
@@ -382,8 +385,7 @@ public sealed class SequenceRunner : IAutomation
         stepStartedAt = now;
         DebugLog.Write("Step start: {Step} (type {Type}, choice {Choice}, round {Round})", StepName(node), node.StepType,
             node.ParameterLabel ?? node.Parameter ?? "none", round);
-        var choice = node.ParameterLabel ?? (node.StepType == "wait" ? $"{WaitStepRun.SecondsOf(node)} seconds" : null);
-        c.Activity.Add(LogLevel.Info, string.IsNullOrEmpty(choice) ? StepName(node) : $"{StepName(node)}: {choice}");
+        c.Activity.Add(LogLevel.Info, Label(node));
         run.Start(now);
         Status = run.Status;
     }
@@ -850,6 +852,13 @@ public sealed class SequenceRunner : IAutomation
         => nodes.SelectMany(n => All(n.HasElse ? n.Inner() : n.Children).Prepend(n));
 
     private static string StepName(SequenceNode node) => StepCatalog.Get(node.StepType)?.Name ?? node.StepType;
+
+    /// <summary>"Gather: Maple Logs", "Wait: 30 seconds", or just the action's name when it has no choice.</summary>
+    private static string Label(SequenceNode node)
+    {
+        var choice = node.ParameterLabel ?? (node.StepType == "wait" ? $"{WaitStepRun.SecondsOf(node)} seconds" : null);
+        return string.IsNullOrEmpty(choice) ? StepName(node) : $"{StepName(node)}: {choice}";
+    }
 
     private static string Describe(SequenceNode loop)
         => loop.Loop switch

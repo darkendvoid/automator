@@ -73,6 +73,7 @@ public sealed class Plugin : IDalamudPlugin
     public MarketScreens Market { get; }
     public ShopExit ShopExit { get; }
     public ItemContextMenu ItemMenu { get; }
+    public Integrations.Ipc.AutomatorIpc Ipc { get; }
 
     public GamePrompts Prompts { get; }
     public SequenceRunner Runner { get; }
@@ -153,6 +154,7 @@ public sealed class Plugin : IDalamudPlugin
         switchables.Add(Dependencies);
         switchables.Add(AutoRetainer);
         ItemMenu = new ItemContextMenu(this, ContextMenu, GameGui, DataManager, ChatGui, Log);
+        Ipc = new Integrations.Ipc.AutomatorIpc(this, PluginInterface, Framework, Log);
         switchables.Add(ItemMenu);
         if (Configuration.Enabled)
             switchables.ForEach(s => s.Enable());
@@ -439,6 +441,8 @@ public sealed class Plugin : IDalamudPlugin
         Controller.Failed -= OnFailed;
         // The run first: stopping its step may start leaving a bell or a shop, which needs the helpers below.
         Controller.Dispose();
+        // After the run: its stop still reaches other plugins.
+        Ipc.Dispose();
         Logout.Dispose();
         RetainerExit.Dispose();
         ShopExit.Dispose();

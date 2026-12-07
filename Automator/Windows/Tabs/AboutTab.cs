@@ -218,6 +218,11 @@ public sealed class AboutTab : ITab
         Command("/automator stop", "Stop");
         Command("/automator on", "Enable Automator");
         Command("/automator off", "Disable Automator");
+        ImGui.Spacing();
+        ImGui.PushTextWrapPos(0);
+        ImGui.TextDisabled("Other plugins can read Automator's state and current step, and start, pause or stop it, "
+                           + "through its IPC (names starting \"Automator.\"). The README lists them.");
+        ImGui.PopTextWrapPos();
 
         ImGui.Spacing();
         ImGui.Separator();

@@ -99,6 +99,39 @@ main window's title bar button.
 | `/automator on` | enable Automator |
 | `/automator off` | disable Automator |
 
+## IPC for other plugins
+
+Other plugins can watch and control Automator through Dalamud IPC. Every call starts with `Automator.`, and nothing
+here reveals the character, its retainers or its items.
+
+| Name | Type | What it gives or does |
+| --- | --- | --- |
+| `Automator.ApiVersion` | `int` | `1`; goes up only when a call below is removed or changes shape |
+| `Automator.IsEnabled` | `bool` | whether Automator is switched on |
+| `Automator.GetState` | `string` | `Idle`, `Running` or `Paused` |
+| `Automator.GetStatus` | `string` | the status line the Dashboard shows, e.g. "Moving to the summoning bell" |
+| `Automator.GetCurrentStep` | `string` | the step running now, e.g. `Gather: Maple Logs`; empty when idle |
+| `Automator.GetRunName` | `string` | what's running, e.g. `Sequence "Daily"`; empty when idle |
+| `Automator.GetRound` | `int` | which round of the sequence the run is on; `0` when idle |
+| `Automator.Start` | `bool` | starts the sequence, like `/automator start`; true when a run is going afterwards |
+| `Automator.Pause` | `bool` | pauses; true when paused afterwards |
+| `Automator.Resume` | `bool` | resumes; true when running afterwards |
+| `Automator.Stop` | `bool` | stops; true when idle afterwards |
+| `Automator.StateChanged` | event `(string state, string reason)` | sent on every start, pause, resume and stop, with the new state and why |
+
+Start, Pause, Resume and Stop run on the game thread. When called from another thread they wait for the next
+framework update. Start returns false while Automator is switched off, or when it can't start (a required plugin is
+missing; the Activity log says why). Pause and Resume leave alone a run that Automator itself has paused for
+AutoRetainer, and return false.
+
+```csharp
+var state = pluginInterface.GetIpcSubscriber<string>("Automator.GetState");
+var stop = pluginInterface.GetIpcSubscriber<bool>("Automator.Stop");
+var changed = pluginInterface.GetIpcSubscriber<string, string, object>("Automator.StateChanged");
+changed.Subscribe((s, why) => log.Information($"Automator is now {s}: {why}"));
+if (state.InvokeFunc() != "Idle") stop.InvokeFunc();
+```
+
 ## Layout of the code
 
 | Path | What's there |
@@ -157,6 +190,7 @@ main window's title bar button.
 | `Core/Market/MarketScreens.cs`, `Core/Market/Universalis.cs`, `Core/GameData/Cities.cs` | the market board's windows; Universalis prices; the major cities (their board and bell zone, world-change gateway) |
 | `Core/Market/MarketMath.cs` | which listings to buy: the least gil in total for the amount, or bulk up to Max stack |
 | `Core/Sequencing/Run/LeaveWorkshopRun.cs` | from the FC workshop into the house, through the workshop exit |
+| `Integrations/Ipc/AutomatorIpc.cs` | Automator's own IPC for other plugins: state, current step, start / pause / resume / stop |
 | `Integrations/Lifestream/LifestreamIpc.cs` | Lifestream's travel commands, busy state and abort |
 | `Integrations/SomethingNeedDoing/SndIpc.cs` | SomethingNeedDoing: its macros (live, or from its saved settings), `/snd` run / pause / resume / stop, one macro's state |
 | `Core/Sequencing/Run/SndStepRun.cs` | the Run SomethingNeedDoing Script step: starts the macro and waits for it to end |
