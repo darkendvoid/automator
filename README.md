@@ -364,11 +364,16 @@ travelling.
 The **Entrust to Retainers** step is AutoRetainer's *Quick Entrust* (the button on its retainer list overlay) as a
 sequence step, for keeping the bags clear in a long loop. Give each retainer an entrust plan in AutoRetainer first
 (its retainer settings: which items, categories and duplicates go to that retainer). The step reads those plans and
-checks the bags: when nothing matches any retainer's plan it ends at once without travelling. Otherwise it travels to
+checks the bags: when nothing matches any retainer's plan it ends at once without travelling. A plan that entrusts
+duplicates can't be checked that way (what's a duplicate depends on the retainer's inventory, which the game only
+loads at the bell; AutoRetainer always says yes), so after AutoRetainer has finished with a retainer the bags are
+remembered as they were then, and that retainer is called again only once the bags hold an item they didn't then.
+More of an item it left behind doesn't count (it was left because the retainer has none of it or its stack is full).
+The memory lasts until the plugin is reloaded, so the first run after that calls every retainer once. Otherwise it travels to
 the *Retainer Location For Buy/Sell*, opens the nearest summoning bell, and for each retainer whose plan takes
 something from the bags calls the retainer, hands over to AutoRetainer's own entrust task (which opens the
 inventories, moves the items and closes them), then dismisses the retainer. AutoRetainer does no travelling or bell
-handling for this, so Automator does both. The Activity log says how many bag slots each retainer freed. AutoRetainer
+handling for this, so Automator does both. The Activity log says how many items each retainer took. AutoRetainer
 has no IPC for entrusting, so its plans and task are reached through reflection; when an AutoRetainer update changes
 them, the step fails with a message saying so rather than guessing. Pause or Stop stops AutoRetainer's entrusting and
 leaves the bell; Resume starts over at the bell, skipping retainers already done.

@@ -114,7 +114,9 @@ public sealed class AboutTab : ITab
             Term("Entrust to Retainers", "AutoRetainer's Quick Entrust, from a sequence: at a summoning bell of the " +
                                          "Retainer Location For Buy/Sell, each retainer is given what its entrust plan " +
                                          "takes from your bags. Set a plan for each retainer in AutoRetainer first. When " +
-                                         "nothing in the bags matches a plan, the step ends without going to the bell.");
+                                         "nothing in the bags matches a plan, the step ends without going to the bell. " +
+                                         "A retainer whose plan entrusts duplicates is called again only once the bags " +
+                                         "hold something new since it was last done.");
             Term("Run Sequence", "Loads another saved sequence and runs it from the top in place of this one, to chain " +
                                  "sequences together (or start this one over). Save a sequence before running it if it " +
                                  "has one of these: loading another would lose unsaved changes.");

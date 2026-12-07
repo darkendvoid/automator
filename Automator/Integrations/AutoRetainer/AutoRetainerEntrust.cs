@@ -21,8 +21,12 @@ public sealed class AutoRetainerEntrust
     private const BindingFlags Statics = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
     private const BindingFlags Members = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
-    /// <summary>One retainer and the entrust plan AutoRetainer has for it (null: none set, or it was deleted).</summary>
-    public sealed record RetainerPlan(string Retainer, string? Plan, bool HasItems);
+    /// <summary>
+    /// One retainer and the entrust plan AutoRetainer has for it (null: none set, or it was deleted). HasItems is
+    /// AutoRetainer's own answer, which is always yes for a plan that entrusts duplicates (what counts as one depends
+    /// on the retainer's inventory, read only at the bell).
+    /// </summary>
+    public sealed record RetainerPlan(string Retainer, string? Plan, bool HasItems, bool Duplicates);
 
     private readonly IPluginLog log;
     private Api? api;
@@ -52,7 +56,8 @@ public sealed class AutoRetainerEntrust
                 var plan = PlanFor(a, cid, name);
                 var planName = plan == null ? null : plan.GetType().GetField("Name")?.GetValue(plan) as string ?? "?";
                 var hasItems = plan != null && a.HasItems.Invoke(null, [plan]) is true;
-                result.Add(new RetainerPlan(name, planName, hasItems));
+                var duplicates = plan?.GetType().GetField("Duplicates")?.GetValue(plan) is true;
+                result.Add(new RetainerPlan(name, planName, hasItems, duplicates));
             }
             return result;
         }
@@ -62,9 +67,6 @@ public sealed class AutoRetainerEntrust
             return null;
         }
     }
-
-    /// <summary>Whether the bags hold anything the retainer's plan would entrust now; null when that can't be read.</summary>
-    public bool? HasItemsFor(string retainer) => Plans()?.FirstOrDefault(p => p.Retainer == retainer) is { } p ? p.HasItems : null;
 
     /// <summary>
     /// Starts AutoRetainer's entrust task for <paramref name="retainer"/> with its plan. The retainer's menu must be

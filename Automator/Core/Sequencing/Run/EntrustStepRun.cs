@@ -23,6 +23,13 @@ namespace Automator.Core.Sequencing.Run;
 /// around it (AutoRetainer only entrusts once a retainer's menu is open). When nothing in the bags matches a plan the
 /// bell isn't visited at all.
 /// </summary>
+/// <remarks>
+/// AutoRetainer says a plan that entrusts duplicates always has something to take: what's a duplicate depends on the
+/// retainer's inventory, which the game only loads at the bell. So for such a plan the bags are remembered as they were
+/// once AutoRetainer had finished with that retainer (it had taken all it would), and the retainer is called again only
+/// when the bags hold an item they didn't then. More of an item it left behind doesn't count: it was left for a reason
+/// (the retainer has none of it, or its stack is full). Remembered until the plugin is reloaded.
+/// </remarks>
 public sealed unsafe class EntrustStepRun : IStepRun
 {
     private static readonly TimeSpan Throttle = TimeSpan.FromMilliseconds(450);
@@ -60,9 +67,15 @@ public sealed unsafe class EntrustStepRun : IStepRun
     private string? retainerName;
     private bool started;
     private bool sawBusy;
-    private uint freeBefore;
+    /// <summary>
+    /// The bags right after AutoRetainer finished with each retainer, by character and retainer: a retainer with a
+    /// duplicates plan is called again only once the bags hold an item that wasn't there then.
+    /// </summary>
+    private static readonly Dictionary<string, Dictionary<uint, long>> Settled = new();
+
+    private Dictionary<uint, long> bagsBefore = new();
     private int retainersDone;
-    private int slotsFreed;
+    private long itemsMoved;
 
     public EntrustStepRun(AutoRetainerEntrust entrust, AutoRetainerIpc ipc, IStepRun? travel, RetainerScreens screens,
         RetainerExit exit, GameUi ui, VnavmeshIpc vnavmesh, IObjectTable objects, Action<LogLevel, string> log)
@@ -102,13 +115,16 @@ public sealed unsafe class EntrustStepRun : IStepRun
             Enter(Phase.Finished, now);
             return;
         }
-        if (!plans.Any(p => p.HasItems))
+        var bags = Bags();
+        var due = plans.Where(p => Due(p, bags)).ToList();
+        if (due.Count == 0)
         {
-            Message = "Entrust to Retainers: nothing in the bags matches a retainer's entrust plan; not going to the bell.";
+            Message = "Entrust to Retainers: nothing in the bags for any retainer's entrust plan (nothing new since each " +
+                      "was last done); not going to the bell.";
             Enter(Phase.Finished, now);
             return;
         }
-        var waiting = string.Join(", ", plans.Where(p => p.HasItems).Select(p => $"{p.Retainer} ({p.Plan})"));
+        var waiting = string.Join(", ", due.Select(p => $"{p.Retainer} ({p.Plan})"));
         log(LogLevel.Info, $"Entrusting to {waiting}");
         if (travel != null)
         {
@@ -284,12 +300,13 @@ public sealed unsafe class EntrustStepRun : IStepRun
 
         var plans = entrust.Plans();
         if (plans == null) return Fail("Couldn't read AutoRetainer's entrust plans any more.");
+        var bags = Bags();
         var retainers = RetainerScreens.Retainers();
         if (retainers.Count == 0)
             return now - phaseSince > PhaseTimeout ? Fail("No retainers at the bell.") : StepOutcome.Running;
 
         var next = retainers.FirstOrDefault(r => r.Usable && !done.Contains(r.Name)
-                                                 && plans.Any(p => p.Retainer == r.Name && p.HasItems));
+                                                 && plans.Any(p => p.Retainer == r.Name && Due(p, bags)));
         if (next.Name == null)
         {
             Enter(Phase.LeaveBell, now);
@@ -325,7 +342,7 @@ public sealed unsafe class EntrustStepRun : IStepRun
         }
         if (ui.Ready("SelectString") == null) return StepOutcome.Running;
 
-        freeBefore = FreeBagSlots();
+        bagsBefore = Bags();
         started = entrust.Start(retainerName!);
         if (!started)
         {
@@ -355,12 +372,19 @@ public sealed unsafe class EntrustStepRun : IStepRun
         // Not busy: either it hasn't picked the task up yet, or it's done.
         if (!sawBusy && now - phaseSince < StartLimit) return StepOutcome.Running;
 
-        var freed = (int)FreeBagSlots() - (int)freeBefore;
+        var after = Bags();
+        Settled[Key(retainerName!)] = after;
+        var moved = bagsBefore.Values.Sum() - after.Values.Sum();
         retainersDone++;
-        if (freed > 0) slotsFreed += freed;
-        log(LogLevel.Success, freed > 0
-            ? $"Entrusted items to {retainerName}: {freed} bag slot{(freed == 1 ? "" : "s")} freed"
-            : $"Entrusted to {retainerName} (no bag slots freed: it may have topped up stacks, or had no room)");
+        if (moved > 0)
+        {
+            itemsMoved += moved;
+            log(LogLevel.Success, $"Entrusted {moved:N0} item{(moved == 1 ? "" : "s")} to {retainerName}");
+        }
+        else
+        {
+            log(LogLevel.Info, $"{retainerName} took nothing: nothing in the bags fits its plan. It won't be called again until the bags hold something new.");
+        }
         Enter(Phase.LeaveRetainer, now);
         return StepOutcome.Running;
     }
@@ -381,7 +405,7 @@ public sealed unsafe class EntrustStepRun : IStepRun
         Status = "Leaving the summoning bell";
         if (screens.Leave(now, closeList: true) != null && now - phaseSince < PhaseTimeout) return StepOutcome.Running;
         Message = retainersDone > 0
-            ? $"Entrust to Retainers: {retainersDone} retainer{(retainersDone == 1 ? "" : "s")}, {slotsFreed} bag slot{(slotsFreed == 1 ? "" : "s")} freed."
+            ? $"Entrust to Retainers: {itemsMoved:N0} item{(itemsMoved == 1 ? "" : "s")} entrusted, {retainersDone} retainer{(retainersDone == 1 ? "" : "s")} called."
             : "Entrust to Retainers: no retainer at the bell had anything to take.";
         Enter(Phase.Finished, now);
         return result;
@@ -389,11 +413,49 @@ public sealed unsafe class EntrustStepRun : IStepRun
 
     // ---------------------------------------------------------------- helpers
 
-    private static uint FreeBagSlots()
+    /// <summary>
+    /// Whether the retainer should be called: its plan has something to take, and for a duplicates plan (which always
+    /// says so) the bags hold an item they didn't when it was last done.
+    /// </summary>
+    private static bool Due(AutoRetainerEntrust.RetainerPlan p, Dictionary<uint, long> bags)
     {
-        var inv = InventoryManager.Instance();
-        return inv == null ? 0 : inv->GetEmptySlotsInBag();
+        if (!p.HasItems) return false;
+        if (!p.Duplicates || !Settled.TryGetValue(Key(p.Retainer), out var then)) return true;
+        return bags.Keys.Any(item => !then.ContainsKey(item));
     }
+
+    private static string Key(string retainer)
+    {
+        var ps = FFXIVClientStructs.FFXIV.Client.Game.UI.PlayerState.Instance();
+        return $"{(ps == null ? 0 : ps->ContentId)}/{retainer}";
+    }
+
+    /// <summary>The bags and crystals, item by item (high quality counted apart), as entrusting draws on them.</summary>
+    private static Dictionary<uint, long> Bags()
+    {
+        var result = new Dictionary<uint, long>();
+        var inv = InventoryManager.Instance();
+        if (inv == null) return result;
+        foreach (var type in Sources)
+        {
+            var container = inv->GetInventoryContainer(type);
+            if (container == null) continue;
+            for (var i = 0; i < container->Size; i++)
+            {
+                var slot = container->GetInventorySlot(i);
+                if (slot == null || slot->ItemId == 0) continue;
+                var key = slot->GetBaseItemId() + (slot->IsHighQuality() ? 1_000_000u : 0u);
+                result[key] = result.GetValueOrDefault(key) + slot->GetQuantity();
+            }
+        }
+        return result;
+    }
+
+    private static readonly InventoryType[] Sources =
+    [
+        InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4,
+        InventoryType.Crystals,
+    ];
 
     private StepOutcome Fail(string message)
     {
