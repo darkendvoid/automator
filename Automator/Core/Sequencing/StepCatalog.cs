@@ -84,6 +84,10 @@ public static class StepCatalog
         new("withdraw-gil", "Withdraw Gil", "Buying & selling", FontAwesomeIcon.MoneyBillWave, Gold,
             "At a summoning bell, take each retainer's gil above the amount Settings say to leave on it.",
             StepParameter.None),
+        new("entrust", "Entrust to Retainers", "Buying & selling", FontAwesomeIcon.BoxOpen, Gold,
+            "AutoRetainer's Quick Entrust: at a summoning bell, each retainer is given what its entrust plan in " +
+            "AutoRetainer takes from the bags. Skipped when nothing in the bags matches a plan.",
+            StepParameter.None, "AutoRetainer"),
 
         new("run-sequence", "Run Sequence", "Control", FontAwesomeIcon.Forward, Teal,
             "Load another saved sequence and run it from the top, in place of this one: chain sequences together.",

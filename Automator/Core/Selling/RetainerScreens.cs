@@ -145,6 +145,9 @@ public sealed unsafe class RetainerScreens
         return r == null ? null : r->MarketItemCount;
     }
 
+    /// <summary>A retainer's own inventory window, small or large.</summary>
+    private static readonly string[] RetainerInventories = ["InventoryRetainer", "InventoryRetainerLarge"];
+
     public bool AtBell => condition[ConditionFlag.OccupiedSummoningBell];
 
     /// <summary>
@@ -160,6 +163,14 @@ public sealed unsafe class RetainerScreens
         {
             addon->Close(true);
             return Acted(now, "closing the menu");
+        }
+        foreach (var inventory in RetainerInventories)
+        {
+            // Left open by an entrust that was stopped part-way (AutoRetainer's, for Entrust to Retainers).
+            addon = ui.Ready(inventory);
+            if (addon == null) continue;
+            addon->Close(true);
+            return Acted(now, "closing the retainer's inventory");
         }
         addon = ui.Ready("RetainerSell");
         if (addon != null)

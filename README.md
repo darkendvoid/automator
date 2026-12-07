@@ -60,7 +60,7 @@ tab, gets a scroll bar only when its content doesn't fit. The title bar button s
     Workshop, FC House or *Custom Location*: a spot recorded with *Record current location*, shown as its zone and
     map coordinates, with a *Mount* drop-down of the character's mounts, Mount Roulette by default), and under a *Floating window* heading, *Show floating window* and *Lock position*.
   - *Retainers*: *Enable AutoRetainer integration* (see below) with its live status; *Retainer Location For
-    Buy/Sell* (where Sell and Withdraw Gil find a summoning bell: FC Workshop, FC House, or a major city:
+    Buy/Sell* (where Sell, Withdraw Gil and Entrust to Retainers find a summoning bell: FC Workshop, FC House, or a major city:
     Limsa Lominsa, Gridania, Ul'dah, Ishgard, Kugane, the Crystarium, Old Sharlayan, Radz-at-Han, Tuliyollal or Solution Nine; FC House is `/li ws`, then out through the workshop exit into the house; a city
     is the summoning bell there (by the market boards, in most) with the best route from an attuned aetheryte or
     aethernet shard, and the trip ends with the retainer list open) and *Gil to leave on each retainer* (for Withdraw Gil).
@@ -73,7 +73,7 @@ tab, gets a scroll bar only when its content doesn't fit. The title bar button s
   installed and enabled, a red **Critical Plugins Are Missing** bar shows under the window header (click it for the
   Plugins tab), every tab but Plugins and About is locked, and nothing can start (Start is greyed out, and
   `/automator start` says why in the Activity log). The others are needed only by the actions that use them:
-  GatherBuddy Reborn for Gather, Artisan for Craft, AutoRetainer for Grand Company Turn-in and the
+  GatherBuddy Reborn for Gather, Artisan for Craft, AutoRetainer for Grand Company Turn-in, Entrust to Retainers and the
   retainer/deployable hand-over, SomethingNeedDoing for Run SomethingNeedDoing Script. Selling, withdrawing gil and
   buying (gil, seals, scrips, the market board) are Automator's own and don't need AutoRetainer. The name button is **green** when the
   plugin is installed and loaded (click it to open that plugin's window) and **orange** when it isn't, with a
@@ -141,6 +141,7 @@ main window's title bar button.
 | `Core/Selling/*` | the Sell list model; retainer texts from game data, bag and retainer reading, leaving the bell |
 | `Core/Sequencing/Run/SellStepRun.cs` | the Sell step |
 | `Core/Sequencing/Run/WithdrawGilStepRun.cs` | the Withdraw Gil step |
+| `Core/Sequencing/Run/EntrustStepRun.cs`, `Integrations/AutoRetainer/AutoRetainerEntrust.cs` | the Entrust to Retainers step; AutoRetainer's entrust plans and entrust task, read through reflection (it has no IPC for them) |
 | `Core/Sequencing/Run/WaitStepRun.cs` | the Wait step |
 | `Core/Lists/NamedLists.cs`, `UI/ListBar.cs` | the named Buy and Sell lists, which one is in use; the bar above them (pick, New, Duplicate, Rename, Delete) |
 | `Windows/Tabs/SellTab.cs`, `UI/ItemPicker.cs` | the Sell tab; the searchable item picker it shares with While and If conditions and the Buy tab |
@@ -178,7 +179,7 @@ Three columns:
 
 | Left (narrow) | Middle | Right |
 | --- | --- | --- |
-| Block types: **Repeat**, **While** and **If** | The sequence: blocks run top to bottom, then start again, until stopped | Actions: Gather, Craft; Turn In Gathered Collectables, Turn In Crafted Collectables, Grand Company Turn-in; Sell, Buy, Withdraw Gil; Run Sequence, Run SomethingNeedDoing Script, Wait, Stop, Log Out |
+| Block types: **Repeat**, **While** and **If** | The sequence: blocks run top to bottom, then start again, until stopped | Actions: Gather, Craft; Turn In Gathered Collectables, Turn In Crafted Collectables, Grand Company Turn-in; Sell, Buy, Withdraw Gil, Entrust to Retainers; Run Sequence, Run SomethingNeedDoing Script, Wait, Stop, Log Out |
 
 - An action is what a step does; dragged into the sequence, it becomes a step. An action whose plugin isn't
   installed and enabled is greyed out in the Actions column and can't be added; hovering it says which ("Missing
@@ -231,7 +232,7 @@ deleted (or an empty Sell or Buy list), a Run Sequence step whose sequence isn't
 SomethingNeedDoing Script step with no macro (or one deleted in SND), a While loop or If block with no item, scrip or gather list
 chosen (or a gather list no longer in GatherBuddy Reborn), a Grand Company Turn-in for a character in no Grand Company, the game data still loading, and any plugin a
 step needs that isn't loaded (GatherBuddy Reborn for Gather, Artisan for Craft, AutoRetainer for Grand Company
-Turn-in, SomethingNeedDoing for Run SomethingNeedDoing Script). A Free Company with no house stops the run. Between steps, before an AutoRetainer handover and before each trip with Lifestream, a crafting log, gathering
+Turn-in and Entrust to Retainers, SomethingNeedDoing for Run SomethingNeedDoing Script). A Free Company with no house stops the run. Between steps, before an AutoRetainer handover and before each trip with Lifestream, a crafting log, gathering
 window or materia extraction window left open is closed. A trip Lifestream refused is tried again 3 seconds later
 (3 tries in all). The game's crafting / gathering state decides whether one is really open; a window that ignores its close
 button 3 times is closed directly, and closing gives up after 8 seconds (logging the game's condition flags and the
@@ -357,6 +358,20 @@ retainer's gil, before the amount is set; anything unexpected cancels the window
 character and the retainer hold exactly the same gil the window's mode can't be told apart, so that retainer is
 left alone that time (logged). With the character already at the gil cap the step ends at once, without
 travelling.
+
+### Entrust to Retainers
+
+The **Entrust to Retainers** step is AutoRetainer's *Quick Entrust* (the button on its retainer list overlay) as a
+sequence step, for keeping the bags clear in a long loop. Give each retainer an entrust plan in AutoRetainer first
+(its retainer settings: which items, categories and duplicates go to that retainer). The step reads those plans and
+checks the bags: when nothing matches any retainer's plan it ends at once without travelling. Otherwise it travels to
+the *Retainer Location For Buy/Sell*, opens the nearest summoning bell, and for each retainer whose plan takes
+something from the bags calls the retainer, hands over to AutoRetainer's own entrust task (which opens the
+inventories, moves the items and closes them), then dismisses the retainer. AutoRetainer does no travelling or bell
+handling for this, so Automator does both. The Activity log says how many bag slots each retainer freed. AutoRetainer
+has no IPC for entrusting, so its plans and task are reached through reflection; when an AutoRetainer update changes
+them, the step fails with a message saying so rather than guessing. Pause or Stop stops AutoRetainer's entrusting and
+leaves the bell; Resume starts over at the bell, skipping retainers already done.
 
 ## Buy tab
 

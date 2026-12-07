@@ -479,6 +479,8 @@ public sealed class SequenceRunner : IAutomation
         "collectables-crafted" when plugin.BuyLists.For(node.Parameter) is { } list => CollectablesRun(c, CollectableKind.Crafted, list),
         "withdraw-gil" => new WithdrawGilStepRun(() => plugin.Configuration.RetainerGilToLeave, GoTo(c, plugin.Configuration.RetainerLocation),
             plugin.RetainerScreens, plugin.RetainerExit, plugin.GameUi, plugin.Vnavmesh, Plugin.ObjectTable, c.Stats, c.Activity.Add),
+        "entrust" => new EntrustStepRun(plugin.AutoRetainer.Entrust, plugin.AutoRetainer.Ipc, GoTo(c, plugin.Configuration.RetainerLocation),
+            plugin.RetainerScreens, plugin.RetainerExit, plugin.GameUi, plugin.Vnavmesh, Plugin.ObjectTable, c.Activity.Add),
         "wait" => new WaitStepRun(WaitStepRun.SecondsOf(node)),
         "snd" when node.Parameter is { } macro => new SndStepRun(plugin.Snd, macro, node.ParameterLabel ?? macro),
         "gc-turnin" => new GcTurnInStepRun(plugin.AutoRetainer.Ipc, plugin.Lifestream, plugin.Vnavmesh, plugin.GameUi, Plugin.CommandManager),
@@ -760,6 +762,12 @@ public sealed class SequenceRunner : IAutomation
                 case "gc-turnin":
                     runnable++;
                     CheckGcTurnIn(problems);
+                    break;
+                case "entrust":
+                    runnable++;
+                    if (!plugin.Dependencies.IsLoaded(AutoRetainerIntegration.PluginName))
+                        problems.Add("Entrust to Retainers uses AutoRetainer's entrust plans, and AutoRetainer isn't installed or enabled (Plugins tab).");
+                    CheckRetainerLocation(problems);
                     break;
                 case "collectables-gathered" or "collectables-crafted":
                     runnable++;

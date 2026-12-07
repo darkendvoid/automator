@@ -85,6 +85,7 @@ public sealed class AutoRetainerIntegration : ISwitchable, IDisposable
         this.player = player;
         this.log = log;
         ipc = new AutoRetainerIpc(pi, log);
+        Entrust = new AutoRetainerEntrust(log);
     }
 
     /// <summary>Hooked up: Automator is on and the setting is ticked.</summary>
@@ -94,6 +95,9 @@ public sealed class AutoRetainerIntegration : ISwitchable, IDisposable
 
     /// <summary>AutoRetainer's IPC, for steps that ask it for work (a Grand Company delivery).</summary>
     public AutoRetainerIpc Ipc => ipc;
+
+    /// <summary>AutoRetainer's entrust plans, for the Entrust to Retainers step.</summary>
+    public AutoRetainerEntrust Entrust { get; }
 
     /// <summary>One line for the Settings tab.</summary>
     public string Status

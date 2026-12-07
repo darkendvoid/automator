@@ -42,7 +42,7 @@ public sealed class AboutTab : ITab
                  "hovering it says which):");
             Bullet("GatherBuddy Reborn: Gather, from its auto-gather lists.");
             Bullet("Artisan: Craft, from its crafting lists.");
-            Bullet("AutoRetainer: Grand Company Turn-in, and the retainer/deployable hand-over (Settings).");
+            Bullet("AutoRetainer: Grand Company Turn-in, Entrust to Retainers, and the retainer/deployable hand-over (Settings).");
             Bullet("SomethingNeedDoing: Run SomethingNeedDoing Script, for plugins Automator doesn't work with.");
             Para("The Plugins tab installs them.");
         });
@@ -111,6 +111,10 @@ public sealed class AboutTab : ITab
             Term("Withdraw Gil", "At a summoning bell of the Retainer Location For Buy/Sell, takes each retainer's gil above the " +
                                  "amount Settings say to leave on it. Put it before Buy in a loop so the gil keeps " +
                                  "coming back from your retainers' sales.");
+            Term("Entrust to Retainers", "AutoRetainer's Quick Entrust, from a sequence: at a summoning bell of the " +
+                                         "Retainer Location For Buy/Sell, each retainer is given what its entrust plan " +
+                                         "takes from your bags. Set a plan for each retainer in AutoRetainer first. When " +
+                                         "nothing in the bags matches a plan, the step ends without going to the bell.");
             Term("Run Sequence", "Loads another saved sequence and runs it from the top in place of this one, to chain " +
                                  "sequences together (or start this one over). Save a sequence before running it if it " +
                                  "has one of these: loading another would lose unsaved changes.");
@@ -171,8 +175,8 @@ public sealed class AboutTab : ITab
                             "(the Activity log also goes to the Dalamud log), how long Gather waits for timed " +
                             "nodes, Teleport Prior To Crafting, and the floating window (show it, lock its position).");
             Term("Retainers", "The AutoRetainer integration (a run pauses when retainers are ready, lets AutoRetainer " +
-                              "handle them, then carries on); the Retainer Location For Buy/Sell, where Sell and " +
-                              "Withdraw Gil find a summoning bell (FC Workshop, FC House, or a bell in one of the major " +
+                              "handle them, then carries on); the Retainer Location For Buy/Sell, where Sell, " +
+                              "Withdraw Gil and Entrust to Retainers find a summoning bell (FC Workshop, FC House, or a bell in one of the major " +
                               "cities); and the " +
                               "gil to leave on each retainer.");
             Term("Market board", "The city, home world or cross-world, the minimum saving worth a trip, and the " +

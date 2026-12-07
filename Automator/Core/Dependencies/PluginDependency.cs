@@ -25,7 +25,7 @@ public sealed record PluginDependency(string InternalName, string DisplayName, s
     public static readonly IReadOnlyList<PluginDependency> All =
     [
         new("AutoRetainer", "AutoRetainer", "https://love.puni.sh/ment.json",
-            "Sends retainers and submarines out again when they come back."),
+            "Sends retainers and submarines out again when they come back; Grand Company Turn-in and Entrust to Retainers."),
         new("GatherBuddyReborn", "GatherBuddy Reborn",
             "https://raw.githubusercontent.com/FFXIV-CombatReborn/CombatRebornRepo/main/pluginmaster.json",
             "Gathering lists, timed nodes and auto-gathering."),
