@@ -115,12 +115,21 @@ public sealed unsafe class GcTurnInStepRun : IStepRun
         return StepOutcome.Done;
     }
 
-    public void Pause() => Abort();
+    public void Pause() => AbortOurs();
 
     /// <summary>Asks again: AutoRetainer works out what's left.</summary>
     public void Resume(DateTime now) => Begin(now);
 
-    public void Stop() => Abort();
+    public void Stop() => AbortOurs();
+
+    /// <summary>
+    /// Stops the delivery once it has been asked for; while still waiting for AutoRetainer's own work, that work is
+    /// AutoRetainer's and is left alone.
+    /// </summary>
+    private void AbortOurs()
+    {
+        if (phase != Phase.WaitingForIdle) Abort();
+    }
 
     private void Begin(DateTime now)
     {

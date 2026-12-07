@@ -56,10 +56,10 @@ public static class Universalis
 
     private static ItemPrices Parse(uint id, JsonElement item, string fallbackWorld)
     {
+        // Recent sales only: the listings' own average (currentAveragePrice) would let one overpriced listing raise
+        // the cap on a thin market. No sales means no average, and a row without a max price isn't bought.
         var average = Number(item, "averagePrice");
-        if (average <= 0) average = Number(item, "currentAveragePrice");
         var averageHq = Number(item, "averagePriceHQ");
-        if (averageHq <= 0) averageHq = Number(item, "currentAveragePriceHQ");
         var listings = new List<WorldListing>();
         if (item.TryGetProperty("listings", out var ls) && ls.ValueKind == JsonValueKind.Array)
         {

@@ -34,6 +34,7 @@ public sealed class ItemCatalog
     {
         get
         {
+            if (loading is { IsFaulted: true }) loading = null;
             loading ??= Task.Run(Build);
             return loading.IsCompletedSuccessfully;
         }
@@ -86,8 +87,9 @@ public sealed class ItemCatalog
         }
         catch (Exception ex)
         {
+            // Thrown on, so the task faults: IsReady stays false and the next ask reads the list again.
             log.Error(ex, "Reading the item list failed");
-            return [];
+            throw;
         }
     }
 }

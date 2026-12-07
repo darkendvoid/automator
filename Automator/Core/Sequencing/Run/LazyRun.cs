@@ -4,7 +4,7 @@ namespace Automator.Core.Sequencing.Run;
 
 /// <summary>
 /// A run made when it starts rather than when the step is set up, for one that depends on what's true then
-/// (the game data being read, where the character is). Resume makes it again.
+/// (the game data being read, where the character is). Pause, Resume and Stop go to the run it made.
 /// </summary>
 public sealed class LazyRun : IStepRun
 {

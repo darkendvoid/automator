@@ -35,6 +35,11 @@ public sealed class AutomatorIpc : IDisposable
     private readonly ICallGateProvider<bool> stop;
     private readonly ICallGateProvider<string, string, object> stateChanged;
 
+    private static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(5);
+    private readonly System.Collections.Generic.Queue<(string State, string Reason)> pending = new();
+    private bool flushQueued;
+    private bool disposed;
+
     public AutomatorIpc(Plugin plugin, IDalamudPluginInterface pi, IFramework framework, IPluginLog log)
     {
         this.plugin = plugin;
@@ -55,12 +60,12 @@ public sealed class AutomatorIpc : IDisposable
         stateChanged = pi.GetIpcProvider<string, string, object>("Automator.StateChanged");
 
         apiVersion.RegisterFunc(() => ApiVersion);
-        isEnabled.RegisterFunc(() => plugin.IsEnabled);
-        getState.RegisterFunc(() => StateName(plugin.Controller.State));
-        getStatus.RegisterFunc(() => plugin.Controller.Status);
-        getCurrentStep.RegisterFunc(() => plugin.Controller.IsActive ? plugin.Runner.CurrentStepLabel ?? "" : "");
-        getRunName.RegisterFunc(() => plugin.Controller.IsActive ? plugin.Controller.Selected?.Name ?? "" : "");
-        getRound.RegisterFunc(() => plugin.Controller.IsActive ? plugin.Runner.Round : 0);
+        isEnabled.RegisterFunc(() => Read(() => plugin.IsEnabled, false));
+        getState.RegisterFunc(() => Read(() => StateName(plugin.Controller.State), "Idle"));
+        getStatus.RegisterFunc(() => Read(() => plugin.Controller.Status, ""));
+        getCurrentStep.RegisterFunc(() => Read(() => plugin.Controller.IsActive ? plugin.Runner.CurrentStepLabel ?? "" : "", ""));
+        getRunName.RegisterFunc(() => Read(() => plugin.Controller.IsActive ? plugin.Controller.Selected?.Name ?? "" : "", ""));
+        getRound.RegisterFunc(() => Read(() => plugin.Controller.IsActive ? plugin.Runner.Round : 0, 0));
         start.RegisterFunc(() => OnGameThread(Start));
         pause.RegisterFunc(() => OnGameThread(Pause));
         resume.RegisterFunc(() => OnGameThread(Resume));
@@ -77,11 +82,15 @@ public sealed class AutomatorIpc : IDisposable
         _ => "Idle",
     };
 
-    /// <summary>True when a run is going afterwards (it started, or one already was).</summary>
+    /// <summary>
+    /// As /automator start: starts the sequence, or resumes a paused run. True when a run is going afterwards (a run
+    /// Automator itself holds paused for AutoRetainer stays paused, and that counts).
+    /// </summary>
     private bool Start()
     {
         if (!plugin.IsEnabled) return false;
-        if (!plugin.Controller.IsActive) plugin.Controller.StartByUser();
+        if (plugin.Controller.IsPaused) plugin.Controller.Resume();
+        else if (!plugin.Controller.IsActive) plugin.Controller.StartByUser();
         return plugin.Controller.IsActive;
     }
 
@@ -115,7 +124,12 @@ public sealed class AutomatorIpc : IDisposable
     {
         try
         {
-            return ThreadSafety.IsMainThread ? action() : framework.RunOnFrameworkThread(action).GetAwaiter().GetResult();
+            if (ThreadSafety.IsMainThread) return action();
+            // Bounded: should the game thread never get to it (it's waiting on the caller), the caller isn't stuck.
+            var task = framework.RunOnFrameworkThread(action);
+            if (task.Wait(CallTimeout)) return task.Result;
+            log.Warning("An IPC call from another plugin waited over {Seconds} s for the game thread; it may still happen", CallTimeout.TotalSeconds);
+            return false;
         }
         catch (Exception ex)
         {
@@ -124,21 +138,55 @@ public sealed class AutomatorIpc : IDisposable
         }
     }
 
+    /// <summary>
+    /// Queued and sent on the next framework update, not from inside the change: a listener that starts a new run on
+    /// "Idle" then does so after Automator has finished stopping (and handled an error, such as logging out).
+    /// </summary>
     private void OnStateChanged(RunState state, string reason)
+    {
+        pending.Enqueue((StateName(state), reason));
+        if (flushQueued || disposed) return;
+        flushQueued = true;
+        framework.RunOnTick(Flush);
+    }
+
+    private void Flush()
+    {
+        flushQueued = false;
+        if (disposed) return;
+        while (pending.TryDequeue(out var change))
+        {
+            try
+            {
+                stateChanged.SendMessage(change.State, change.Reason);
+            }
+            catch (Exception ex)
+            {
+                log.Warning(ex, "Telling other plugins that the run is now {State} failed", change.State);
+            }
+        }
+    }
+
+    /// <summary>A getter's answer, or <paramref name="fallback"/> should reading it throw (it's read on the caller's thread).</summary>
+    private T Read<T>(Func<T> read, T fallback)
     {
         try
         {
-            stateChanged.SendMessage(StateName(state), reason);
+            return read();
         }
         catch (Exception ex)
         {
-            log.Warning(ex, "Telling other plugins that the run is now {State} failed", state);
+            DebugLog.Throttled(ex, "An IPC read from another plugin failed", "An IPC read from another plugin failed");
+            return fallback;
         }
     }
 
     public void Dispose()
     {
         plugin.Controller.StateChanged -= OnStateChanged;
+        // What's still queued (the stop when the plugin unloads) goes out now: there's no next update for it.
+        Flush();
+        disposed = true;
         apiVersion.UnregisterFunc();
         isEnabled.UnregisterFunc();
         getState.UnregisterFunc();

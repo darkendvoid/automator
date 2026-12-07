@@ -65,8 +65,11 @@ public sealed class RowReorder
         var from = list.FindIndex(e => idOf(e) == dragging);
         if (from < 0 || rowTops.Count != list.Count)
         {
+            // The row went away mid-drag: end it, keeping (saving) any moves already made.
             dragging = null;
-            return false;
+            var save = moved;
+            moved = false;
+            return save;
         }
 
         var y = ImGui.GetMousePos().Y;

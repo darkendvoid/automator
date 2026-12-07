@@ -84,16 +84,24 @@ public sealed class SndIpc
     /// <summary>
     /// A macro by its id, or failing that by its name. SND gives every macro a new id each time it loads (its saved
     /// id isn't read back), so after a game restart only the name still matches; SND runs macros by name anyway,
-    /// ignoring case, as this does.
+    /// ignoring case, as this does. A macro found by name is then followed by its new id until the game closes, so
+    /// renaming it in SND afterwards doesn't lose it.
     /// </summary>
     public SndMacro? Find(string id, string? name)
     {
         var macros = Macros;
         var byId = macros.FirstOrDefault(m => m.Id == id);
-        if (byId != null || string.IsNullOrWhiteSpace(name)) return byId;
+        if (byId != null) return byId;
+        if (newIds.TryGetValue(id, out var newId) && macros.FirstOrDefault(m => m.Id == newId) is { } moved) return moved;
+        if (string.IsNullOrWhiteSpace(name)) return null;
         var wanted = name.Trim();
-        return macros.FirstOrDefault(m => string.Equals(m.Name.Trim(), wanted, StringComparison.OrdinalIgnoreCase));
+        var byName = macros.FirstOrDefault(m => string.Equals(m.Name.Trim(), wanted, StringComparison.OrdinalIgnoreCase));
+        if (byName != null) newIds[id] = byName.Id;
+        return byName;
     }
+
+    /// <summary>A saved macro id (from before SND last loaded) and the id the same macro has now, found by its name.</summary>
+    private readonly Dictionary<string, string> newIds = new();
 
     /// <summary>Whether SND has any macro running (its IPC), or null when that can't be asked.</summary>
     public bool? AnyRunning

@@ -593,8 +593,10 @@ public sealed unsafe class BuyStepRun : IStepRun
         var row = ShopScreens.FindRow(shop, item.ItemId, out var price);
         if (row < 0)
         {
+            // A vendor whose shop opened straight away (no menu) has no other shop to try.
+            if (lastLabel == null) return SkipItem(now, "the vendor's shop doesn't offer it");
             // This shop doesn't have it: try the NPC's other shops.
-            if (lastLabel != null) triedLabels.Add(lastLabel);
+            triedLabels.Add(lastLabel);
             interactAgain = true;
             Enter(Phase.Leave, now);
             return StepOutcome.Running;

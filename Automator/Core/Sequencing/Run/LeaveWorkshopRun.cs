@@ -67,6 +67,10 @@ public sealed unsafe class LeaveWorkshopRun : IStepRun
 
     public void Start(DateTime now)
     {
+        // Resume starts over too: the earlier attempt's clocks don't carry over.
+        failed = false;
+        meshSince = null;
+        arrivedAt = null;
         if (HouseState.InFcHouse(clientState))
         {
             Message = "In the FC House.";

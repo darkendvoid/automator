@@ -321,6 +321,8 @@ public sealed class SequenceEditor
             ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + width);
             ImGui.TextDisabled("Items still needed on the list that can be gathered right now; timed nodes and fish that are down don't count.");
             ImGui.PopTextWrapPos();
+            if (plugin.Dependencies.NotLoaded(["GatherBuddyReborn"]) is { Count: > 0 } missing)
+                ImGui.TextColored(Theme.Orange, $"{Core.Dependencies.PluginDependency.MissingText(missing)} (Plugins tab)");
         }
     }
 

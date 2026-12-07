@@ -76,7 +76,9 @@ public static class BlockDrag
                 ImGuiDragDropFlags.AcceptBeforeDelivery | ImGuiDragDropFlags.AcceptNoDrawDefaultRect);
             if (!payload.IsNull)
             {
-                hovering = true;
+                // Every target under the mouse gets the payload (a gap inside a loop, and the loop around it); Preview
+                // marks the one ImGui picked, the smallest, so only that one shows where the block would go.
+                hovering = payload.Preview;
                 if (payload.Delivery)
                 {
                     dropped = item;

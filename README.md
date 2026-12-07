@@ -4,7 +4,7 @@
 
 Dalamud plugin (API 15) that chains plugins and its own actions into one long-running routine. A sequence of
 steps, loops and If blocks (gather, craft, turn in collectables, Grand Company delivery, buy, sell, withdraw gil,
-SomethingNeedDoing macros, waits) runs top to bottom, over and over, until stopped. It needs Lifestream and vnavmesh
+entrust to retainers, SomethingNeedDoing macros, waits) runs top to bottom, over and over, until stopped. It needs Lifestream and vnavmesh
 to travel; GatherBuddy Reborn, Artisan, AutoRetainer and SomethingNeedDoing are needed only by the actions that use
 them. It has a tabbed main window and a floating Start / Pause / Stop panel.
 
@@ -21,7 +21,7 @@ them. It has a tabbed main window and a floating Start / Pause / Stop panel.
 4. Open `/xlplugins`, search for **Automator** and click **Install**.
 5. Open it with `/automator`. On its **Plugins** tab, install **Lifestream** and **vnavmesh** (both required), plus the
    plugins for the actions you want: GatherBuddy Reborn (Gather), Artisan (Craft), AutoRetainer (Grand Company
-   Turn-in, retainer hand-over) and SomethingNeedDoing (macros). Automator asks before adding another plugin's
+   Turn-in, Entrust to Retainers, retainer hand-over) and SomethingNeedDoing (macros). Automator asks before adding another plugin's
    repository to Dalamud.
 6. The **About** tab has a getting-started guide.
 
@@ -84,7 +84,7 @@ tab, gets a scroll bar only when its content doesn't fit. The title bar button s
   version) are installed. **Refresh** checks again what's installed and loaded.
 - **About**: a guide to how Automator works and how to set it up (collapsible sections), with the version and commands.
 
-**Floating window**: state, elapsed time, the current step and Start / Pause (Resume) / Stop. The cog opens the
+**Floating window**: state, elapsed time, the current status and Start / Pause (Resume) / Stop. The cog opens the
 main window. The close button hides it and unticks *Show floating window*; tick it again in Settings or use the
 main window's title bar button.
 
@@ -101,8 +101,8 @@ main window's title bar button.
 
 ## IPC for other plugins
 
-Other plugins can watch and control Automator through Dalamud IPC. Every call starts with `Automator.`, and nothing
-here reveals the character, its retainers or its items.
+Other plugins can watch and control Automator through Dalamud IPC. Every call starts with `Automator.`.
+`GetStatus` and `GetCurrentStep` pass on the Dashboard's own text as it is, which can name retainers, items and lists.
 
 | Name | Type | What it gives or does |
 | --- | --- | --- |
@@ -110,26 +110,42 @@ here reveals the character, its retainers or its items.
 | `Automator.IsEnabled` | `bool` | whether Automator is switched on |
 | `Automator.GetState` | `string` | `Idle`, `Running` or `Paused` |
 | `Automator.GetStatus` | `string` | the status line the Dashboard shows, e.g. "Moving to the summoning bell" |
-| `Automator.GetCurrentStep` | `string` | the step running now, e.g. `Gather: Maple Logs`; empty when idle |
-| `Automator.GetRunName` | `string` | what's running, e.g. `Sequence "Daily"`; empty when idle |
-| `Automator.GetRound` | `int` | which round of the sequence the run is on; `0` when idle |
-| `Automator.Start` | `bool` | starts the sequence, like `/automator start`; true when a run is going afterwards |
+| `Automator.GetCurrentStep` | `string` | the step running now, e.g. `Gather: Maple Logs`; empty when idle or between steps |
+| `Automator.GetRunName` | `string` | what's running, e.g. `Sequence "Daily"` (`Sell (once)` for the Sell tab's Sell now); empty when idle |
+| `Automator.GetRound` | `int` | which round of the sequence the run is on (starting again at 1 after Run Sequence); `0` when idle |
+| `Automator.Start` | `bool` | like `/automator start`: starts the sequence, or resumes a paused run; true when a run is going (running or paused) afterwards |
 | `Automator.Pause` | `bool` | pauses; true when paused afterwards |
 | `Automator.Resume` | `bool` | resumes; true when running afterwards |
 | `Automator.Stop` | `bool` | stops; true when idle afterwards |
-| `Automator.StateChanged` | event `(string state, string reason)` | sent on every start, pause, resume and stop, with the new state and why |
+| `Automator.StateChanged` | event `(string state, string reason)` | sent after every start, pause, resume and stop, with the new state and why |
 
 Start, Pause, Resume and Stop run on the game thread. When called from another thread they wait for the next
-framework update. Start returns false while Automator is switched off, or when it can't start (a required plugin is
-missing; the Activity log says why). Pause and Resume leave alone a run that Automator itself has paused for
-AutoRetainer, and return false.
+framework update, for up to 5 seconds (then they return false). Start returns false while Automator is switched off,
+or when it can't start: a required plugin is missing, or the sequence fails its pre-start checks (the Activity log
+says why, and StateChanged reports `Idle`). While Automator itself has paused the run for AutoRetainer, Pause
+returns true (it is paused) and Resume returns false; the run resumes when AutoRetainer is done.
+
+StateChanged is sent on the framework update after the change, so a listener that starts a run when it hears `Idle`
+does so after Automator has finished stopping. Besides Start, Pause, Resume and Stop it also reports the AutoRetainer
+pause (`Paused`, "Paused: Waiting for AutoRetainer (… ready)") and its end, switching Automator off ("Stopped: Automator
+disabled") and the plugin unloading. A Stop over IPC shows in the Activity log as "Stopped by another plugin".
 
 ```csharp
-var state = pluginInterface.GetIpcSubscriber<string>("Automator.GetState");
-var stop = pluginInterface.GetIpcSubscriber<bool>("Automator.Stop");
-var changed = pluginInterface.GetIpcSubscriber<string, string, object>("Automator.StateChanged");
-changed.Subscribe((s, why) => log.Information($"Automator is now {s}: {why}"));
+private readonly ICallGateSubscriber<string> state;
+private readonly ICallGateSubscriber<bool> stop;
+private readonly ICallGateSubscriber<string, string, object> changed;
+
+// In the constructor:
+state = pluginInterface.GetIpcSubscriber<string>("Automator.GetState");
+stop = pluginInterface.GetIpcSubscriber<bool>("Automator.Stop");
+changed = pluginInterface.GetIpcSubscriber<string, string, object>("Automator.StateChanged");
+changed.Subscribe(OnAutomatorChanged);
 if (state.InvokeFunc() != "Idle") stop.InvokeFunc();
+
+private void OnAutomatorChanged(string s, string why) => log.Information($"Automator is now {s}: {why}");
+
+// In Dispose:
+changed.Unsubscribe(OnAutomatorChanged);
 ```
 
 ## Layout of the code
@@ -139,8 +155,8 @@ if (state.InvokeFunc() != "Idle") stop.InvokeFunc();
 | `Core/DebugLog.cs` | `[Debug]` lines written only with Debug Logging on (repeating ones throttled), and the game-state line written whenever a run stops with an error |
 | `Core/Lists/ItemContextMenu.cs` | *Add to Sell / Buy list* in the game's item right-click menus: which item (inventory slot, the window's agent, or the hovered item) and adding it |
 | `Core/ISwitchable.cs` | what the Enabled switch drives: `Enable()` hooks a part up, `Disable()` stops it and removes its handlers |
-| `Core/AutomationController.cs`, `Core/IAutomation.cs` | Start / Pause / Resume / Stop (Start refused while required plugins are missing), holds for the AutoRetainer hand-over, the activity log and elapsed time; ticks the sequence runner every frame |
-| `Core/IAutomation.cs` | what the controller runs (the sequence runner): `OnStart`, `Tick`, `OnPause`, `OnResume`, `OnStop`, `Status` |
+| `Core/AutomationController.cs` | Start / Pause / Resume / Stop (Start refused while required plugins are missing), holds for the AutoRetainer hand-over, the activity log and elapsed time; ticks the sequence runner every frame |
+| `Core/IAutomation.cs` | what the controller runs (the sequence runner): `Name`, `OnStart`, `Tick`, `OnPause`, `OnResume`, `OnStop`, `Status` |
 | `Core/ActivityLog.cs` | capped log shown on the Dashboard |
 | `Core/RunStats.cs` | the run's figures on the Dashboard, recorded by the steps as they go; cleared on Start |
 | `Core/Dependencies/PluginDependency.cs` | the plugins on the Plugins tab: internal name, display name, repository URL, required or not |
@@ -153,7 +169,7 @@ if (state.InvokeFunc() != "Idle") stop.InvokeFunc();
 | `Core/Sequencing/Run/VisitNpcRun.cs` | to an NPC at a known spot (teleport, aethernet, walk) and into their window |
 | `Core/Collectables/CollectableScreens.cs` | the collectable appraiser's window (job tabs, the list, Trade) and the collectables in the bags |
 | `Plugin.cs`, `Configuration.cs` | the plugin entry point (services, windows, the command) and the saved settings |
-| `Core/Sequencing/SequenceNode.cs` | the sequence model: While loops and If blocks (with children) and steps, and their conditions |
+| `Core/Sequencing/SequenceNode.cs` | the sequence model: Repeat and While loops and If blocks (their blocks and any Else) and steps, and their conditions |
 | `Core/Sequencing/Run/IStepRun.cs` | what a running step implements: `Start`, `Tick`, `Pause`, `Resume`, `Stop`, `Status`, `Message` |
 | `Core/Sequencing/StepCatalog.cs` | the actions offered in the Actions column, and the plugins each needs |
 | `Core/GameData/ItemCatalog.cs` | item names from the game data, for item pickers |
@@ -162,7 +178,7 @@ if (state.InvokeFunc() != "Idle") stop.InvokeFunc();
 | `Core/Sequencing/Run/GatherStepRun.cs`, `CraftStepRun.cs` | one step each: hand the character to GatherBuddy Reborn / Artisan and watch it finish |
 | `Core/GameData/GameState.cs`, `PlayerReadiness.cs` | gil, seals and item counts; whether the character is free |
 | `Core/Dependencies/PluginInstances.cs` | finds another plugin's main object, for things it has no IPC for |
-| `Windows/Tabs/AutomateTab.cs`, `Windows/Automate/*` | the Automate tab: palettes, block editor, drag and drop |
+| `Windows/Tabs/AutomateTab.cs`, `Windows/Automate/*` | the Automate tab: the block types and Actions columns, block editor, drag and drop |
 | `Integrations/GatherBuddy/GatherListSource.cs` | reads GatherBuddy Reborn's gather lists (names, items, quantities) |
 | `Integrations/GatherBuddy/GatherBuddyIpc.cs` | auto-gather on / off / status over IPC; switching its lists on and off; when a timed item is next up |
 | `Core/GameData/GameWindows.cs` | closes the crafting log, gathering and materia extraction windows (and the "quit gathering?" prompt) |
@@ -190,6 +206,9 @@ if (state.InvokeFunc() != "Idle") stop.InvokeFunc();
 | `Core/Market/MarketScreens.cs`, `Core/Market/Universalis.cs`, `Core/GameData/Cities.cs` | the market board's windows; Universalis prices; the major cities (their board and bell zone, world-change gateway) |
 | `Core/Market/MarketMath.cs` | which listings to buy: the least gil in total for the amount, or bulk up to Max stack |
 | `Core/Sequencing/Run/LeaveWorkshopRun.cs` | from the FC workshop into the house, through the workshop exit |
+| `Core/Sequencing/Run/EnterWorkshopRun.cs` | from the FC house into the workshop, through the entrance to additional chambers (and `FallbackRun`) |
+| `Core/GameData/CustomLocation.cs` | the Custom Location: the recorded spot, its zone and map coordinates |
+| `Core/Sequencing/Run/CustomLocationRun.cs` | getting to the Custom Location: teleport, then mount and fly or ride to the spot |
 | `Integrations/Ipc/AutomatorIpc.cs` | Automator's own IPC for other plugins: state, current step, start / pause / resume / stop |
 | `Integrations/Lifestream/LifestreamIpc.cs` | Lifestream's travel commands, busy state and abort |
 | `Integrations/SomethingNeedDoing/SndIpc.cs` | SomethingNeedDoing: its macros (live, or from its saved settings), `/snd` run / pause / resume / stop, one macro's state |
@@ -232,7 +251,7 @@ Three columns:
 - **If** blocks (pink) aren't loops: `If [condition] [> >= < <= == !=] [value −+]` checks once when the sequence
   gets to it, runs what's inside once if it holds, and skips it otherwise (the Activity log says which). Same
   conditions and pickers as While; If blocks nest with loops either way. **+ Else** under the condition adds an
-  **Else** section: blocks that run instead when the condition is false (`If Gatherable Now on "Timed nodes" > 0
+  **Else** section: blocks that run instead when the condition is false (`If Gatherable now on Timed nodes > 0
   { Gather } Else { Craft }`). Remove Else takes it away (Ctrl+click when it has blocks in it).
 - Steps (blue) carry their choice: **Gather** picks a GatherBuddy Reborn auto-gather list (read from its
   `auto_gather_lists.json`, since it has no IPC for them), **Craft** picks an Artisan crafting list
@@ -277,7 +296,7 @@ hand-over needs the character on the ground, and lands it first).
 
 | Step | What it does | Done when |
 | --- | --- | --- |
-| **Gather** | Switches on only the chosen list in GatherBuddy Reborn (the others go off for the duration and are put back afterwards) and turns auto-gather on. The game can leave the character stuck gathering with no gathering window (it can't move, teleport or log out). Automator treats it as stuck after 20 seconds with no window and no action, or 2 minutes gathering nothing on the list. It turns auto-gather off, closes any gathering window, uses the node again, and as a last resort ends the node's gathering event directly. Once it has cleared, it travels to the *Teleport Prior To Crafting* destination before gathering again. If the character gets stuck again after that, it is cleared and taken away once more, and the run stops with "Restart the game". This has only been fixed by restarting the game; a notification and a chat error say so | the inventory holds every quantity on the list (NQ + HQ, as GatherBuddy Reborn counts); each item that reaches its quantity is logged with how many are in the bags once the character has left the node it came from (a node of collectables gives several, so "9/1", not "1/1"). Auto-gather then stays on until the character leaves the gathering window (up to 60 seconds), so the node in hand is finished, and, when equipped gear is at 100% spiritbond and GatherBuddy Reborn's *Enable materia extraction* is on (or its extraction window is open), until the materia has been extracted (up to 60 seconds more). When everything still needed is on timed nodes or fish that are down, it asks GatherBuddy Reborn when the next comes up and waits for it (the status shows which and when), as long as that's within the Settings tab's *Wait for timed nodes up to* (90 minutes by default; an Eorzean day is 70). It moves on, with a warning, if auto-gather is turned off, if the next window is further off than that, if a timed item's window opens and closes while GatherBuddy Reborn waits without gathering it (perception, a folklore book), if an item has been up 10 minutes while GatherBuddy Reborn has had nothing to gather for 15, or if it has had nothing to gather for 15 minutes with nothing timed due. When the game keeps the character in its gathering state with no gathering window for 20 seconds (nothing can move, teleport or log out like that), it switches auto-gather off and clears it: a hidden gathering window is closed, else the gathering point within 5 yalms is used again (up to 3 times) so its window comes back and closes the usual way; auto-gather then goes back on. If that hasn't cleared it within 30 seconds the step fails, which stops the run. Closing windows between steps, before travel, before the AutoRetainer hand-over and before logging out does the same |
+| **Gather** | Switches on only the chosen list in GatherBuddy Reborn (the others go off for the duration and are put back afterwards) and turns auto-gather on. The game can leave the character stuck gathering with no gathering window (it can't move, teleport or log out). Automator treats it as stuck after 20 seconds with no window and no action, or 2 minutes gathering nothing on the list. It turns auto-gather off, closes any gathering window, uses the node again, and as a last resort ends the node's gathering event directly. Once it has cleared, it travels to the *Teleport Prior To Crafting* destination before gathering again. If the character gets stuck again after that, it is cleared and taken away once more, and the run stops with "Restart the game". This has only been fixed by restarting the game; a notification and a chat error say so | the inventory holds every quantity on the list (NQ + HQ, as GatherBuddy Reborn counts); each item that reaches its quantity is logged with how many are in the bags once the character has left the node it came from (a node of collectables gives several, so "9/1", not "1/1"). Auto-gather then stays on until the character leaves the gathering window (up to 60 seconds), so the node in hand is finished, and, when equipped gear is at 100% spiritbond and GatherBuddy Reborn's *Enable materia extraction* is on (or its extraction window is open), until the materia has been extracted (up to 60 seconds more). When everything still needed is on timed nodes or fish that are down, it asks GatherBuddy Reborn when the next comes up and waits for it (the status shows which and when), as long as that's within the Settings tab's *Wait for timed nodes up to* (90 minutes by default; an Eorzean day is 70). It moves on, with a warning, if auto-gather is turned off, if the next window is further off than that, if a timed item's window opens and closes while GatherBuddy Reborn waits without gathering it (perception, a folklore book), if an item has been up 10 minutes while GatherBuddy Reborn has had nothing to gather for 15, or if it has had nothing to gather for 15 minutes with nothing timed due. Closing windows between steps, before travel, before the AutoRetainer hand-over and before logging out clears a stuck gathering state the same way (see the first column) |
 | **Turn In Gathered Collectables** / **Turn In Crafted Collectables** | Hands the collectables in the bags (gathered: Miner, Botanist, Fisher; crafted: the eight crafters) to the collectable appraiser picked in Settings (*Collectable turn-in location*; when that one isn't unlocked or reachable, or it's set to Nearest, the one this character has unlocked (*Inscrutable Tastes*, and later quests for Idyllshire, Rhalgr's Reach, Eulmore, Radz-at-Han and Solution Nine) that's closest to an attuned aetheryte, or one in the zone you're in). Travels and walks there like Buy, opens the appraiser's window, then for each collectable picks its job tab and the item and trades it, logging the scrips it earned. Collectables below the appraiser's lowest collectability stay in the bags (logged at the start). Before a hand-in that would take a scrip over its cap (or when the appraiser warns that it would), it answers No, leaves, runs the rows of the step's Buy list priced in that scrip at a scrip exchange, and comes back. If there are no such rows, or buying them didn't make room, it keeps those collectables, turns in the rest and ends with a warning (Settings: *At the scrip cap, keep collectables and carry on*, on by default; off, it stops with an error). Either way no scrips are lost | No collectables of its kind the appraiser takes are left in the bags. The summary gives the scrips earned |
 | **Grand Company Turn-in** | Sends `/autoretainer deliver` (when AutoRetainer is already busy, retainers say, it first waits for that to finish, up to 30 minutes): AutoRetainer travels to your Grand Company with Lifestream (`/li gc`), spends seals at the quartermaster by its exchange plan and hands in Expert Delivery items at the personnel officer, repeating until nothing is left. Needs AutoRetainer, a Grand Company, and the character's GC delivery mode in AutoRetainer not *Disabled*. Pause and Stop call `AutoRetainer.PluginState.AbortAllTasks`, stop Lifestream and vnavmesh and close the delivery windows; Resume asks again | AutoRetainer (`PluginState.IsBusy`) has been idle for 5 seconds. Fails if it hasn't started within 20 seconds (it says why in chat), or after 30 minutes |
 | **Craft** | With *Teleport Prior To Crafting* on (Settings → General), first travels with Lifestream and waits until the character has arrived (FC Workshop: `/li ws` through `Lifestream.ExecuteCommand`; skipped when already in a workshop; when already inside the FC house, after buying from its staff say, it walks to the *entrance to additional chambers* and picks *Move to the company workshop* instead, falling back to `/li ws` if that fails; Custom Location: teleports to the attuned aetheryte or aethernet shard nearest the recorded spot, unless already in its zone and no more than 100 yalms further from it than that aetheryte; when the spot is more than 30 yalms off in a zone that allows mounts, summons the chosen mount (Mount Roulette by default; walks if it can't be summoned); when the character can fly there (the zone's aether currents all attuned), jumps to take off and flies with vnavmesh, else rides or walks; gets off within 3 yalms of the spot. Recording is refused in duties, houses, housing districts and zones without an aetheryte). Before each try it closes crafting and gathering windows and stops movement (Lifestream abort, vnavmesh stop). A try has failed only when the trip has gone completely quiet outside the workshop for 10 seconds (Lifestream idle, no vnavmesh path, no zone change, the character still and not casting), since Lifestream reports itself idle for moments between its own tasks; when Lifestream says it's busy but the character has stood still for 15 seconds (not casting, loading, in a menu or on a path: stuck at the door, say), the try is cancelled rather than left to Lifestream's own timeout; or after 3 minutes. Waiting in the World Visit queue (the game's `WaitingToVisitOtherWorld` / `ReadyingVisitOtherWorld` conditions) is the trip going, not stuck: it isn't cancelled and doesn't count towards the 3 minutes, for up to 30 minutes. After 3 failed tries the run stops with an error. Then, with Artisan's *Abort if no food/potion* on, checks the list's food, potions and manuals (read from Artisan's saved settings, `Artisan.json`: each recipe's own, else Artisan's defaults, skipped for recipes far enough below the crafter's level): if one is neither up nor in the bags, the list isn't started and the step ends with a warning naming it, since Artisan would keep the list running without crafting those recipes. Otherwise starts the chosen Artisan list (`Artisan.StartListById`). It fails at once if Artisan's Endurance mode is on or Artisan is already running a list, and if the list hasn't started within 20 seconds (time paused doesn't count). When a list can't be cancelled (Artisan changed), it's left paused in Artisan and the log says so | Artisan has finished the list. If Artisan pauses the list on its own for 30 seconds (usually out of materials), the list is cancelled and the sequence moves on. The same when the list stays running but nothing happens for 90 seconds (no synthesis, repair or materia window, no crafting action, the character not moving), except that a list that hasn't crafted anything yet is first restarted, up to 2 times: Automator cancels it, empties Artisan's queue of pre-craft tasks (a task stuck retrying there holds a list up silently), closes the crafting log, waits for Artisan to settle (3 to 20 seconds) and starts the list again |
@@ -290,7 +309,9 @@ hand-over needs the character on the ground, and lands it first).
   run. A sequence with a Run Sequence step has to be saved before it starts, since loading another would lose its
   unsaved changes. Three switches in a row, each under 30 seconds after the one before, stop the run as spinning.
 - **Run SomethingNeedDoing Script** picks a SomethingNeedDoing (SND) macro from a dropdown (folder/name, its
-  description as a tooltip; kept by SND's macro id, so renaming it in SND doesn't break the step). It runs the macro
+  description as a tooltip). It's kept by SND's macro id while the game runs, so a rename in SND follows it, and
+  found by its name after a restart, since SND gives every macro a new id each time it loads (a macro renamed while
+  the game was closed has to be picked again). It runs the macro
   as part of the sequence, for plugins Automator doesn't work with itself, and carries on once the macro ends.
   - **The macro needs its own exit conditions.** Automator waits for it to end however long that takes, with no
     time limit: a macro that loops forever keeps the sequence on this step forever (until you press Stop).
@@ -314,9 +335,11 @@ hand-over needs the character on the ground, and lands it first).
 [Withdraw Gil](#withdraw-gil), [Buy tab](#buy-tab)).
 
 An If block checks its condition once, when the sequence gets to it, and runs either its blocks or its Else. A While loop checks its condition before each pass (gil, the seals of your current Grand Company, the
-chosen scrip's balance, or the item's NQ + HQ count). A loop pass in which no step ran ends the loop. A round of the sequence in which no step ran ends the run: as
-**Finished** (not an error) when everything at the top of the sequence is a While or If block whose condition is
-now false (the goal is met: `While Gil < 1,000,000 { … }`), as an error when its steps were skipped. A loop
+chosen scrip's balance, the item's NQ + HQ count, or how many items still short on a gather list can be gathered
+now). A loop pass in which no step ran ends the loop. A round of the sequence in which no step ran ends the run: as
+**Finished** (not an error) when everything at the top of the sequence is a loop or If block and none of them ran a
+step: every While false, every If false with no Else (the goal is met: `While Gil < 1,000,000 { … }`); as an error
+when there are steps at the top and they were skipped. A loop
 that keeps going round too fast is an error too: 3 passes in a row (or 3 rounds of the sequence) under 30
 seconds each means its steps are finishing without doing anything. A pass in which a step finished normally
 after 5 seconds or more (a Wait, a macro, a quick craft) did real work, so it isn't counted, however short.
@@ -398,19 +421,26 @@ travelling.
 The **Entrust to Retainers** step is AutoRetainer's *Quick Entrust* (the button on its retainer list overlay) as a
 sequence step, for keeping the bags clear in a long loop. Give each retainer an entrust plan in AutoRetainer first
 (its retainer settings: which items, categories and duplicates go to that retainer). The step reads those plans and
-checks the bags: when nothing matches any retainer's plan it ends at once without travelling. A plan that entrusts
-duplicates can't be checked that way (what's a duplicate depends on the retainer's inventory, which the game only
-loads at the bell; AutoRetainer always says yes), so after AutoRetainer has finished with a retainer the bags are
-remembered as they were then, and that retainer is called again only once the bags hold an item they didn't then.
-More of an item it left behind doesn't count (it was left because the retainer has none of it or its stack is full).
-The memory lasts until the plugin is reloaded, so the first run after that calls every retainer once. Otherwise it travels to
+checks the bags: when nothing matches any retainer's plan it ends at once without travelling. That check can't be
+the whole answer: for a plan that entrusts duplicates AutoRetainer always says yes (what's a duplicate depends on the
+retainer's inventory, which the game only loads at the bell), and for any plan it can't tell that the retainer's
+inventory is full or that the plan excludes the item. So after AutoRetainer has finished with a retainer the bags are
+remembered as they were then, and that retainer is called again only once the bags hold an item they didn't then
+(HQ counts as a different item from NQ). More of an item it left behind doesn't count (it was left because the
+retainer has none of it, its stack or inventory is full, or the plan leaves it out). The memory is kept per
+character and lasts until the plugin is reloaded, so the first run after that calls every retainer once. A retainer
+AutoRetainer never started on isn't remembered. When none of the retainers has an entrust plan the step ends with a
+warning, without travelling. Otherwise it travels to
 the *Retainer Location For Buy/Sell*, opens the nearest summoning bell, and for each retainer whose plan takes
 something from the bags calls the retainer, hands over to AutoRetainer's own entrust task (which opens the
 inventories, moves the items and closes them), then dismisses the retainer. AutoRetainer does no travelling or bell
-handling for this, so Automator does both. The Activity log says how many items each retainer took. AutoRetainer
+handling for this, so Automator does both. If AutoRetainer is busy with its own work when the bell opens (ventures,
+say), the step waits up to 5 minutes for it; each retainer's entrusting may take up to 10 minutes. The Activity log
+says how many items each retainer took. AutoRetainer
 has no IPC for entrusting, so its plans and task are reached through reflection; when an AutoRetainer update changes
 them, the step fails with a message saying so rather than guessing. Pause or Stop stops AutoRetainer's entrusting and
-leaves the bell; Resume starts over at the bell, skipping retainers already done.
+leaves the bell; Resume starts over at the bell, skipping retainers already done (a retainer that was called but not
+finished gets another go).
 
 ## Buy tab
 

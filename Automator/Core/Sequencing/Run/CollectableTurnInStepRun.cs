@@ -255,7 +255,8 @@ public sealed unsafe class CollectableTurnInStepRun : IStepRun
         if (max > 0 && have + reward > max) return BeginSpend(now, info, reward);
 
         trading = info;
-        copiesBefore = eligible.Count(c => c.Info.ItemId == info.ItemId);
+        // Every copy, as counted after the trade: copies below the lowest collectability stay in the bags either way.
+        copiesBefore = CollectableScreens.InBags().Count(c => c.ItemId == info.ItemId);
         scripsBefore = have;
         expected = reward;
         CollectableScreens.Trade(addon);

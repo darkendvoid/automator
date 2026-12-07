@@ -132,7 +132,7 @@ public sealed class SettingsTab : ITab
         ImGui.AlignTextToFramePadding();
         ImGui.TextUnformatted("Retainer Location For Buy/Sell");
         Widgets.HelpMarker(
-            "Where the Sell and Withdraw Gil steps go: they travel there with Lifestream, walk to the nearest " +
+            "Where the Sell, Withdraw Gil and Entrust to Retainers steps go: they travel there with Lifestream, walk to the nearest " +
             "summoning bell with vnavmesh and work through your retainers.\n" +
             "FC Workshop: Lifestream's \"/li ws\" (the Free Company house, then into the workshop). Already inside " +
             "the house, it walks in through the entrance to additional chambers instead.\n" +

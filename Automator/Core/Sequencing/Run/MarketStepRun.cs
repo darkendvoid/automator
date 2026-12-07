@@ -673,7 +673,7 @@ public sealed unsafe class MarketStepRun : IStepRun
         Reconcile();
         var spent = gilAtStart - ShopScreens.Gil();
         var short_ = wants.Where(w => w.Need > 0).Select(w => $"{w.Need:N0}× {w.Item.Name}").ToList();
-        var got = bought.Where(b => b.Value > 0).Select(b => $"{b.Value:N0}× {wants.First(w => w.Entry.ItemId == b.Key).Item.Name}").ToList();
+        var got = bought.Where(b => b.Value > 0).Select(b => $"{b.Value:N0}× {rows.FirstOrDefault(r => r.Entry.ItemId == b.Key)?.Item.Name ?? $"item {b.Key}"}").ToList();
         Message = got.Count == 0 && short_.Count == 0
             ? "Market board: nothing to buy."
             : $"Market board: {(got.Count == 0 ? "bought nothing" : $"bought {string.Join(", ", got)} for {spent:N0} gil")}" +

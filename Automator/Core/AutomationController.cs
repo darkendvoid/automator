@@ -157,7 +157,7 @@ public sealed class AutomationController : ISwitchable, IDisposable
         if (State != RunState.Running) return false;
         HoldReason = reason;
         PauseInternal($"Paused: {reason}");
-        return true;
+        return IsPaused;
     }
 
     /// <summary>Ends a hold and resumes, unless the run was stopped meanwhile.</summary>
@@ -174,7 +174,8 @@ public sealed class AutomationController : ISwitchable, IDisposable
         State = RunState.Paused;
         elapsed.Stop();
         Activity.Add(LogLevel.Warning, reason);
-        Safely(() => Selected?.OnPause(this));
+        // A step that threw while pausing has stopped the run (and said so): don't also announce a pause.
+        if (!Safely(() => Selected?.OnPause(this))) return;
         StateChanged?.Invoke(State, reason);
     }
 
@@ -184,7 +185,7 @@ public sealed class AutomationController : ISwitchable, IDisposable
         State = RunState.Running;
         elapsed.Start();
         Activity.Add(LogLevel.Success, reason);
-        Safely(() => Selected?.OnResume(this));
+        if (!Safely(() => Selected?.OnResume(this))) return;
         StateChanged?.Invoke(State, reason);
     }
 
@@ -243,12 +244,13 @@ public sealed class AutomationController : ISwitchable, IDisposable
         if (write) DebugLog.Write("Status: {Status}", status);
     }
 
-    /// <summary>An automation that throws is stopped rather than taking the plugin down.</summary>
-    private void Safely(Action action)
+    /// <summary>An automation that throws is stopped rather than taking the plugin down. False when it threw.</summary>
+    private bool Safely(Action action)
     {
         try
         {
             action();
+            return true;
         }
         catch (Exception ex)
         {
@@ -256,6 +258,7 @@ public sealed class AutomationController : ISwitchable, IDisposable
             Activity.Add(LogLevel.Error, $"Error: {ex.Message}");
             if (IsActive)
             {
+                StatusAtStop = Status;
                 HoldReason = null;
                 State = RunState.Stopped;
                 elapsed.Stop();
@@ -271,6 +274,7 @@ public sealed class AutomationController : ISwitchable, IDisposable
                 StateChanged?.Invoke(State, $"Stopped after an error: {ex.Message}");
                 Failed?.Invoke(ex.Message);
             }
+            return false;
         }
     }
 

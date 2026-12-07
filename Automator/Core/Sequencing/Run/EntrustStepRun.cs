@@ -24,11 +24,12 @@ namespace Automator.Core.Sequencing.Run;
 /// bell isn't visited at all.
 /// </summary>
 /// <remarks>
-/// AutoRetainer says a plan that entrusts duplicates always has something to take: what's a duplicate depends on the
-/// retainer's inventory, which the game only loads at the bell. So for such a plan the bags are remembered as they were
-/// once AutoRetainer had finished with that retainer (it had taken all it would), and the retainer is called again only
+/// AutoRetainer's "has something to take" can't be the whole answer: for a plan that entrusts duplicates it always says
+/// yes (what's a duplicate depends on the retainer's inventory, which the game only loads at the bell), and for any
+/// plan it doesn't know the retainer's inventory is full or what the plan excludes. So once AutoRetainer has finished
+/// with a retainer (it took all it would), the bags are remembered as they were, and the retainer is called again only
 /// when the bags hold an item they didn't then. More of an item it left behind doesn't count: it was left for a reason
-/// (the retainer has none of it, or its stack is full). Remembered until the plugin is reloaded.
+/// (the retainer has none of it, its stack is full, or the plan leaves it out). Remembered until the plugin is reloaded.
 /// </remarks>
 public sealed unsafe class EntrustStepRun : IStepRun
 {
@@ -38,6 +39,15 @@ public sealed unsafe class EntrustStepRun : IStepRun
 
     /// <summary>How long AutoRetainer gets to show it has started entrusting.</summary>
     private static readonly TimeSpan StartLimit = TimeSpan.FromSeconds(8);
+
+    /// <summary>
+    /// How long AutoRetainer may stay busy with its own work when the bell opens (it can start on ventures that are
+    /// ready, one retainer after another).
+    /// </summary>
+    private static readonly TimeSpan BellBusyLimit = TimeSpan.FromMinutes(5);
+
+    /// <summary>How often AutoRetainer is asked whether it's busy (each ask finds its plugin again).</summary>
+    private const int BusyPollMs = 250;
 
     /// <summary>How long one retainer's entrusting may take (a big plan moves many stacks, one at a time).</summary>
     private static readonly TimeSpan EntrustLimit = TimeSpan.FromMinutes(10);
@@ -180,6 +190,12 @@ public sealed unsafe class EntrustStepRun : IStepRun
             return;
         }
         if (phase == Phase.Finished) return;
+        // Every retainer was done: only the leaving was left.
+        if (phase == Phase.LeaveBell)
+        {
+            Enter(Phase.LeaveBell, now);
+            return;
+        }
         Enter(Phase.FindBell, now);
     }
 
@@ -193,12 +209,9 @@ public sealed unsafe class EntrustStepRun : IStepRun
     private void Abandon()
     {
         vnavmesh.StopMoving();
-        if (phase == Phase.Entrusting)
-        {
-            ipc.AbortAllTasks();
-            // That retainer gets another go after a pause.
-            if (retainerName != null) done.Remove(retainerName);
-        }
+        if (phase == Phase.Entrusting) ipc.AbortAllTasks();
+        // A retainer called but not finished with gets another go after a pause.
+        if (phase is Phase.OpenRetainer or Phase.Entrusting && retainerName != null) done.Remove(retainerName);
         // Leaving closes a retainer inventory window a stopped entrust left open.
         if (screens.AtBell) exit.Begin();
     }
@@ -294,7 +307,9 @@ public sealed unsafe class EntrustStepRun : IStepRun
         if (entrust.Busy() == true)
         {
             Status = "Waiting for AutoRetainer";
-            if (now - phaseSince > PhaseTimeout) return Fail("AutoRetainer stayed busy at the bell.");
+            if (now - phaseSince > BellBusyLimit)
+                return Fail($"AutoRetainer stayed busy at the bell for over {BellBusyLimit.TotalMinutes:0} minutes.");
+            Wait(now, BusyPollMs);
             return StepOutcome.Running;
         }
 
@@ -365,14 +380,26 @@ public sealed unsafe class EntrustStepRun : IStepRun
         if (busy == true)
         {
             sawBusy = true;
+            Wait(now, BusyPollMs);
             if (now - phaseSince <= EntrustLimit) return StepOutcome.Running;
             ipc.AbortAllTasks();
             return Fail($"Entrusting to {retainerName} took over {EntrustLimit.TotalMinutes:0} minutes; stopped AutoRetainer.");
         }
         // Not busy: either it hasn't picked the task up yet, or it's done.
-        if (!sawBusy && now - phaseSince < StartLimit) return StepOutcome.Running;
+        if (!sawBusy && now - phaseSince < StartLimit)
+        {
+            Wait(now, BusyPollMs);
+            return StepOutcome.Running;
+        }
 
         var after = Bags();
+        if (!sawBusy)
+        {
+            // It never took the task up: nothing learned about this retainer, so it isn't remembered as done.
+            log(LogLevel.Warning, $"AutoRetainer didn't start entrusting to {retainerName}; moving on");
+            Enter(Phase.LeaveRetainer, now);
+            return StepOutcome.Running;
+        }
         Settled[Key(retainerName!)] = after;
         var moved = bagsBefore.Values.Sum() - after.Values.Sum();
         retainersDone++;
@@ -414,13 +441,13 @@ public sealed unsafe class EntrustStepRun : IStepRun
     // ---------------------------------------------------------------- helpers
 
     /// <summary>
-    /// Whether the retainer should be called: its plan has something to take, and for a duplicates plan (which always
-    /// says so) the bags hold an item they didn't when it was last done.
+    /// Whether the retainer should be called: its plan has something to take, and since it was last done (if it has
+    /// been) the bags hold an item they didn't then.
     /// </summary>
     private static bool Due(AutoRetainerEntrust.RetainerPlan p, Dictionary<uint, long> bags)
     {
         if (!p.HasItems) return false;
-        if (!p.Duplicates || !Settled.TryGetValue(Key(p.Retainer), out var then)) return true;
+        if (!Settled.TryGetValue(Key(p.Retainer), out var then)) return true;
         return bags.Keys.Any(item => !then.ContainsKey(item));
     }
 
@@ -443,7 +470,8 @@ public sealed unsafe class EntrustStepRun : IStepRun
             for (var i = 0; i < container->Size; i++)
             {
                 var slot = container->GetInventorySlot(i);
-                if (slot == null || slot->ItemId == 0) continue;
+                // Crystal slots stay put when emptied: an empty one isn't an item held.
+                if (slot == null || slot->ItemId == 0 || slot->GetQuantity() <= 0) continue;
                 var key = slot->GetBaseItemId() + (slot->IsHighQuality() ? 1_000_000u : 0u);
                 result[key] = result.GetValueOrDefault(key) + slot->GetQuantity();
             }

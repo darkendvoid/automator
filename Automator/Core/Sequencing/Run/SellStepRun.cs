@@ -410,7 +410,8 @@ public sealed unsafe class SellStepRun : IStepRun
                 Enter(Phase.LeaveRetainer, now);
                 return StepOutcome.Running;
             }
-            var stack = slots.Where(s => s.Quantity >= entry.Amount).OrderBy(s => s.Quantity).FirstOrDefault();
+            // Normal quality first: the list has one price, and an HQ stack listed at it would sell cheap.
+            var stack = slots.Where(s => s.Quantity >= entry.Amount).OrderBy(s => s.HighQuality).ThenBy(s => s.Quantity).FirstOrDefault();
             if (stack.Quantity < entry.Amount)
             {
                 log(LogLevel.Warning, $"Not listing {Name(entry)}: no stack of {entry.Amount:N0} left");

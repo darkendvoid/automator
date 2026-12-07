@@ -42,6 +42,9 @@ public sealed class SequenceRunner : IAutomation
     /// <summary>Steps that can't run yet and were already reported, so each is mentioned once per run.</summary>
     private readonly HashSet<Guid> skipped = new();
 
+    /// <summary>Gather lists a Gatherable Now condition named that GatherBuddy Reborn doesn't have, warned about once a run.</summary>
+    private readonly HashSet<string> missingGatherLists = new();
+
     private IStepRun? step;
     private SequenceNode? stepNode;
     private DateTime stepStartedAt;
@@ -191,13 +194,19 @@ public sealed class SequenceRunner : IAutomation
 
     public void OnStop(AutomationController c)
     {
-        if (step != null)
+        try
         {
-            step.Stop();
-            if (step.Message is { } m && m.StartsWith("Couldn't", StringComparison.Ordinal))
-                c.Activity.Add(LogLevel.Warning, m);
+            if (step != null)
+            {
+                step.Stop();
+                if (step.Message is { } m && m.StartsWith("Couldn't", StringComparison.Ordinal))
+                    c.Activity.Add(LogLevel.Warning, m);
+            }
         }
-        Reset();
+        finally
+        {
+            Reset();
+        }
     }
 
     private void Reset()
@@ -206,6 +215,7 @@ public sealed class SequenceRunner : IAutomation
         stepNode = null;
         frames.Clear();
         skipped.Clear();
+        missingGatherLists.Clear();
         once = false;
         round = 0;
         fastSwitches = 0;
@@ -226,7 +236,7 @@ public sealed class SequenceRunner : IAutomation
             if (node.Kind == NodeKind.Loop)
             {
                 if (ShouldRun(c, node, 1)) frames.Add(new Frame(node.Children, node, now));
-                else if (node.Loop == LoopKind.If && node.HasElse) frames.Add(new Frame(node.ElseChildren, node, now) { Else = true });
+                else if (node.Loop == LoopKind.If && node.HasElse && node.ElseChildren.Count > 0) frames.Add(new Frame(node.ElseChildren, node, now) { Else = true });
                 else top.Index++;
                 return;
             }
@@ -245,10 +255,10 @@ public sealed class SequenceRunner : IAutomation
             }
             if (top.StepsThisPass == 0)
             {
-                // Every block at the top is a While or If whose condition is now false: the goal is met. A step at
-                // the top that didn't run (skipped) is a problem instead.
+                // Only loops and If blocks at the top, and none ran a step (their conditions are false): the goal is
+                // met. A step at the top that didn't run (skipped) is a problem instead.
                 if (top.List.All(n => n.Kind == NodeKind.Loop))
-                    c.Stop("Finished: every While and If condition at the top of the sequence is false, so there's nothing left to run");
+                    c.Stop("Finished: nothing in the sequence ran this round (its While and If conditions are false), so there's nothing left to run");
                 else
                     c.Fail("nothing in the sequence ran (its steps were skipped)");
                 return;
@@ -317,17 +327,17 @@ public sealed class SequenceRunner : IAutomation
         if (loop.Loop == LoopKind.If)
         {
             if (pass > 1) return false;
-            var now = Measure(loop);
+            var now = Measure(c, loop);
             var yes = Compare(now, loop.Comparison, loop.Value);
             c.Activity.Add(LogLevel.Info, yes
                 ? $"If {ConditionText.Describe(loop)}: {now:N0}, so running what's inside"
-                : loop.HasElse
+                : loop.HasElse && loop.ElseChildren.Count > 0
                     ? $"If {ConditionText.Describe(loop)}: {now:N0}, so running its Else"
                     : $"If {ConditionText.Describe(loop)}: {now:N0}, so skipping it");
             return yes;
         }
 
-        var current = Measure(loop);
+        var current = Measure(c, loop);
         var holds = Compare(current, loop.Comparison, loop.Value);
         c.Activity.Add(LogLevel.Info, holds
             ? $"While {ConditionText.Describe(loop)}: {current:N0}, so pass {pass}"
@@ -335,12 +345,12 @@ public sealed class SequenceRunner : IAutomation
         return holds;
     }
 
-    private long Measure(SequenceNode loop) => loop.Metric switch
+    private long Measure(AutomationController c, SequenceNode loop) => loop.Metric switch
     {
         WhileMetric.Gil => GameState.Gil(),
         WhileMetric.CompanySeals => GameState.CompanySeals(),
         WhileMetric.Scrips => Automator.Core.Buying.Currencies.Count(loop.ItemId),
-        WhileMetric.GatherableNow => GatherableNow(loop.Parameter),
+        WhileMetric.GatherableNow => GatherableNow(c, loop.Parameter),
         _ => GameState.ItemCount(loop.ItemId),
     };
 
@@ -348,9 +358,14 @@ public sealed class SequenceRunner : IAutomation
     /// Items still short on the gather list that can be gathered now: not timed, or timed and up. One GatherBuddy
     /// Reborn can't place counts too (its Gather step will say), but a timed node or fish that's down doesn't.
     /// </summary>
-    private long GatherableNow(string? listName)
+    private long GatherableNow(AutomationController c, string? listName)
     {
-        if (listName == null || plugin.GatherLists.Find(listName) is not { } list) return 0;
+        if (listName == null || plugin.GatherLists.Find(listName) is not { } list)
+        {
+            if (missingGatherLists.Add(listName ?? ""))
+                c.Activity.Add(LogLevel.Warning, $"Gatherable Now: GatherBuddy Reborn has no gather list \"{listName}\" (renamed or deleted?), so it counts as 0");
+            return 0;
+        }
         var utc = DateTime.UtcNow;
         return list.Targets.Count(t =>
         {
@@ -431,7 +446,8 @@ public sealed class SequenceRunner : IAutomation
             c.Fail("Run Sequence: the sequence on the Automate tab has unsaved changes, which loading another would lose; save it first");
             return;
         }
-        fastSwitches = now - lastSwitchAt < FastPass ? fastSwitches + 1 : 0;
+        // Like a loop's passes: quick switches count only when no step since the last one did real work.
+        fastSwitches = now - lastSwitchAt < FastPass && !frames.Any(f => f.Worked) ? fastSwitches + 1 : 0;
         lastSwitchAt = now;
         if (fastSwitches >= FastPassLimit)
         {
@@ -790,7 +806,6 @@ public sealed class SequenceRunner : IAutomation
 
     private void CheckSell(SequenceNode node, List<string> problems)
     {
-        var cfg = plugin.Configuration;
         var list = plugin.SellLists.For(node.Parameter);
         if (list == null)
             problems.Add($"A Sell step's list \"{node.ParameterLabel ?? node.Parameter}\" was deleted; pick another on the Automate tab.");
@@ -807,11 +822,7 @@ public sealed class SequenceRunner : IAutomation
             problems.Add($"The Retainer Location For Buy/Sell ({Cities.Name(cfg.RetainerCity)}) needs the game data, which is still loading; try again in a few seconds.");
     }
 
-    private void CheckWithdrawGil(List<string> problems)
-    {
-        var cfg = plugin.Configuration;
-        CheckRetainerLocation(problems);
-    }
+    private void CheckWithdrawGil(List<string> problems) => CheckRetainerLocation(problems);
 
     private unsafe void CheckGcTurnIn(List<string> problems)
     {

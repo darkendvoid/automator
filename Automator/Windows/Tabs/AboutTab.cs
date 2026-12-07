@@ -82,8 +82,9 @@ public sealed class AboutTab : ITab
                    "loads one; a sequence with unsaved changes asks first.");
             Para("While a run is going the sequence is locked: Stop to change it. The step being run is outlined, " +
                  "and each loop shows which pass it's on.");
-            Para("A sequence whose top level is only While and If blocks ends on its own, as Finished, once none of " +
-                 "their conditions hold any more (\"While Gil < 10,000,000\" around everything, say).");
+            Para("A sequence whose top level is only loops and If blocks ends on its own, as Finished, once a whole " +
+                 "round runs no step: every While false, every If false with no Else (\"While Gil < 10,000,000\" " +
+                 "around everything, say).");
         });
 
         Section("Actions", false, () =>
@@ -115,8 +116,9 @@ public sealed class AboutTab : ITab
                                          "Retainer Location For Buy/Sell, each retainer is given what its entrust plan " +
                                          "takes from your bags. Set a plan for each retainer in AutoRetainer first. When " +
                                          "nothing in the bags matches a plan, the step ends without going to the bell. " +
-                                         "A retainer whose plan entrusts duplicates is called again only once the bags " +
-                                         "hold something new since it was last done.");
+                                         "Once a retainer has been done, it's called again only when the bags hold " +
+                                         "something new since then (AutoRetainer can't tell otherwise for a duplicates " +
+                                         "plan, or a retainer whose inventory is full).");
             Term("Run Sequence", "Loads another saved sequence and runs it from the top in place of this one, to chain " +
                                  "sequences together (or start this one over). Save a sequence before running it if it " +
                                  "has one of these: loading another would lose unsaved changes.");
@@ -220,7 +222,7 @@ public sealed class AboutTab : ITab
         Command("/automator off", "Disable Automator");
         ImGui.Spacing();
         ImGui.PushTextWrapPos(0);
-        ImGui.TextDisabled("Other plugins can read Automator's state and current step, and start, pause or stop it, "
+        ImGui.TextDisabled("Other plugins can read Automator's state and current step, and start, pause, resume or stop it, "
                            + "through its IPC (names starting \"Automator.\"). The README lists them.");
         ImGui.PopTextWrapPos();
 

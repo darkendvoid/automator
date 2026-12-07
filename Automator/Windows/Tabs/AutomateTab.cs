@@ -27,9 +27,9 @@ public sealed class AutomateTab : ITab
         (LoopKind.Times, SequenceEditor.RepeatIcon, "repeat", "Repeat",
             "Repeat what's inside a number of times.\nDrag into the sequence, or click to add it at the end."),
         (LoopKind.While, SequenceEditor.WhileIcon, "while", "While",
-            "Repeat what's inside while a condition holds: gil, company seals, scrips or an item\ncount compared with a value. Checked before each pass.\nDrag into the sequence, or click to add it at the end."),
+            "Repeat what's inside while a condition holds: gil, company seals, scrips, an item count\nor what's gatherable now on a gather list, compared with a value. Checked before each pass.\nDrag into the sequence, or click to add it at the end."),
         (LoopKind.If, SequenceEditor.IfIcon, "if", "If",
-            "Run what's inside once, if a condition holds when the sequence gets to it (gil, company\nseals, scrips or an item count compared with a value); otherwise skip it. Not a loop.\nDrag into the sequence, or click to add it at the end."),
+            "Run what's inside once, if a condition holds when the sequence gets to it (gil, company\nseals, scrips, an item count or what's gatherable now, compared with a value); otherwise skip it,\nor run its Else (\"+ Else\" adds blocks that run instead). Not a loop.\nDrag into the sequence, or click to add it at the end."),
     ];
 
     private readonly Plugin plugin;
@@ -466,9 +466,12 @@ public sealed class AutomateTab : ITab
         ImGui.Spacing();
 
         var w = (ImGui.GetContentRegionAvail().X - ImGui.GetStyle().ItemSpacing.X) / 2f;
-        using (ImRaii.Disabled(clean.Length == 0))
+        // A run may have started (another plugin, over IPC) with this open, and may load another sequence.
+        var running = plugin.Controller.IsActive;
+        if (running) ImGui.TextColored(Theme.Orange, "Can't save while a run is going.");
+        using (ImRaii.Disabled(clean.Length == 0 || running))
         {
-            if ((Widgets.AccentButton(replaces ? "Replace" : "Save", new Vector2(w, 0)) || enter) && clean.Length > 0)
+            if ((Widgets.AccentButton(replaces ? "Replace" : "Save", new Vector2(w, 0)) || enter) && clean.Length > 0 && !running)
             {
                 Save(clean);
                 ImGui.CloseCurrentPopup();
