@@ -163,7 +163,7 @@ public sealed class BuyTab : ITab
             if (ImGui.InputInt("##amount", ref amount, 1, 10))
             {
                 e.Amount = Math.Clamp(amount, 1, 99_999);
-                plugin.SaveConfig();
+                plugin.SaveConfigSoon();
             }
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("Top up to this many: Buy only buys what's missing.");
 
@@ -184,7 +184,7 @@ public sealed class BuyTab : ITab
                 if (MarketNumber("##maxPrice", ref max, e.MaxPrice == 0 ? $"avg × {Config.MarketAverageMultiple:0.##}" : "max"))
                 {
                     e.MaxPrice = Math.Clamp(max, 0, 999_999_999);
-                    plugin.SaveConfig();
+                    plugin.SaveConfigSoon();
                 }
                 if (ImGui.IsItemHovered())
                     ImGui.SetTooltip("Market board: the most to pay for one, tax included. Listings above it are skipped.\n" +
@@ -206,7 +206,7 @@ public sealed class BuyTab : ITab
                 if (MarketNumber("##maxStack", ref stack, e.MaxStack == 0 ? "fewest" : ""))
                 {
                     e.MaxStack = Math.Clamp(stack, 0, 9_999);
-                    plugin.SaveConfig();
+                    plugin.SaveConfigSoon();
                 }
                 if (ImGui.IsItemHovered())
                     ImGui.SetTooltip("Market board: the biggest listing worth buying in bulk.\n" +

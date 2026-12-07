@@ -120,6 +120,24 @@ public sealed class DalamudInstaller
         return null;
     }
 
+    /// <summary>
+    /// Whether Dalamud can install the plugin as things are: some enabled repository already offers it (not
+    /// necessarily the one Automator knows it from).
+    /// </summary>
+    public bool CanInstallNow(string internalName)
+    {
+        if (!IsSupported) return false;
+        try
+        {
+            return FindManifest(internalName) != null;
+        }
+        catch (Exception ex)
+        {
+            log.Debug(ex, "Looking for {Plugin} in Dalamud's repositories failed", internalName);
+            return false;
+        }
+    }
+
     /// <summary>The newest non-hidden manifest for the plugin in any loaded repository.</summary>
     private object? FindManifest(string internalName)
     {

@@ -231,7 +231,7 @@ public sealed class SequenceEditor
             if (ImGui.InputInt("##loopCount", ref count, 1, 10))
             {
                 node.Count = Math.Clamp(count, 1, 9999);
-                plugin.SaveConfig();
+                plugin.SaveConfigSoon();
             }
             ImGui.SameLine();
             ImGui.TextDisabled("times");
@@ -308,7 +308,7 @@ public sealed class SequenceEditor
         if (ImGui.InputInt("##value", ref value, step, stepFast))
         {
             node.Value = Math.Clamp(value, 0, 999_999_999);
-            plugin.SaveConfig();
+            plugin.SaveConfigSoon();
         }
 
         if (node.Metric == WhileMetric.ItemCount)
@@ -444,7 +444,7 @@ public sealed class SequenceEditor
         if (ImGui.InputInt("##waitSeconds", ref seconds, 5, 60))
         {
             node.Parameter = System.Math.Clamp(seconds, 1, 86_400).ToString();
-            plugin.SaveConfig();
+            plugin.SaveConfigSoon();
         }
         ImGui.SameLine();
         ImGui.TextDisabled(seconds >= 60 ? $"seconds ({WaitStepRun.Describe(WaitStepRun.SecondsOf(node))})" : "seconds");

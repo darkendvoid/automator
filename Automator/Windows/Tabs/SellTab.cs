@@ -147,7 +147,7 @@ public sealed class SellTab : ITab
                 if (ImGui.InputInt("##amount", ref amount, 1, 10))
                 {
                     e.Amount = Math.Clamp(amount, 1, 9999);
-                    plugin.SaveConfig();
+                    plugin.SaveConfigSoon();
                 }
             }
             else
@@ -164,7 +164,7 @@ public sealed class SellTab : ITab
                 if (ImGui.InputInt("##price", ref price, 100, 10_000))
                 {
                     e.Price = Math.Clamp(price, 1, 999_999_999);
-                    plugin.SaveConfig();
+                    plugin.SaveConfigSoon();
                 }
             }
             else

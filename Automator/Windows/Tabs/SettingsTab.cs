@@ -81,7 +81,7 @@ public sealed class SettingsTab : ITab
             if (ImGui.InputInt("gil##marketSaving", ref saving, 500, 5000))
             {
                 cfg.MarketMinSaving = Math.Clamp(saving, 0, 99_999_999);
-                plugin.SaveConfig();
+                plugin.SaveConfigSoon();
             }
             Widgets.HelpMarker("A world is only visited when what's planned for it costs at least this much less than on the home world. " +
                                "A world with items the home world can't supply under their cap is always visited.");
@@ -95,7 +95,7 @@ public sealed class SettingsTab : ITab
         if (ImGui.InputFloat("× average##marketMultiple", ref multiple, 0.1f, 0.5f, "%.2f"))
         {
             cfg.MarketAverageMultiple = Math.Clamp(multiple, 1f, 10f);
-            plugin.SaveConfig();
+            plugin.SaveConfigSoon();
         }
         Widgets.HelpMarker(
             "Market rows with a max price of 0 pay at most this many times the item's recent average sale price on " +
@@ -175,7 +175,7 @@ public sealed class SettingsTab : ITab
         if (ImGui.InputInt("##retainerGilToLeave", ref leave, 0, 0))
         {
             cfg.RetainerGilToLeave = Math.Clamp(leave, 0, 999_999_999);
-            plugin.SaveConfig();
+            plugin.SaveConfigSoon();
         }
         ImGui.SameLine();
         ImGui.TextDisabled("gil");
@@ -324,7 +324,7 @@ public sealed class SettingsTab : ITab
         if (ImGui.InputInt("min##timedWait", ref wait, 15, 60))
         {
             cfg.MaxTimedWaitMinutes = Math.Clamp(wait, 0, 24 * 60);
-            plugin.SaveConfig();
+            plugin.SaveConfigSoon();
         }
         Widgets.HelpMarker(
             "Gather: when everything still needed on the list is on timed nodes or fish that are down, GatherBuddy " +

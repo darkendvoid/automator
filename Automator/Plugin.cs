@@ -170,11 +170,30 @@ public sealed class Plugin : IDalamudPlugin
         });
 
         PluginInterface.UiBuilder.Draw += windowSystem.Draw;
+        Framework.Update += SaveWhenQuiet;
         PluginInterface.UiBuilder.OpenMainUi += ToggleMainWindow;
         PluginInterface.UiBuilder.OpenConfigUi += OpenSettings;
     }
 
-    public void SaveConfig() => PluginInterface.SavePluginConfig(Configuration);
+    public void SaveConfig()
+    {
+        saveAt = null;
+        PluginInterface.SavePluginConfig(Configuration);
+    }
+
+    /// <summary>
+    /// Saves once the setting has stopped changing for a moment: for number boxes, whose +/- buttons (held down) and
+    /// typing change the value many times a second.
+    /// </summary>
+    public void SaveConfigSoon() => saveAt = System.DateTime.UtcNow + SaveDelay;
+
+    private static readonly System.TimeSpan SaveDelay = System.TimeSpan.FromSeconds(1);
+    private System.DateTime? saveAt;
+
+    private void SaveWhenQuiet(IFramework _)
+    {
+        if (saveAt is { } at && System.DateTime.UtcNow >= at) SaveConfig();
+    }
 
     /// <summary>
     /// Debug Logging: the versions, other plugins and settings a run starts with, so a log sent in with a problem says
@@ -432,6 +451,9 @@ public sealed class Plugin : IDalamudPlugin
     public void Dispose()
     {
         PluginInterface.UiBuilder.Draw -= windowSystem.Draw;
+        Framework.Update -= SaveWhenQuiet;
+        // A change still waiting to be saved isn't lost on unload.
+        if (saveAt != null) SaveConfig();
         PluginInterface.UiBuilder.OpenMainUi -= ToggleMainWindow;
         PluginInterface.UiBuilder.OpenConfigUi -= OpenSettings;
         CommandManager.RemoveHandler(CommandName);

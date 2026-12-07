@@ -77,13 +77,24 @@ public sealed class DependencyService : ISwitchable, IDisposable
 
     public string? Error(PluginDependency dep) => lastError.TryGetValue(dep.InternalName, out var s) ? s : null;
 
-    /// <summary>True when installing needs its repository added to or switched on in Dalamud first.</summary>
+    /// <summary>
+    /// True when installing needs its repository added to or switched on in Dalamud first: no enabled repository
+    /// offers the plugin yet (another one may, under a different URL), and its own isn't listed and on. Asked every
+    /// frame while the Plugins tab's confirm popup is open, so each answer is kept for a second.
+    /// </summary>
     public bool NeedsRepoChange(PluginDependency dep)
     {
         if (!installer.IsSupported) return false;
+        var now = DateTime.UtcNow;
+        if (repoChecks.TryGetValue(dep.InternalName, out var known) && now - known.At < RepoCheckFor) return known.Needs;
         var (listed, enabled) = installer.RepoStatus(dep.RepoUrl);
-        return !listed || !enabled;
+        var needs = (!listed || !enabled) && !installer.CanInstallNow(dep.InternalName);
+        repoChecks[dep.InternalName] = (needs, now);
+        return needs;
     }
+
+    private static readonly TimeSpan RepoCheckFor = TimeSpan.FromSeconds(1);
+    private readonly Dictionary<string, (bool Needs, DateTime At)> repoChecks = new();
 
     /// <summary>Start installing. Returns at once; <see cref="Progress"/> and <see cref="Error"/> report how it goes.</summary>
     public void Install(PluginDependency dep, bool allowRepoChange)

@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility;
 
 namespace Automator.UI;
 
@@ -142,15 +143,17 @@ public static class Theme
         pushedColors++;
     }
 
+    // Sizes are in pixels at 100% and follow Dalamud's global UI scale, as its own style does; borders stay one pixel.
     private static void Var(ImGuiStyleVar var, float value)
     {
-        ImGui.PushStyleVar(var, value);
+        var bordered = var is ImGuiStyleVar.WindowBorderSize or ImGuiStyleVar.ChildBorderSize or ImGuiStyleVar.FrameBorderSize;
+        ImGui.PushStyleVar(var, bordered ? value : value * ImGuiHelpers.GlobalScale);
         pushedVars++;
     }
 
     private static void Var(ImGuiStyleVar var, Vector2 value)
     {
-        ImGui.PushStyleVar(var, value);
+        ImGui.PushStyleVar(var, value * ImGuiHelpers.GlobalScale);
         pushedVars++;
     }
 }
