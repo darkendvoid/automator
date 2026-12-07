@@ -37,6 +37,9 @@ public sealed class SequenceEditor
 
     private readonly Plugin plugin;
     private readonly Dictionary<Guid, float> heights = new();
+
+    /// <summary>Where each If block's Else section began last frame (screen Y), so a drop below it goes into the Else.</summary>
+    private readonly Dictionary<Guid, float> elseTops = new();
     private Action? pending;
 
     public SequenceEditor(Plugin plugin) => this.plugin = plugin;
@@ -135,6 +138,7 @@ public sealed class SequenceEditor
             var pass = plugin.Runner.PassOf(node.Id);
             var badge = (node.Loop, pass) switch
             {
+                (LoopKind.If, { }) when plugin.Runner.InElse(node.Id) => $"running Else · {ConditionText.Describe(node)}",
                 (LoopKind.If, { }) => $"running · {ConditionText.Describe(node)}",
                 (LoopKind.If, null) => ConditionText.Describe(node),
                 (LoopKind.While, { } p) => $"pass {p} · {ConditionText.Describe(node)}",
@@ -151,7 +155,61 @@ public sealed class SequenceEditor
             Header(list, index, node, inner, icon, color, title, badge);
             DrawChildren(node.Children, node, inner);
             DrawLoopFooter(node, inner);
+            if (node.Loop == LoopKind.If) DrawElse(node, inner);
+            else elseTops.Remove(node.Id);
         });
+    }
+
+    /// <summary>
+    /// Under an If block's condition: an "Add Else" button, or its Else section (blocks run instead when the
+    /// condition is false) with a button to take it away.
+    /// </summary>
+    private void DrawElse(SequenceNode node, float width)
+    {
+        var scale = ImGuiHelpers.GlobalScale;
+        if (!node.HasElse)
+        {
+            elseTops.Remove(node.Id);
+            if (ImGui.SmallButton("+ Else"))
+                Queue(() => node.HasElse = true);
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("Add an Else: blocks that run instead when the condition is false.");
+            return;
+        }
+
+        var lineAt = ImGui.GetCursorScreenPos();
+        elseTops[node.Id] = lineAt.Y;
+        ImGui.GetWindowDrawList().AddLine(lineAt, lineAt + new Vector2(width, 0),
+            ImGui.GetColorU32(Theme.WithAlpha(IfColor, 0.45f)), 1f * scale);
+        ImGui.Dummy(new Vector2(0, 2f * scale));
+
+        var rowStart = ImGui.GetCursorScreenPos();
+        ImGui.AlignTextToFramePadding();
+        using (ImRaii.PushFont(UiBuilder.IconFont))
+            ImGui.TextColored(IfColor, FontAwesomeIcon.LevelDownAlt.ToIconString());
+        ImGui.SameLine();
+        ImGui.TextColored(IfColor, "Else");
+        ImGui.SameLine();
+        ImGui.TextDisabled("· runs when the condition is false");
+
+        var w = 96f * scale;
+        ImGui.SameLine();
+        ImGui.SetCursorScreenPos(new Vector2(Math.Max(ImGui.GetCursorScreenPos().X, rowStart.X + width - w), rowStart.Y));
+        var empty = node.ElseChildren.Count == 0;
+        using (ImRaii.Disabled(!empty && !ImGui.GetIO().KeyCtrl))
+        {
+            if (ImGui.Button("Remove Else", new Vector2(w, 0)))
+                Queue(() =>
+                {
+                    node.HasElse = false;
+                    node.ElseChildren.Clear();
+                });
+        }
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(empty ? "Take the Else away." : "Hold Ctrl and click to take the Else away, with everything in it.");
+
+        using (ImRaii.PushId("else"))
+            DrawChildren(node.ElseChildren, node, width);
     }
 
     /// <summary>
@@ -198,8 +256,16 @@ public sealed class SequenceEditor
                         node.ItemId = 0;
                         node.ItemName = null;
                     }
+                    if (node.Metric == WhileMetric.GatherableNow)
+                    {
+                        node.Parameter = null;
+                        node.ParameterLabel = null;
+                        node.Comparison = Comparison.Less;
+                    }
                     node.Metric = m;
-                    node.Value = m switch { WhileMetric.Gil => 100_000, WhileMetric.CompanySeals => 10_000, WhileMetric.Scrips => 3_000, _ => 100 };
+                    node.Value = m switch { WhileMetric.Gil => 100_000, WhileMetric.CompanySeals => 10_000, WhileMetric.Scrips => 3_000, WhileMetric.GatherableNow => 0, _ => 100 };
+                    // "Anything on the list can be gathered now": more than none.
+                    if (m == WhileMetric.GatherableNow) node.Comparison = Comparison.Greater;
                     if (m == WhileMetric.Scrips && ScripChoices().FirstOrDefault() is { Id: > 0 } first)
                     {
                         node.ItemId = first.Id;
@@ -232,6 +298,7 @@ public sealed class SequenceEditor
             WhileMetric.Gil => (1_000, 100_000),
             WhileMetric.CompanySeals => (100, 1_000),
             WhileMetric.Scrips => (50, 500),
+            WhileMetric.GatherableNow => (1, 5),
             _ => (1, 10),
         };
         var valueW = 140f * scale;
@@ -248,6 +315,13 @@ public sealed class SequenceEditor
             ItemPicker(node, width);
         if (node.Metric == WhileMetric.Scrips)
             ScripPicker(node, right);
+        if (node.Metric == WhileMetric.GatherableNow)
+        {
+            GatherListPicker(node, width);
+            ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + width);
+            ImGui.TextDisabled("Items still needed on the list that can be gathered right now; timed nodes and fish that are down don't count.");
+            ImGui.PopTextWrapPos();
+        }
     }
 
     private List<(uint Id, string Name)>? scripChoices;
@@ -604,8 +678,9 @@ public sealed class SequenceEditor
         ImGui.SetCursorScreenPos(new Vector2(buttonsX + rowH + gap, pos.Y));
         if (SquareIconButton("##del", FontAwesomeIcon.Times, rowH, Theme.Danger))
             Queue(() => Sequence.Remove(node.Id));
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip(node.Kind == NodeKind.Loop && node.Children.Count > 0
-            ? "Remove this loop and everything in it" : "Remove");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(node.Kind == NodeKind.Loop && node.Inner().Any()
+            ? node.Loop == LoopKind.If ? "Remove this If block and everything in it" : "Remove this loop and everything in it"
+            : "Remove");
     }
 
     /// <summary>A size × size button with the icon centred; the icon takes <paramref name="hoverColor"/> on hover.</summary>
@@ -694,13 +769,18 @@ public sealed class SequenceEditor
         var loop = node.Kind == NodeKind.Loop;
         var headerEnd = top.Y + ImGui.GetFrameHeight() + 2 * 7f * scale;
         var into = loop && mouse > headerEnd;
+        var intoElse = into && node.HasElse && elseTops.TryGetValue(node.Id, out var elseTop) && mouse > elseTop;
         var before = loop ? !into : mouse < (top.Y + bottom) / 2f;
 
         var dropped = BlockDrag.TargetRect(top, new Vector2(top.X + width, bottom), ImGui.GetID("##blockDrop"),
             item => into ? CanDrop(item, node) : CanDrop(item, owner), out var hovering);
         if (dropped != null)
         {
-            if (into) Queue(() => Insert(dropped, node.Children, node.Children.Count));
+            if (into)
+            {
+                var target = intoElse ? node.ElseChildren : node.Children;
+                Queue(() => Insert(dropped, target, target.Count));
+            }
             else Queue(() => Insert(dropped, list, before ? index : index + 1));
         }
         if (!hovering) return;

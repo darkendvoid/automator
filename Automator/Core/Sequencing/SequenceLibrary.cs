@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using Dalamud.Plugin.Services;
 
 namespace Automator.Core.Sequencing;
@@ -18,7 +19,24 @@ public sealed class SequenceLibrary
     {
         WriteIndented = true,
         Converters = { new JsonStringEnumConverter() },
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { LeaveOutEmptyElse } },
     };
+
+    /// <summary>
+    /// A block with no Else is written as it was before Else existed, so saved files and the unsaved-changes
+    /// snapshot (<see cref="Snapshot"/>) don't change for sequences that don't use one.
+    /// </summary>
+    private static void LeaveOutEmptyElse(JsonTypeInfo info)
+    {
+        if (info.Type != typeof(SequenceNode)) return;
+        foreach (var p in info.Properties)
+        {
+            if (p.Name == nameof(SequenceNode.HasElse))
+                p.ShouldSerialize = (o, _) => ((SequenceNode)o).HasElse;
+            else if (p.Name == nameof(SequenceNode.ElseChildren))
+                p.ShouldSerialize = (o, _) => ((SequenceNode)o).ElseChildren.Count > 0;
+        }
+    }
 
     private readonly DirectoryInfo folder;
     private readonly IPluginLog log;

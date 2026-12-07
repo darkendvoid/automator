@@ -67,11 +67,14 @@ public sealed class AboutTab : ITab
                    "add it at the end. Most steps pick something from a dropdown (a list, a sequence, a macro).");
             Bullet("Repeat loop: runs the blocks inside it a set number of times.");
             Bullet("While loop: runs the blocks inside it again and again for as long as its condition holds: gil, " +
-                   "Grand Company seals, one kind of scrip, or how many of an item are in your bags (\"While Condensed Solution < 4\"). " +
-                   "It checks before each pass, so it may not run at all.");
+                   "Grand Company seals, one kind of scrip, how many of an item are in your bags (\"While Condensed Solution < 4\"), " +
+                   "or how many items on a gather list can be gathered right now (Gatherable Now: timed nodes and fish " +
+                   "that are down don't count). It checks before each pass, so it may not run at all.");
             Bullet("If block: not a loop. Checks the same kind of condition once, when the sequence gets to it, and " +
                    "runs the blocks inside it once if it holds; otherwise it skips them (\"If Gil < 500,000\" around a " +
-                   "Withdraw Gil step, say).");
+                   "Withdraw Gil step, say). \"+ Else\" adds blocks that run instead when the condition is false: " +
+                   "\"If Gatherable Now > 0\" with a Gather step, and a Craft step in its Else, gathers when a timed " +
+                   "node is up and crafts while they're all down.");
             Bullet("Drag a block by its header to move it, also into and out of loops; drop it back on the " +
                    "Actions list to remove it. The copy button duplicates a block; the X removes it. " +
                    "Ctrl+click Clear empties the sequence.");

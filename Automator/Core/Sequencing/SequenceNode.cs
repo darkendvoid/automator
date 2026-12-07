@@ -18,7 +18,10 @@ public enum LoopKind
     /// <summary>Run the body while the condition holds (checked before each pass).</summary>
     While,
 
-    /// <summary>Run the body once if the condition holds when the sequence gets to it; otherwise skip it. Not a loop.</summary>
+    /// <summary>
+    /// Run the body once if the condition holds when the sequence gets to it; otherwise run its Else blocks, if it
+    /// has an Else, or skip it. Not a loop.
+    /// </summary>
     If,
 }
 
@@ -31,6 +34,12 @@ public enum WhileMetric
 
     /// <summary>One kind of scrip (the scrip's item in <see cref="SequenceNode.ItemId"/>).</summary>
     Scrips,
+
+    /// <summary>
+    /// How many items still short on a GatherBuddy Reborn gather list (named in <see cref="SequenceNode.Parameter"/>)
+    /// can be gathered right now: timed nodes and fish that are down don't count.
+    /// </summary>
+    GatherableNow,
 }
 
 public enum Comparison
@@ -50,6 +59,7 @@ public static class ConditionText
         WhileMetric.Gil => "Gil",
         WhileMetric.CompanySeals => "Company Seals",
         WhileMetric.Scrips => "Scrips",
+        WhileMetric.GatherableNow => "Gatherable Now",
         _ => "Item Count",
     };
 
@@ -70,6 +80,7 @@ public static class ConditionText
         {
             WhileMetric.ItemCount => n.ItemName ?? "item count",
             WhileMetric.Scrips => n.ItemName ?? "scrips",
+            WhileMetric.GatherableNow => $"Gatherable now on {n.ParameterLabel ?? "a gather list"}",
             _ => Name(n.Metric),
         };
         return $"{subject} {Symbol(n.Comparison)} {n.Value:N0}";
@@ -91,6 +102,15 @@ public sealed class SequenceNode
     public int Count { get; set; } = 3;
     public List<SequenceNode> Children { get; set; } = new();
 
+    /// <summary>If blocks only: whether it has an Else, run instead of <see cref="Children"/> when the condition is false.</summary>
+    public bool HasElse { get; set; }
+
+    /// <summary>The If block's Else blocks (see <see cref="HasElse"/>).</summary>
+    public List<SequenceNode> ElseChildren { get; set; } = new();
+
+    /// <summary>Every block directly inside this one: the body, then any Else blocks.</summary>
+    public IEnumerable<SequenceNode> Inner() => Children.Concat(ElseChildren);
+
     // While loop condition
     public WhileMetric Metric { get; set; } = WhileMetric.Gil;
     public Comparison Comparison { get; set; } = Comparison.Less;
@@ -104,7 +124,10 @@ public sealed class SequenceNode
     /// <summary>Which action, an id from <see cref="StepCatalog"/>.</summary>
     public string StepType { get; set; } = "";
 
-    /// <summary>The step's choice, e.g. the gather list name or the Artisan list id.</summary>
+    /// <summary>
+    /// The step's choice, e.g. the gather list name or the Artisan list id; for a <see cref="WhileMetric.GatherableNow"/>
+    /// condition, the gather list.
+    /// </summary>
     public string? Parameter { get; set; }
 
     /// <summary>What <see cref="Parameter"/> looked like when picked, shown when its source is unavailable.</summary>
@@ -129,10 +152,12 @@ public sealed class SequenceNode
         Parameter = Parameter,
         ParameterLabel = ParameterLabel,
         Children = Children.Select(c => c.Clone()).ToList(),
+        HasElse = HasElse,
+        ElseChildren = ElseChildren.Select(c => c.Clone()).ToList(),
     };
 
     /// <summary>True when <paramref name="id"/> is this node or anywhere inside it.</summary>
-    public bool Contains(Guid id) => Id == id || Children.Any(c => c.Contains(id));
+    public bool Contains(Guid id) => Id == id || Inner().Any(c => c.Contains(id));
 }
 
 /// <summary>The sequence built on the Automate tab: its top-level blocks run in order, over and over until stopped.</summary>
@@ -171,11 +196,12 @@ public sealed class Sequence
                 changed = true;
             }
             changed |= MigrateIn(n.Children);
+            changed |= MigrateIn(n.ElseChildren);
         }
         return changed;
     }
 
-    private static int CountIn(List<SequenceNode> nodes) => nodes.Sum(n => 1 + CountIn(n.Children));
+    private static int CountIn(List<SequenceNode> nodes) => nodes.Sum(n => 1 + CountIn(n.Children) + CountIn(n.ElseChildren));
 
     private static (List<SequenceNode>, int)? Locate(List<SequenceNode> list, Guid id)
     {
@@ -183,6 +209,7 @@ public sealed class Sequence
         {
             if (list[i].Id == id) return (list, i);
             if (Locate(list[i].Children, id) is { } inner) return inner;
+            if (Locate(list[i].ElseChildren, id) is { } inElse) return inElse;
         }
         return null;
     }

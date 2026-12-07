@@ -184,17 +184,21 @@ Three columns:
   installed and enabled is greyed out in the Actions column and can't be added; hovering it says which ("Missing
   Artisan Plugin"). A step already in the sequence says the same under it. (Lifestream and vnavmesh aren't listed
   per action: without them nothing can be used at all.)
-- Drag a block or an action into the sequence, into the gaps between blocks or into a loop or If block. Clicking a block
+- Drag a block or an action into the sequence, into the gaps between blocks or into a loop, an If block or its Else. Clicking a block
   type, or double-clicking an action, adds it at the end.
 - Loops (green) nest. Their bottom line says how long they go on:
   - **Repeat** `[N −+] times`;
-  - **While** `[Gil | Company Seals | Item Count | Scrips] [> >= < <= == !=] [value −+]`. Item Count adds a searchable
+  - **While** `[Gil | Company Seals | Item Count | Scrips | Gatherable Now] [> >= < <= == !=] [value −+]`. Item Count adds a searchable
     picker of every item in the game; Scrips adds a picker of the scrips collectables pay in (purple and orange,
-    crafters' and gatherers', from game data). The +/− steps suit the amount (1,000 gil, 100 seals, 50 scrips,
-    1 item; Ctrl for bigger steps).
-- **If** blocks (pink) aren't loops: `If [Gil | Company Seals | Item Count | Scrips] [> >= < <= == !=] [value −+]`
-  checks once when the sequence gets to it, runs what's inside once if it holds, and skips it otherwise (the
-  Activity log says which). Same conditions and pickers as While; If blocks nest with loops either way.
+    crafters' and gatherers', from game data). **Gatherable Now** adds a GatherBuddy Reborn gather list picker and
+    counts the items still needed on that list that can be gathered right now: timed nodes and fish that are down
+    (asked of GatherBuddy Reborn, as the Gather step does) don't count, so `Gatherable Now > 0` means "there's
+    something to gather". The +/− steps suit the amount (1,000 gil, 100 seals, 50 scrips, 1 item; Ctrl for bigger steps).
+- **If** blocks (pink) aren't loops: `If [condition] [> >= < <= == !=] [value −+]` checks once when the sequence
+  gets to it, runs what's inside once if it holds, and skips it otherwise (the Activity log says which). Same
+  conditions and pickers as While; If blocks nest with loops either way. **+ Else** under the condition adds an
+  **Else** section: blocks that run instead when the condition is false (`If Gatherable Now on "Timed nodes" > 0
+  { Gather } Else { Craft }`). Remove Else takes it away (Ctrl+click when it has blocks in it).
 - Steps (blue) carry their choice: **Gather** picks a GatherBuddy Reborn auto-gather list (read from its
   `auto_gather_lists.json`, since it has no IPC for them), **Craft** picks an Artisan crafting list
   (`Artisan.GetLists` IPC), **Sell** and **Buy** pick one of the Sell or Buy tab's lists, and the two Collectable
@@ -224,8 +228,8 @@ happened at each step and each loop check.
 Before starting it checks that Lifestream and vnavmesh are loaded, then the whole sequence, and refuses to start,
 listing what's wrong: a Gather or Craft step with no list, a Sell, Buy or Collectable Turn-in step whose list was
 deleted (or an empty Sell or Buy list), a Run Sequence step whose sequence isn't saved any more, a Run
-SomethingNeedDoing Script step with no macro (or one deleted in SND), a While loop or If block with no item or scrip
-chosen, a Grand Company Turn-in for a character in no Grand Company, the game data still loading, and any plugin a
+SomethingNeedDoing Script step with no macro (or one deleted in SND), a While loop or If block with no item, scrip or gather list
+chosen (or a gather list no longer in GatherBuddy Reborn), a Grand Company Turn-in for a character in no Grand Company, the game data still loading, and any plugin a
 step needs that isn't loaded (GatherBuddy Reborn for Gather, Artisan for Craft, AutoRetainer for Grand Company
 Turn-in, SomethingNeedDoing for Run SomethingNeedDoing Script). A Free Company with no house stops the run. Between steps, before an AutoRetainer handover and before each trip with Lifestream, a crafting log, gathering
 window or materia extraction window left open is closed. A trip Lifestream refused is tried again 3 seconds later
@@ -274,7 +278,7 @@ hand-over needs the character on the ground, and lands it first).
 **Sell**, **Buy** and **Withdraw Gil** are described with their tabs below ([Sell tab](#sell-tab),
 [Withdraw Gil](#withdraw-gil), [Buy tab](#buy-tab)).
 
-An If block checks its condition once, when the sequence gets to it. A While loop checks its condition before each pass (gil, the seals of your current Grand Company, the
+An If block checks its condition once, when the sequence gets to it, and runs either its blocks or its Else. A While loop checks its condition before each pass (gil, the seals of your current Grand Company, the
 chosen scrip's balance, or the item's NQ + HQ count). A loop pass in which no step ran ends the loop. A round of the sequence in which no step ran ends the run: as
 **Finished** (not an error) when everything at the top of the sequence is a While or If block whose condition is
 now false (the goal is met: `While Gil < 1,000,000 { … }`), as an error when its steps were skipped. A loop

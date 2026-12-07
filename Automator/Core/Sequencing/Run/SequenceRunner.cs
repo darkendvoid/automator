@@ -62,6 +62,10 @@ public sealed class SequenceRunner : IAutomation
     {
         public List<SequenceNode> List { get; } = list;
         public SequenceNode? Loop { get; } = loop;
+
+        /// <summary>This frame is an If block's Else blocks.</summary>
+        public bool Else { get; init; }
+
         public int Index { get; set; }
         public int Pass { get; set; } = 1;
         public DateTime PassStartedAt { get; set; } = now;
@@ -107,6 +111,9 @@ public sealed class SequenceRunner : IAutomation
 
     /// <summary>Which pass a loop is on while the run is inside it, or null.</summary>
     public int? PassOf(Guid loopId) => frames.FirstOrDefault(f => f.Loop?.Id == loopId)?.Pass;
+
+    /// <summary>Whether the run is inside this If block's Else blocks.</summary>
+    public bool InElse(Guid ifId) => frames.Any(f => f.Loop?.Id == ifId && f.Else);
 
     public int Round => round;
 
@@ -216,6 +223,7 @@ public sealed class SequenceRunner : IAutomation
             if (node.Kind == NodeKind.Loop)
             {
                 if (ShouldRun(c, node, 1)) frames.Add(new Frame(node.Children, node, now));
+                else if (node.Loop == LoopKind.If && node.HasElse) frames.Add(new Frame(node.ElseChildren, node, now) { Else = true });
                 else top.Index++;
                 return;
             }
@@ -271,7 +279,7 @@ public sealed class SequenceRunner : IAutomation
         }
         if (top.StepsThisPass == 0)
             c.Activity.Add(LogLevel.Warning, loop.Loop == LoopKind.If
-                ? $"{Describe(loop)}: nothing inside it ran"
+                ? top.Else ? $"{Describe(loop)}: nothing in its Else ran" : $"{Describe(loop)}: nothing inside it ran"
                 : $"{Describe(loop)}: nothing inside it ran, leaving the loop");
         frames.RemoveAt(frames.Count - 1);
         frames[^1].Index++;
@@ -310,7 +318,9 @@ public sealed class SequenceRunner : IAutomation
             var yes = Compare(now, loop.Comparison, loop.Value);
             c.Activity.Add(LogLevel.Info, yes
                 ? $"If {ConditionText.Describe(loop)}: {now:N0}, so running what's inside"
-                : $"If {ConditionText.Describe(loop)}: {now:N0}, so skipping it");
+                : loop.HasElse
+                    ? $"If {ConditionText.Describe(loop)}: {now:N0}, so running its Else"
+                    : $"If {ConditionText.Describe(loop)}: {now:N0}, so skipping it");
             return yes;
         }
 
@@ -322,13 +332,30 @@ public sealed class SequenceRunner : IAutomation
         return holds;
     }
 
-    private static long Measure(SequenceNode loop) => loop.Metric switch
+    private long Measure(SequenceNode loop) => loop.Metric switch
     {
         WhileMetric.Gil => GameState.Gil(),
         WhileMetric.CompanySeals => GameState.CompanySeals(),
         WhileMetric.Scrips => Automator.Core.Buying.Currencies.Count(loop.ItemId),
+        WhileMetric.GatherableNow => GatherableNow(loop.Parameter),
         _ => GameState.ItemCount(loop.ItemId),
     };
+
+    /// <summary>
+    /// Items still short on the gather list that can be gathered now: not timed, or timed and up. One GatherBuddy
+    /// Reborn can't place counts too (its Gather step will say), but a timed node or fish that's down doesn't.
+    /// </summary>
+    private long GatherableNow(string? listName)
+    {
+        if (listName == null || plugin.GatherLists.Find(listName) is not { } list) return 0;
+        var utc = DateTime.UtcNow;
+        return list.Targets.Count(t =>
+        {
+            if (GameState.ItemCount(t.ItemId) >= t.Quantity) return false;
+            var up = plugin.GatherBuddy.NextUptime(t.ItemId);
+            return up.Kind == GatherBuddyIpc.UptimeKind.Unknown || up.UpAt(utc);
+        });
+    }
 
     private static bool Compare(long a, Comparison op, long b) => op switch
     {
@@ -672,6 +699,15 @@ public sealed class SequenceRunner : IAutomation
                     problems.Add($"{block} counts an item but no item is chosen.");
                 if (node.Loop != LoopKind.Times && node.Metric == WhileMetric.Scrips && node.ItemId == 0)
                     problems.Add($"{block} counts scrips but no scrip is chosen.");
+                if (node.Loop != LoopKind.Times && node.Metric == WhileMetric.GatherableNow)
+                {
+                    if (node.Parameter == null)
+                        problems.Add($"{block} checks what's gatherable now but no gather list is chosen.");
+                    else if (!plugin.Dependencies.IsLoaded(GatherBuddyIpc.InternalName))
+                        problems.Add($"{block} checks what's gatherable now, which needs GatherBuddy Reborn; it isn't installed or enabled (Plugins tab).");
+                    else if (plugin.GatherLists.Lists.Count > 0 && plugin.GatherLists.Find(node.Parameter) == null)
+                        problems.Add($"{block} checks the gather list \"{node.Parameter}\", which isn't in GatherBuddy Reborn any more; pick another on the Automate tab.");
+                }
                 continue;
             }
 
@@ -797,12 +833,13 @@ public sealed class SequenceRunner : IAutomation
 
     /// <summary>The blocks in order, loops with their contents in brackets, for the debug log.</summary>
     private static string Outline(IEnumerable<SequenceNode> blocks)
-        => string.Join(", ", blocks.Select(n => n.Children.Count > 0
-            ? $"{StepName(n)} [{Outline(n.Children)}]"
+        => string.Join(", ", blocks.Select(n => n.Kind == NodeKind.Loop
+            ? $"{Describe(n)} [{Outline(n.Children)}]{(n.Loop == LoopKind.If && n.HasElse ? $" Else [{Outline(n.ElseChildren)}]" : "")}"
             : (n.ParameterLabel ?? n.Parameter) is { } p ? $"{StepName(n)} ({p})" : StepName(n)));
 
+    /// <summary>Every block, nested ones included (Else blocks only where the If has an Else: otherwise they never run).</summary>
     private static IEnumerable<SequenceNode> All(IEnumerable<SequenceNode> nodes)
-        => nodes.SelectMany(n => All(n.Children).Prepend(n));
+        => nodes.SelectMany(n => All(n.HasElse ? n.Inner() : n.Children).Prepend(n));
 
     private static string StepName(SequenceNode node) => StepCatalog.Get(node.StepType)?.Name ?? node.StepType;
 
