@@ -40,13 +40,15 @@ public sealed class SndStepRun : IStepRun
     public string? Message { get; private set; }
 
     /// <summary>The macro's name now (it may have been renamed since the step was set up).</summary>
-    private string Name => snd.Find(macroId)?.Name ?? savedName;
+    private string Name => Macro?.Name ?? savedName;
+
+    private SndMacro? Macro => snd.Find(macroId, savedName);
 
     public void Start(DateTime now)
     {
         phaseSince = now;
         startedAt = now;
-        if (snd.Find(macroId) == null)
+        if (Macro == null)
         {
             // Handled in Tick, so the message goes through the usual step end.
             phase = Phase.Starting;
@@ -69,7 +71,7 @@ public sealed class SndStepRun : IStepRun
 
     public StepOutcome Tick(DateTime now)
     {
-        if (snd.Find(macroId) == null && phase == Phase.Starting)
+        if (Macro == null && phase == Phase.Starting)
             return End(StepOutcome.Failed, $"The SomethingNeedDoing macro \"{savedName}\" isn't in SND any more; pick another on the Automate tab.");
 
         var state = Watch();
@@ -147,7 +149,7 @@ public sealed class SndStepRun : IStepRun
     /// <summary>The macro's state; when SND's own can't be read, its "any macro running" IPC stands in.</summary>
     private SndState Watch()
     {
-        var state = snd.StateOf(macroId);
+        var state = snd.StateOf(Macro?.Id ?? macroId);
         if (state != SndState.Unknown) return state;
         return snd.AnyRunning == true ? SndState.Running : SndState.Idle;
     }

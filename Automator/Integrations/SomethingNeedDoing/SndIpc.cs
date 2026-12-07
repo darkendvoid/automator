@@ -81,7 +81,19 @@ public sealed class SndIpc
         }
     }
 
-    public SndMacro? Find(string id) => Macros.FirstOrDefault(m => m.Id == id);
+    /// <summary>
+    /// A macro by its id, or failing that by its name. SND gives every macro a new id each time it loads (its saved
+    /// id isn't read back), so after a game restart only the name still matches; SND runs macros by name anyway,
+    /// ignoring case, as this does.
+    /// </summary>
+    public SndMacro? Find(string id, string? name)
+    {
+        var macros = Macros;
+        var byId = macros.FirstOrDefault(m => m.Id == id);
+        if (byId != null || string.IsNullOrWhiteSpace(name)) return byId;
+        var wanted = name.Trim();
+        return macros.FirstOrDefault(m => string.Equals(m.Name.Trim(), wanted, StringComparison.OrdinalIgnoreCase));
+    }
 
     /// <summary>Whether SND has any macro running (its IPC), or null when that can't be asked.</summary>
     public bool? AnyRunning

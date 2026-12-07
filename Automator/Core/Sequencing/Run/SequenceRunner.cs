@@ -714,7 +714,7 @@ public sealed class SequenceRunner : IAutomation
                         problems.Add("A Run SomethingNeedDoing Script step has no macro chosen.");
                     else if (!plugin.Dependencies.IsLoaded(Integrations.SomethingNeedDoing.SndIpc.InternalName))
                         problems.Add("Run SomethingNeedDoing Script needs SomethingNeedDoing, which isn't installed or enabled (Plugins tab).");
-                    else if (plugin.Snd.Macros.Count > 0 && plugin.Snd.Find(node.Parameter) == null)
+                    else if (plugin.Snd.Macros.Count > 0 && plugin.Snd.Find(node.Parameter, node.ParameterLabel) == null)
                         problems.Add($"The SomethingNeedDoing macro \"{node.ParameterLabel ?? node.Parameter}\" isn't in SND any more; pick another on the Automate tab.");
                     break;
                 case "withdraw-gil":

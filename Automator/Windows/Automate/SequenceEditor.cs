@@ -374,11 +374,14 @@ public sealed class SequenceEditor
         ImGui.TextDisabled(seconds >= 60 ? $"seconds ({WaitStepRun.Describe(WaitStepRun.SecondsOf(node))})" : "seconds");
     }
 
-    /// <summary>A SomethingNeedDoing macro for Run SomethingNeedDoing Script, kept by id so a rename follows it.</summary>
+    /// <summary>
+    /// A SomethingNeedDoing macro for Run SomethingNeedDoing Script, kept by id so a rename follows it while the game
+    /// runs, and by name so it's found again after a restart (SND gives macros new ids each time it loads).
+    /// </summary>
     private void SndMacroPicker(SequenceNode node, float width)
     {
         var macros = plugin.Snd.Macros;
-        var current = node.Parameter is { } id ? plugin.Snd.Find(id) : null;
+        var current = node.Parameter is { } id ? plugin.Snd.Find(id, node.ParameterLabel) : null;
         ImGui.SetNextItemWidth(width);
         using (var combo = ImRaii.Combo("##sndMacro", current?.Label ?? node.ParameterLabel ?? "Choose a macro..."))
         {
@@ -387,7 +390,7 @@ public sealed class SequenceEditor
                 if (macros.Count == 0) ImGui.TextDisabled("SomethingNeedDoing has no macros.");
                 foreach (var m in macros)
                 {
-                    if (ImGui.Selectable($"{m.Label}##{m.Id}", node.Parameter == m.Id))
+                    if (ImGui.Selectable($"{m.Label}##{m.Id}", current?.Id == m.Id))
                     {
                         node.Parameter = m.Id;
                         node.ParameterLabel = m.Name;
