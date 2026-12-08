@@ -56,6 +56,9 @@ public sealed class Plugin : IDalamudPlugin
 
     /// <summary>What food, potions and manuals Artisan's lists need, and whether the character has them.</summary>
     public ArtisanConsumables ArtisanConsumables { get; }
+
+    /// <summary>What each Artisan crafting list is for, so Craft can tell a finished list from one Artisan gave up on.</summary>
+    public ArtisanListProducts ArtisanProducts { get; }
     public ArtisanIpc Artisan { get; }
     public Integrations.SomethingNeedDoing.SndIpc Snd { get; }
     public GatherBuddyIpc GatherBuddy { get; }
@@ -116,8 +119,9 @@ public sealed class Plugin : IDalamudPlugin
             id => Configuration.ActiveSellList = id, name => new SellListData { Name = name }, (l, name) => l.CopyAs(name), SaveConfig);
         GatherLists = new GatherListSource(PluginInterface.ConfigDirectory.Parent!, Log);
         GatherSettings = new GatherBuddySettings(PluginInterface.ConfigDirectory.Parent!, Log);
-        ArtisanConsumables = new ArtisanConsumables(new ArtisanSettings(PluginInterface.ConfigDirectory.Parent!, Log),
-            DataManager, ObjectTable, PlayerState);
+        var artisanSettings = new ArtisanSettings(PluginInterface.ConfigDirectory.Parent!, Log);
+        ArtisanConsumables = new ArtisanConsumables(artisanSettings, DataManager, ObjectTable, PlayerState);
+        ArtisanProducts = new ArtisanListProducts(artisanSettings, DataManager);
         Artisan = new ArtisanIpc(PluginInterface, Log);
         Snd = new Integrations.SomethingNeedDoing.SndIpc(PluginInterface, CommandManager, PluginInterface.ConfigDirectory.Parent!, Log);
         Items = new ItemCatalog(DataManager, Log);

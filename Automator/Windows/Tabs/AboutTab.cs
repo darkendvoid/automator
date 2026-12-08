@@ -99,7 +99,10 @@ public sealed class AboutTab : ITab
                           "It isn't started when Artisan is set to use food, a potion or a manual you " +
                           "don't have (and isn't up), and it's cancelled with a warning when Artisan pauses it, or " +
                           "keeps it running without crafting, for a while; the sequence then moves on. A list that sat idle " +
-                          "before crafting anything is reset and started again first, up to 2 times.");
+                          "before crafting anything is reset and started again first, up to 2 times. When Artisan " +
+                          "finishes, the items the list is for are counted: Artisan also finishes a list whose recipes it " +
+                          "skipped for want of materials, so making none of one stops the run, and making only some is " +
+                          "a warning.");
             Term("Turn In Gathered / Crafted Collectables", "Takes collectables to the collectable appraiser picked in " +
                  "Settings (the nearest one, unless you pick one) and " +
                  "trades them for scrips. Before a scrip would go over its cap, it spends some on the chosen Buy " +
@@ -194,7 +197,8 @@ public sealed class AboutTab : ITab
                  "run doesn't start. A loop or round of the " +
                  "sequence that goes round 3 times in a row in under 30 seconds each is stopped as spinning: its " +
                  "steps are finishing without doing anything. A pass in which a step finished normally after 5 " +
-                 "seconds or more (a Wait, a macro) isn't counted.");
+                 "seconds or more (a Wait, a macro) isn't counted. A While loop whose value is the same after 2 " +
+                 "passes in a row (Gatherable Now aside) is stopped too: the steps inside aren't changing it.");
             Para("A step that fails is stopped (and whatever it had going: an Artisan list, a trip, a macro), then " +
                  "the run stops and says why in the Activity log (with Log out on error, it also " +
                  "logs out). Steps that end short, such as an item that couldn't be bought, carry on with a warning. " +

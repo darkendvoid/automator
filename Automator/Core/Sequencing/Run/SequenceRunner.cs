@@ -30,6 +30,12 @@ public sealed class SequenceRunner : IAutomation
 
     private const int FastPassLimit = 3;
 
+    /// <summary>
+    /// A While loop whose value hasn't moved for this many passes in a row isn't getting anywhere (a craft short of
+    /// materials, a Buy short of currency), and the run fails rather than repeat it for hours.
+    /// </summary>
+    private const int UnchangedPassLimit = 2;
+
     /// <summary>Waiting between steps for the character to be free goes on at most this long.</summary>
     private static readonly TimeSpan BetweenStepsLimit = TimeSpan.FromSeconds(60);
 
@@ -48,6 +54,9 @@ public sealed class SequenceRunner : IAutomation
     private IStepRun? step;
     private SequenceNode? stepNode;
     private DateTime stepStartedAt;
+
+    /// <summary>The value the last While or If condition was checked against.</summary>
+    private long lastMeasured;
 
     /// <summary>A step that finishes normally after at least this long did something, so its pass isn't spinning.</summary>
     private static readonly TimeSpan WorkedFor = TimeSpan.FromSeconds(5);
@@ -84,6 +93,12 @@ public sealed class SequenceRunner : IAutomation
         /// macro, a short craft). Such a pass isn't counted as fast, however short.
         /// </summary>
         public bool Worked { get; set; }
+
+        /// <summary>A While loop's value when its current pass began.</summary>
+        public long Measured { get; set; }
+
+        /// <summary>Passes in a row that ended with the While loop's value where it began.</summary>
+        public int UnchangedPasses { get; set; }
     }
 
     /// <summary>A single step to run once instead of the sequence (the Sell tab's "Sell now"), set before Start.</summary>
@@ -235,7 +250,7 @@ public sealed class SequenceRunner : IAutomation
             var node = top.List[top.Index];
             if (node.Kind == NodeKind.Loop)
             {
-                if (ShouldRun(c, node, 1)) frames.Add(new Frame(node.Children, node, now));
+                if (ShouldRun(c, node, 1)) frames.Add(new Frame(node.Children, node, now) { Measured = lastMeasured });
                 else if (node.Loop == LoopKind.If && node.HasElse && node.ElseChildren.Count > 0) frames.Add(new Frame(node.ElseChildren, node, now) { Else = true });
                 else top.Index++;
                 return;
@@ -286,6 +301,12 @@ public sealed class SequenceRunner : IAutomation
                        "its steps are finishing without doing anything (lists already complete, or nothing to craft?)");
                 return;
             }
+            if (Unchanged(top, loop))
+            {
+                c.Fail($"{Describe(loop)} is still at {lastMeasured:N0} after {UnchangedPassLimit} passes in a row, so the steps " +
+                       "inside aren't changing it (a craft short of materials, or a Buy short of scrips?); stopped rather than go round again");
+                return;
+            }
             top.Pass++;
             NextPass(top, now);
             return;
@@ -303,6 +324,18 @@ public sealed class SequenceRunner : IAutomation
     {
         frame.FastPasses = now - frame.PassStartedAt < FastPass && !frame.Worked ? frame.FastPasses + 1 : 0;
         return frame.FastPasses >= FastPassLimit;
+    }
+
+    /// <summary>
+    /// Counts a finished While pass that left the loop's value where it began; true once too many in a row did. Gatherable
+    /// Now is left out: what's up changes with the clock, so the same count can mean different items.
+    /// </summary>
+    private bool Unchanged(Frame frame, SequenceNode loop)
+    {
+        if (loop.Loop != LoopKind.While || loop.Metric == WhileMetric.GatherableNow) return false;
+        frame.UnchangedPasses = lastMeasured == frame.Measured ? frame.UnchangedPasses + 1 : 0;
+        frame.Measured = lastMeasured;
+        return frame.UnchangedPasses >= UnchangedPassLimit;
     }
 
     private static void NextPass(Frame frame, DateTime now)
@@ -327,7 +360,7 @@ public sealed class SequenceRunner : IAutomation
         if (loop.Loop == LoopKind.If)
         {
             if (pass > 1) return false;
-            var now = Measure(c, loop);
+            var now = lastMeasured = Measure(c, loop);
             var yes = Compare(now, loop.Comparison, loop.Value);
             c.Activity.Add(LogLevel.Info, yes
                 ? $"If {ConditionText.Describe(loop)}: {now:N0}, so running what's inside"
@@ -337,7 +370,7 @@ public sealed class SequenceRunner : IAutomation
             return yes;
         }
 
-        var current = Measure(c, loop);
+        var current = lastMeasured = Measure(c, loop);
         var holds = Compare(current, loop.Comparison, loop.Value);
         c.Activity.Add(LogLevel.Info, holds
             ? $"While {ConditionText.Describe(loop)}: {current:N0}, so pass {pass}"
@@ -562,7 +595,7 @@ public sealed class SequenceRunner : IAutomation
     private IStepRun CraftRun(AutomationController c, int listId, string listName)
     {
         var craft = new CraftStepRun(plugin.Artisan, listId, listName, () => plugin.ArtisanConsumables.MissingFor(listId),
-            plugin.GameUi, Plugin.Condition, Plugin.ObjectTable, plugin.Windows, c.Activity.Add);
+            () => plugin.ArtisanProducts.Snapshot(listId), plugin.GameUi, Plugin.Condition, Plugin.ObjectTable, plugin.Windows, c.Activity.Add);
         var cfg = plugin.Configuration;
         if (!cfg.TeleportBeforeCrafting) return craft;
         var travel = GoTo(c, cfg.TeleportBeforeCraftingTo);

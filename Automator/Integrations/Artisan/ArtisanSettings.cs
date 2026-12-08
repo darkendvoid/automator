@@ -31,6 +31,7 @@ public sealed class ArtisanSettings
     private DateTime readStamp = DateTime.MinValue;
 
     private Dictionary<int, List<uint>> lists = new();
+    private Dictionary<int, ListPlan> plans = new();
     private Dictionary<uint, RawConsumables> recipes = new();
     private RawConsumables defaults = new(RecipeConsumables.None, false, RecipeConsumables.None, false, RecipeConsumables.None, RecipeConsumables.None);
     private bool abortWithoutConsumables;
@@ -86,6 +87,22 @@ public sealed class ArtisanSettings
         return lists.TryGetValue(listId, out var r) ? r : [];
     }
 
+    /// <summary>One recipe on a crafting list, crafted <paramref name="Crafts"/> times (each makes the recipe's own yield).</summary>
+    public sealed record ListEntry(uint RecipeId, int Crafts);
+
+    /// <summary>
+    /// A crafting list's recipes, as Artisan will craft them (none set to skip, none at 0), and whether Artisan skips
+    /// a recipe when the bags already hold enough of what it makes.
+    /// </summary>
+    public sealed record ListPlan(IReadOnlyList<ListEntry> Entries, bool SkipIfEnough);
+
+    /// <summary>The list's recipes and their quantities; null when the list isn't known.</summary>
+    public ListPlan? PlanOf(int listId)
+    {
+        Refresh();
+        return plans.GetValueOrDefault(listId);
+    }
+
     /// <summary>What a recipe is set to use, with Artisan's defaults filled in where the recipe has none of its own.</summary>
     public RecipeConsumables ConsumablesFor(uint recipeId)
     {
@@ -113,6 +130,7 @@ public sealed class ArtisanSettings
             var root = doc.RootElement;
 
             var newLists = new Dictionary<int, List<uint>>();
+            var newPlans = new Dictionary<int, ListPlan>();
             if (root.TryGetProperty("NewCraftingLists", out var ls) && ls.ValueKind == JsonValueKind.Array)
             {
                 foreach (var l in ls.EnumerateArray())
@@ -124,6 +142,7 @@ public sealed class ArtisanSettings
                     if (ids.Count == 0 && l.TryGetProperty("Recipes", out var rs) && rs.ValueKind == JsonValueKind.Array)
                         ids.AddRange(rs.EnumerateArray().Where(r => r.TryGetProperty("ID", out _)).Select(r => r.GetProperty("ID").GetUInt32()));
                     newLists[listId] = ids.Distinct().ToList();
+                    newPlans[listId] = Plan(l);
                 }
             }
 
@@ -140,6 +159,7 @@ public sealed class ArtisanSettings
             abortWithoutConsumables = root.TryGetProperty("AbortIfNoFoodPot", out var abort) && abort.ValueKind == JsonValueKind.True;
             levelGap = root.TryGetProperty("ConsumableLevelGapDifference", out var gap) && gap.TryGetInt32(out var g) ? g : int.MaxValue;
             lists = newLists;
+            plans = newPlans;
             recipes = newRecipes;
             readStamp = file.LastWriteTimeUtc;
         }
@@ -148,6 +168,23 @@ public sealed class ArtisanSettings
             log.Debug(ex, "Reading Artisan's settings failed");
             DebugLog.Throttled(ex, "Reading Artisan's settings failed", "Reading Artisan's settings failed");
         }
+    }
+
+    /// <summary>A list's recipes as Artisan crafts them: each list item's quantity is a number of crafts.</summary>
+    private static ListPlan Plan(JsonElement list)
+    {
+        var entries = new List<ListEntry>();
+        if (list.TryGetProperty("Recipes", out var rs) && rs.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var r in rs.EnumerateArray())
+            {
+                if (r.ValueKind != JsonValueKind.Object || U(r, "ID") is not (> 0 and var recipe)) continue;
+                var crafts = r.TryGetProperty("Quantity", out var q) && q.TryGetInt32(out var n) ? n : 0;
+                var skipping = r.TryGetProperty("ListItemOptions", out var o) && o.ValueKind == JsonValueKind.Object && B(o, "Skipping");
+                if (crafts > 0 && !skipping) entries.Add(new ListEntry(recipe, crafts));
+            }
+        }
+        return new ListPlan(entries, B(list, "SkipIfEnough"));
     }
 
     private static RawConsumables Raw(JsonElement e) => new(

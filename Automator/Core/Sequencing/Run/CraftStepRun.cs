@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using Automator.Core.GameData;
 using Automator.Integrations.Artisan;
@@ -14,7 +15,9 @@ namespace Automator.Core.Sequencing.Run;
 /// when Artisan keeps the list running but crafts nothing for a while (it does that when it won't craft a recipe,
 /// for want of food or a potion), except that a list that hasn't crafted anything yet is first reset and started
 /// again, up to <see cref="MaxRestarts"/> times: Artisan can sit on a list without a word until it's reset. Before starting, the list isn't started at all when Artisan is set to use food,
-/// potions or manuals the character doesn't have.
+/// potions or manuals the character doesn't have. When Artisan finishes, the items the list is for are counted: Artisan
+/// also finishes a list whose recipes it skipped for want of materials, so a list that made none of one of them fails
+/// the step (the run stops rather than going round again for nothing), and one that made only some is a warning.
 /// </summary>
 public sealed class CraftStepRun : IStepRun
 {
@@ -41,6 +44,8 @@ public sealed class CraftStepRun : IStepRun
 
     private readonly ArtisanIpc artisan;
     private readonly Func<List<string>> missingConsumables;
+    private readonly Func<List<ArtisanListProducts.Product>> products;
+    private List<ArtisanListProducts.Product> planned = [];
     private readonly GameUi ui;
     private readonly ICondition condition;
     private readonly IObjectTable objects;
@@ -62,9 +67,11 @@ public sealed class CraftStepRun : IStepRun
     private readonly GameWindows windows;
     private readonly Action<LogLevel, string> log;
 
-    public CraftStepRun(ArtisanIpc artisan, int listId, string listName, Func<List<string>> missingConsumables, GameUi ui,
-        ICondition condition, IObjectTable objects, GameWindows windows, Action<LogLevel, string> log)
+    public CraftStepRun(ArtisanIpc artisan, int listId, string listName, Func<List<string>> missingConsumables,
+        Func<List<ArtisanListProducts.Product>> products, GameUi ui, ICondition condition, IObjectTable objects,
+        GameWindows windows, Action<LogLevel, string> log)
     {
+        this.products = products;
         this.windows = windows;
         this.log = log;
         this.artisan = artisan;
@@ -100,6 +107,15 @@ public sealed class CraftStepRun : IStepRun
                       "none in the bags (nor the buff up). Artisan wouldn't craft those.";
             skipped = true;
             return;
+        }
+        try
+        {
+            planned = products();
+        }
+        catch (Exception ex)
+        {
+            planned = [];
+            DebugLog.Throttled(ex, "Counting a crafting list's items failed", "Counting a crafting list's items failed");
         }
         Message = artisan.StartList(listId) is { } why ? $"Artisan wouldn't start {listName}: {why}" : null;
         active = Message == null;
@@ -147,8 +163,7 @@ public sealed class CraftStepRun : IStepRun
             idleSince ??= now;
             if (now - idleSince < IdleToFinish) return StepOutcome.Running;
             active = false;
-            Message = $"Crafted {listName}.";
-            return StepOutcome.Done;
+            return Finished();
         }
 
         if (artisan.ListPaused == true && !pausedByUs)
@@ -189,6 +204,35 @@ public sealed class CraftStepRun : IStepRun
             ? $"{listName}: Artisan isn't crafting ({(now - lastProgress).TotalSeconds:0}s)"
             : $"Crafting {listName}";
         return StepOutcome.Running;
+    }
+
+    /// <summary>
+    /// Artisan finished the list: done when it made everything the list is for, a warning when it made only some of
+    /// an item, a failure when it made none of one (it skipped that recipe, out of materials).
+    /// </summary>
+    private StepOutcome Finished()
+    {
+        var shortfalls = planned
+            .Select(p => (Product: p, Made: Math.Max(0, p.Made(GameState.ItemCount(p.ItemId)))))
+            .Where(x => x.Made < x.Product.Planned)
+            .ToList();
+        if (shortfalls.Count == 0)
+        {
+            Message = $"Crafted {listName}.";
+            return StepOutcome.Done;
+        }
+        var what = string.Join(", ", shortfalls.Select(x => x.Product.SkipIfEnough
+            ? $"{x.Product.Name} (have {x.Made:N0} of {x.Product.Planned:N0})"
+            : $"{x.Product.Name} ({x.Made:N0} of {x.Product.Planned:N0})"));
+        const string why = "Artisan skips a recipe it runs out of materials for (its log says \"Insufficient materials\"); " +
+                           "were materials used up elsewhere or moved out of the bags, say entrusted to a retainer?";
+        if (shortfalls.Any(x => x.Made == 0))
+        {
+            Message = $"Artisan finished {listName} without making {what}. {why}";
+            return StepOutcome.Failed;
+        }
+        Message = $"Artisan finished {listName} but made only {what}. {why}";
+        return StepOutcome.DoneWithWarning;
     }
 
     /// <summary>
