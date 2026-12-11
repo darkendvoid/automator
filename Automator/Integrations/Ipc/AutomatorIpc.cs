@@ -61,7 +61,7 @@ public sealed class AutomatorIpc : IDisposable
 
         apiVersion.RegisterFunc(() => ApiVersion);
         isEnabled.RegisterFunc(() => Read(() => plugin.IsEnabled, false));
-        getState.RegisterFunc(() => Read(() => StateName(plugin.Controller.State), "Idle"));
+        getState.RegisterFunc(() => Read(() => plugin.Controller.IsPausing ? "Pausing" : StateName(plugin.Controller.State), "Idle"));
         getStatus.RegisterFunc(() => Read(() => plugin.Controller.Status, ""));
         getCurrentStep.RegisterFunc(() => Read(() => plugin.Controller.IsActive ? plugin.Runner.CurrentStepLabel ?? "" : "", ""));
         getRunName.RegisterFunc(() => Read(() => plugin.Controller.IsActive ? plugin.Controller.Selected?.Name ?? "" : "", ""));
@@ -74,7 +74,7 @@ public sealed class AutomatorIpc : IDisposable
         plugin.Controller.StateChanged += OnStateChanged;
     }
 
-    /// <summary>"Idle", "Running" or "Paused", as <c>Automator.GetState</c> and <c>Automator.StateChanged</c> give it.</summary>
+    /// <summary>"Idle", "Running" or "Paused", as <c>Automator.StateChanged</c> gives it (<c>Automator.GetState</c> can also say "Pausing").</summary>
     public static string StateName(RunState state) => state switch
     {
         RunState.Running => "Running",
@@ -94,7 +94,11 @@ public sealed class AutomatorIpc : IDisposable
         return plugin.Controller.IsActive;
     }
 
-    /// <summary>True when the run is paused afterwards. A run Automator itself has paused (for AutoRetainer) stays as it is.</summary>
+    /// <summary>
+    /// True when the run is paused afterwards. It may still be closing the crafting log or a gathering window
+    /// (GetState says "Pausing"); StateChanged says "Paused" once they're closed. A run Automator itself has paused
+    /// (for AutoRetainer) stays as it is.
+    /// </summary>
     private bool Pause()
     {
         if (plugin.Controller.IsRunning) plugin.Controller.Pause();

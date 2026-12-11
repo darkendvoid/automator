@@ -130,6 +130,9 @@ public sealed class Plugin : IDalamudPlugin
         Vnavmesh = new VnavmeshIpc(PluginInterface, Log);
         Prompts = new GamePrompts(DataManager);
         Windows = new GameWindows(GameGui, Condition, Log, Prompts, ObjectTable);
+        // A pause leaves the crafting log (or a gathering window) open: close it before saying Paused. A synthesis
+        // still going is waited out here, not counted towards the windows' own give-up.
+        Controller.SettleOnPause = now => Windows.CraftInProgress ? "waiting for the current craft to finish" : Windows.CloseCraftingAndGathering(now);
         GameUi = new GameUi(GameGui);
         RetainerScreens = new RetainerScreens(GameUi, Condition, new RetainerTexts(DataManager), Prompts);
         RetainerExit = new RetainerExit(Framework, RetainerScreens);

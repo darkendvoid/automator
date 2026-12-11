@@ -87,6 +87,7 @@ public sealed class AutomationController : ISwitchable, IDisposable
         RunState.Stopped when !IsEnabled => "Disabled",
         RunState.Stopped => Selected == null ? "Idle: no sequence selected" : "Idle",
         RunState.Paused when HoldReason != null => HoldReason,
+        RunState.Paused when pendingPause != null => $"Pausing: {settlingOn ?? "closing windows"}",
         RunState.Paused => "Paused",
         _ => Selected?.Status is { Length: > 0 } s ? s : "Running",
     };
@@ -129,11 +130,29 @@ public sealed class AutomationController : ISwitchable, IDisposable
             StateChanged?.Invoke(State, "Started");
     }
 
-    /// <summary>Pause by the user (button or command). Ignored while held.</summary>
+    /// <summary>
+    /// After a pause by the user or another plugin, called every frame until it returns null: one step towards closing
+    /// what the paused step left open (the crafting log, a gathering window), returning what it's waiting on. The
+    /// pause is announced (<see cref="StateChanged"/>) only once it has, so whoever takes over finds the character free.
+    /// </summary>
+    public Func<DateTime, string?> SettleOnPause { get; set; } = _ => null;
+
+    /// <summary>Paused, but still closing what the paused step left open; <see cref="StateChanged"/> hasn't said Paused yet.</summary>
+    public bool IsPausing => State == RunState.Paused && pendingPause != null;
+
+    /// <summary>Give up closing windows after this long and announce the pause anyway.</summary>
+    private static readonly TimeSpan SettleLimit = TimeSpan.FromMinutes(2);
+
+    /// <summary>The pause reason still to announce while <see cref="IsPausing"/>.</summary>
+    private string? pendingPause;
+    private string? settlingOn;
+    private DateTime settleSince;
+
+    /// <summary>Pause by the user (button or command) or another plugin. Ignored while held.</summary>
     public void Pause()
     {
         if (IsHeld) return;
-        PauseInternal("Paused");
+        PauseInternal("Paused", settle: true);
     }
 
     /// <summary>Resume by the user (button or command). Ignored while held.</summary>
@@ -168,7 +187,11 @@ public sealed class AutomationController : ISwitchable, IDisposable
         ResumeInternal(reason);
     }
 
-    private void PauseInternal(string reason)
+    /// <remarks>
+    /// With <paramref name="settle"/> the pause is announced only once <see cref="SettleOnPause"/> has closed what was
+    /// left open. A hold doesn't settle: its holder frees the character itself (the AutoRetainer hand-over also lands).
+    /// </remarks>
+    private void PauseInternal(string reason, bool settle = false)
     {
         if (State != RunState.Running) return;
         State = RunState.Paused;
@@ -176,12 +199,54 @@ public sealed class AutomationController : ISwitchable, IDisposable
         Activity.Add(LogLevel.Warning, reason);
         // A step that threw while pausing has stopped the run (and said so): don't also announce a pause.
         if (!Safely(() => Selected?.OnPause(this))) return;
+        if (settle)
+        {
+            pendingPause = reason;
+            settlingOn = null;
+            settleSince = DateTime.Now;
+            if (!Settled(DateTime.Now)) return;
+        }
         StateChanged?.Invoke(State, reason);
+    }
+
+    /// <summary>
+    /// One step of closing what the paused step left open. True (and the pending pause cleared) once nothing is left,
+    /// or after <see cref="SettleLimit"/>.
+    /// </summary>
+    private bool Settled(DateTime now)
+    {
+        string? waiting;
+        try
+        {
+            waiting = SettleOnPause(now);
+        }
+        catch (Exception ex)
+        {
+            log.Warning(ex, "Closing windows after a pause failed");
+            waiting = null;
+        }
+        if (waiting != null && now - settleSince < SettleLimit)
+        {
+            settlingOn = waiting;
+            return false;
+        }
+        if (waiting != null)
+            Activity.Add(LogLevel.Warning, $"Paused without closing everything after {SettleLimit.TotalMinutes:0} minutes ({waiting})");
+        pendingPause = null;
+        settlingOn = null;
+        return true;
+    }
+
+    private void ClearPendingPause()
+    {
+        pendingPause = null;
+        settlingOn = null;
     }
 
     private void ResumeInternal(string reason)
     {
         if (State != RunState.Paused) return;
+        ClearPendingPause();
         State = RunState.Running;
         elapsed.Start();
         Activity.Add(LogLevel.Success, reason);
@@ -204,6 +269,7 @@ public sealed class AutomationController : ISwitchable, IDisposable
         if (!IsActive) return;
         StatusAtStop = Status;
         HoldReason = null;
+        ClearPendingPause();
         State = RunState.Stopped;
         elapsed.Stop();
         Activity.Add(level, reason);
@@ -213,6 +279,12 @@ public sealed class AutomationController : ISwitchable, IDisposable
 
     private void OnUpdate(IFramework _)
     {
+        if (pendingPause is { } pausing)
+        {
+            if (State != RunState.Paused) ClearPendingPause();
+            else if (Settled(DateTime.Now)) StateChanged?.Invoke(State, pausing);
+            return;
+        }
         if (State != RunState.Running || Selected == null) return;
         Safely(() => Selected.Tick(this));
         TraceStatus();
@@ -260,6 +332,7 @@ public sealed class AutomationController : ISwitchable, IDisposable
             {
                 StatusAtStop = Status;
                 HoldReason = null;
+                ClearPendingPause();
                 State = RunState.Stopped;
                 elapsed.Stop();
                 // Let the automation tidy up (switch other plugins off), but never loop back in here.

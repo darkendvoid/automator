@@ -169,8 +169,7 @@ public sealed unsafe class GameWindows
         if (!gathering && !crafting && !confirming) return null;
 
         // Mid-synthesis the log can't be closed: the craft has to end first.
-        if (condition[ConditionFlag.ExecutingCraftingAction] || (crafting && (Visible("Synthesis") != null || Visible("SynthesisSimple") != null)))
-            return "waiting for the current craft to finish";
+        if (CraftInProgress) return "waiting for the current craft to finish";
 
         if (now - lastAction < Throttle) return lastWhat;
 
@@ -216,6 +215,12 @@ public sealed unsafe class GameWindows
         if (gathering && Unstick(now) is { } unsticking) return lastWhat = unsticking;
         return gathering ? "waiting for the gathering window to close" : "waiting for the crafting log to close";
     }
+
+    /// <summary>A synthesis is going: the crafting log can't be closed until it ends.</summary>
+    public bool CraftInProgress
+        => condition[ConditionFlag.ExecutingCraftingAction]
+           || ((condition[ConditionFlag.Crafting] || condition[ConditionFlag.PreparingToCraft])
+               && (Visible("Synthesis") != null || Visible("SynthesisSimple") != null));
 
     /// <summary>
     /// The game says gathering, no gathering window is up and nothing is being gathered or fished: the state is stuck.

@@ -108,13 +108,13 @@ Other plugins can watch and control Automator through Dalamud IPC. Every call st
 | --- | --- | --- |
 | `Automator.ApiVersion` | `int` | `1`; goes up only when a call below is removed or changes shape |
 | `Automator.IsEnabled` | `bool` | whether Automator is switched on |
-| `Automator.GetState` | `string` | `Idle`, `Running` or `Paused` |
+| `Automator.GetState` | `string` | `Idle`, `Running`, `Pausing` (paused, still closing windows) or `Paused` |
 | `Automator.GetStatus` | `string` | the status line the Dashboard shows, e.g. "Moving to the summoning bell" |
 | `Automator.GetCurrentStep` | `string` | the step running now, e.g. `Gather: Maple Logs`; empty when idle or between steps |
 | `Automator.GetRunName` | `string` | what's running, e.g. `Sequence "Daily"` (`Sell (once)` for the Sell tab's Sell now); empty when idle |
 | `Automator.GetRound` | `int` | which round of the sequence the run is on (starting again at 1 after Run Sequence); `0` when idle |
 | `Automator.Start` | `bool` | like `/automator start`: starts the sequence, or resumes a paused run; true when a run is going (running or paused) afterwards |
-| `Automator.Pause` | `bool` | pauses; true when paused afterwards |
+| `Automator.Pause` | `bool` | pauses; true when paused (or pausing) afterwards |
 | `Automator.Resume` | `bool` | resumes; true when running afterwards |
 | `Automator.Stop` | `bool` | stops; true when idle afterwards |
 | `Automator.StateChanged` | event `(string state, string reason)` | sent after every start, pause, resume and stop, with the new state and why |
@@ -124,6 +124,12 @@ framework update, for up to 5 seconds (then they return false). Start returns fa
 or when it can't start: a required plugin is missing, or the sequence fails its pre-start checks (the Activity log
 says why, and StateChanged reports `Idle`). While Automator itself has paused the run for AutoRetainer, Pause
 returns true (it is paused) and Resume returns false; the run resumes when AutoRetainer is done.
+
+A pause (from another plugin, the Pause button or `/automator pause`) first closes what the paused step left open:
+the crafting log once the craft going on has ended, a gathering window (answering "Abandon the gathering node?"), a
+materia extraction window. Until then GetState says `Pausing` and the status reads "Pausing: …"; StateChanged sends
+`Paused` once they're closed, so a plugin waiting for it finds the character free. It gives up after 2 minutes and
+reports the pause anyway, with a warning in the Activity log.
 
 StateChanged is sent on the framework update after the change, so a listener that starts a run when it hears `Idle`
 does so after Automator has finished stopping. Besides Start, Pause, Resume and Stop it also reports the AutoRetainer
