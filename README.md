@@ -125,9 +125,10 @@ or when it can't start: a required plugin is missing, or the sequence fails its 
 says why, and StateChanged reports `Idle`). While Automator itself has paused the run for AutoRetainer, Pause
 returns true (it is paused) and Resume returns false; the run resumes when AutoRetainer is done.
 
-A pause (from another plugin, the Pause button or `/automator pause`) first closes what the paused step left open:
-the crafting log once the craft going on has ended, a gathering window (answering "Abandon the gathering node?"), a
-materia extraction window. Until then GetState says `Pausing` and the status reads "Pausing: …"; StateChanged sends
+A pause (from another plugin, the Pause button or `/automator pause`) first frees the character from whatever the
+paused step left open: the crafting log once the craft going on has ended, a gathering window (answering "Abandon the
+gathering node?"), a materia extraction window, the retainer windows (leaving the summoning bell), and a vendor's,
+shop's or the market board's windows, menus and conversation (any Yes / No prompt there gets No). Until then GetState says `Pausing` and the status reads "Pausing: …"; StateChanged sends
 `Paused` once they're closed, so a plugin waiting for it finds the character free. It gives up after 2 minutes and
 reports the pause anyway, with a warning in the Activity log.
 
@@ -187,6 +188,7 @@ changed.Unsubscribe(OnAutomatorChanged);
 | `Windows/Tabs/AutomateTab.cs`, `Windows/Automate/*` | the Automate tab: the block types and Actions columns, block editor, drag and drop |
 | `Integrations/GatherBuddy/GatherListSource.cs` | reads GatherBuddy Reborn's gather lists (names, items, quantities) |
 | `Integrations/GatherBuddy/GatherBuddyIpc.cs` | auto-gather on / off / status over IPC; switching its lists on and off; when a timed item is next up |
+| `Core/GameData/HandOverPrep.cs` | frees the character after a pause or before an AutoRetainer hand-over: crafting and gathering windows, the retainer bell, a vendor or the market board |
 | `Core/GameData/GameWindows.cs` | closes the crafting log, gathering and materia extraction windows (and the "quit gathering?" prompt) |
 | `Core/GameData/GamePrompts.cs` | the game's Yes / No prompts Automator answers Yes to (log out, abandon a node, selling warnings), from the Addon sheet |
 | `Core/GameData/Materia.cs` | materia extraction: gear at full spiritbond, the extraction windows |

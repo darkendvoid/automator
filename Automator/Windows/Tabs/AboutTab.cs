@@ -202,8 +202,9 @@ public sealed class AboutTab : ITab
             Para("A step that fails is stopped (and whatever it had going: an Artisan list, a trip, a macro), then " +
                  "the run stops and says why in the Activity log (with Log out on error, it also " +
                  "logs out). Steps that end short, such as an item that couldn't be bought, carry on with a warning. " +
-                 "Pause keeps the run where it is, closing the crafting log or gathering window the step left open " +
-                 "(after the craft going on ends) before it says Paused; Resume picks it up again and re-reads " +
+                 "Pause keeps the run where it is, closing whatever the step left open (the crafting log once the " +
+                 "craft going on ends, a gathering window, the retainer bell, a vendor or the market board) " +
+                 "before it says Paused; Resume picks it up again and re-reads " +
                  "your bags. More detail goes " +
                  "to the Dalamud log (/xllog).");
         });

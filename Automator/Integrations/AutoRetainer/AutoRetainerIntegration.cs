@@ -68,13 +68,13 @@ public sealed class AutoRetainerIntegration : ISwitchable, IDisposable
     private volatile bool finishedSignal;
     private string what = "";
     private readonly PlayerReadiness readiness;
-    private readonly GameWindows windows;
+    private readonly HandOverPrep prep;
 
     public AutoRetainerIntegration(IDalamudPluginInterface pi, Configuration config, AutomationController controller,
         DependencyService deps, IFramework framework, ICondition condition, IObjectTable objects, IPlayerState player,
-        GameWindows windows, VnavmeshIpc vnavmesh, IPluginLog log)
+        HandOverPrep prep, VnavmeshIpc vnavmesh, IPluginLog log)
     {
-        this.windows = windows;
+        this.prep = prep;
         landing = new Landing(condition, objects, vnavmesh);
         this.config = config;
         this.controller = controller;
@@ -218,8 +218,8 @@ public sealed class AutoRetainerIntegration : ISwitchable, IDisposable
         var busy = ipc.IsBusy() == true;
         if (!busy)
         {
-            // The paused step can leave a gathering window or the crafting log open: close it.
-            var blocker = windows.CloseCraftingAndGathering(now) ?? readiness.Blocker(now);
+            // The paused step can leave the crafting log, a gathering window, a retainer or a vendor open: close them.
+            var blocker = prep.Step(now) ?? readiness.Blocker(now);
             if (blocker != null)
             {
                 // Paused in the air between gathering nodes: come down, or AutoRetainer can't start.

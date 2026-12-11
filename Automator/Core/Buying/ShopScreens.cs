@@ -459,13 +459,21 @@ public sealed unsafe class ShopScreens
         return InEvent ? "waiting for the conversation to end" : null;
     }
 
+    /// <summary>The NPC, shop and market board windows <see cref="Leave"/> closes.</summary>
+    private static readonly string[] NpcWindows =
+    [
+        "SelectYesno", QuantityDialog, ItemDialog, "Shop", ScripWindow, "CollectablesShop", "ItemHistory",
+        "ItemSearchResult", "ItemSearch", SealWindow, "SelectIconString", "SelectString", "Talk",
+    ];
+
+    /// <summary>Talking to an NPC or with one of its windows (a shop, the market board) up: <see cref="Leave"/> has work to do.</summary>
+    public bool Occupied => InEvent || NpcWindows.Any(n => ui.Visible(n) != null);
+
     /// <summary>The conditions set and the NPC windows shown, for the log when leaving takes a while.</summary>
     public string Diagnose()
     {
         var flags = string.Join(", ", Enum.GetValues<ConditionFlag>().Where(f => f != ConditionFlag.None && condition[f]).Distinct());
-        var shown = ((string[])["SelectYesno", QuantityDialog, ItemDialog, "Shop", ScripWindow, "CollectablesShop", "ItemHistory",
-                "ItemSearchResult", "ItemSearch", SealWindow, "SelectIconString", "SelectString", "Talk"])
-            .Where(n => ui.Visible(n) != null).ToList();
+        var shown = NpcWindows.Where(n => ui.Visible(n) != null).ToList();
         return $"conditions: {flags}; windows: {(shown.Count == 0 ? "none" : string.Join(", ", shown))}";
     }
 

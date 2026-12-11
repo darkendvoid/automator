@@ -75,6 +75,9 @@ public sealed class Plugin : IDalamudPlugin
     public CollectableScreens Collectables { get; }
     public MarketScreens Market { get; }
     public ShopExit ShopExit { get; }
+
+    /// <summary>Closes what a paused step left open, before a pause is reported or AutoRetainer takes over.</summary>
+    public HandOverPrep HandOverPrep { get; }
     public ItemContextMenu ItemMenu { get; }
     public Integrations.Ipc.AutomatorIpc Ipc { get; }
 
@@ -130,9 +133,6 @@ public sealed class Plugin : IDalamudPlugin
         Vnavmesh = new VnavmeshIpc(PluginInterface, Log);
         Prompts = new GamePrompts(DataManager);
         Windows = new GameWindows(GameGui, Condition, Log, Prompts, ObjectTable);
-        // A pause leaves the crafting log (or a gathering window) open: close it before saying Paused. A synthesis
-        // still going is waited out here, not counted towards the windows' own give-up.
-        Controller.SettleOnPause = now => Windows.CraftInProgress ? "waiting for the current craft to finish" : Windows.CloseCraftingAndGathering(now);
         GameUi = new GameUi(GameGui);
         RetainerScreens = new RetainerScreens(GameUi, Condition, new RetainerTexts(DataManager), Prompts);
         RetainerExit = new RetainerExit(Framework, RetainerScreens);
@@ -142,6 +142,10 @@ public sealed class Plugin : IDalamudPlugin
         Collectables = new CollectableScreens(GameUi);
         Market = new MarketScreens(GameUi, MarketBoard, Log);
         ShopExit = new ShopExit(Framework, Shops);
+        // A pause can leave the crafting log, a gathering window, a retainer or a vendor's windows open: close them
+        // before saying Paused, so whoever takes over finds the character free.
+        HandOverPrep = new HandOverPrep(Windows, RetainerScreens, RetainerExit, Shops, ShopExit);
+        Controller.SettleOnPause = HandOverPrep.Step;
         // Start reading the game data in the background now, so it's ready by the time anything wants it.
         _ = Vendors.IsReady;
         _ = Items.IsReady;
@@ -156,7 +160,7 @@ public sealed class Plugin : IDalamudPlugin
         Runner = new SequenceRunner(this);
         Controller.Select(Runner);
         AutoRetainer = new AutoRetainerIntegration(PluginInterface, Configuration, Controller, Dependencies,
-            Framework, Condition, ObjectTable, PlayerState, Windows, Vnavmesh, Log);
+            Framework, Condition, ObjectTable, PlayerState, HandOverPrep, Vnavmesh, Log);
         switchables.Add(Controller);
         switchables.Add(Dependencies);
         switchables.Add(AutoRetainer);
