@@ -40,6 +40,19 @@ public sealed unsafe class GameWindows
     private string? lastClosed;
     private int closeTries;
 
+    /// <summary>
+    /// After a gathering action ends, how long the gathering window gets to settle before it's closed. Closing it
+    /// while an action is going (or the instant one ends) leaves the game in its gathering state with no window; the
+    /// stuck state that follows has only been fully cleared by restarting the game.
+    /// </summary>
+    private static readonly TimeSpan GatheringActionSettle = TimeSpan.FromSeconds(1);
+
+    /// <summary>An action going this long with the window up is taken as stuck, and the window is closed anyway.</summary>
+    private static readonly TimeSpan GatheringActionLimit = TimeSpan.FromSeconds(15);
+    private DateTime lastGatheringActionAt = DateTime.MinValue;
+    private DateTime? gatheringActionSince;
+    private DateTime? gatheringWindowSince;
+
     private readonly IGameGui gui;
     private readonly ICondition condition;
     private DateTime lastAction = DateTime.MinValue;
@@ -123,6 +136,8 @@ public sealed unsafe class GameWindows
         }
         lastCall = now;
         var waitingOn = Step(now);
+        // Waiting out a gathering action (bounded by GatheringActionLimit) doesn't count towards giving up.
+        if (waitingOn == WaitingForGatheringAction) tryingSince = null;
         if (waitingOn == null)
         {
             tryingSince = null;
@@ -170,6 +185,7 @@ public sealed unsafe class GameWindows
 
         // Mid-synthesis the log can't be closed: the craft has to end first.
         if (CraftInProgress) return "waiting for the current craft to finish";
+        if (gathering && GatheringActionGoing(now)) return WaitingForGatheringAction;
 
         if (now - lastAction < Throttle) return lastWhat;
 
@@ -214,6 +230,32 @@ public sealed unsafe class GameWindows
 
         if (gathering && Unstick(now) is { } unsticking) return lastWhat = unsticking;
         return gathering ? "waiting for the gathering window to close" : "waiting for the crafting log to close";
+    }
+
+    private const string WaitingForGatheringAction = "waiting for the gathering action to finish";
+
+    /// <summary>
+    /// A gathering action is going with the gathering window up, or one ended (or the window opened) under
+    /// <see cref="GatheringActionSettle"/> ago: the window mustn't be closed yet. An action with no window up is a stuck state (handled by the closing),
+    /// and one going past <see cref="GatheringActionLimit"/> is taken as stuck too.
+    /// </summary>
+    private bool GatheringActionGoing(DateTime now)
+    {
+        var windowUp = Closable.Any(c => c.ForGathering && Visible(c.Addon) != null);
+        if (!windowUp) gatheringWindowSince = null;
+        else gatheringWindowSince ??= now;
+        if (condition[ConditionFlag.ExecutingGatheringAction])
+        {
+            gatheringActionSince ??= now;
+            // An action with no window up is a stuck state (or the node still opening): nothing to close yet either way.
+            if (now - gatheringActionSince > GatheringActionLimit) return false;
+            lastGatheringActionAt = now;
+            return windowUp;
+        }
+        gatheringActionSince = null;
+        if (!windowUp || now < lastGatheringActionAt) return false;
+        // Just opened, or an action just ended: the window is still being updated by the game.
+        return now - lastGatheringActionAt < GatheringActionSettle || now - gatheringWindowSince < GatheringActionSettle;
     }
 
     /// <summary>A synthesis is going: the crafting log can't be closed until it ends.</summary>

@@ -11,7 +11,9 @@ namespace Automator.Core.Sequencing.Run;
 /// <summary>
 /// Gather: switches on only the chosen GatherBuddy Reborn list, turns auto-gather on and waits until the
 /// inventory holds every quantity on the list. Auto-gather then stays on until the character is out of the
-/// gathering window (so the node in hand is finished), and only then goes off and the lists are put back.
+/// gathering window (so the node in hand is finished), and only then goes off and the lists are put back. A pause at
+/// a node finishes it the same way before auto-gather goes off; a stop at one switches auto-gather off and closes the
+/// gathering window once no gathering action is going, so the game never keeps the character in its gathering state.
 /// When GatherBuddy Reborn has nothing to gather because what's left is on timed nodes or fish that are down,
 /// the step asks it when the next of them comes up and waits for that (up to the Settings tab's limit),
 /// rather than giving up.
@@ -45,6 +47,11 @@ public sealed class GatherStepRun : IStepRun
     private readonly GameUi ui;
     private readonly GatherBuddySettings settings;
     private readonly GameWindows windows;
+    private readonly GatheringExit exit;
+
+    /// <summary>Paused at a node: auto-gather is left on until GatherBuddy Reborn has finished it (or <see cref="FinishLimit"/>).</summary>
+    private DateTime? pauseFinishSince;
+    private DateTime? pauseOutSince;
 
     /// <summary>In the gathering state with no gathering window this long: the game's state is stuck.</summary>
     private static readonly TimeSpan StuckAfter = TimeSpan.FromSeconds(20);
@@ -129,8 +136,9 @@ public sealed class GatherStepRun : IStepRun
 
     public GatherStepRun(GatherBuddyIpc gbr, GatherListSource lists, string listName,
         Action<LogLevel, string> log, Func<uint, string> itemName, ICondition condition, Func<TimeSpan> maxTimedWait,
-        GameUi ui, GatherBuddySettings settings, GameWindows windows, Func<IStepRun> moveAway)
+        GameUi ui, GatherBuddySettings settings, GameWindows windows, Func<IStepRun> moveAway, GatheringExit exit)
     {
+        this.exit = exit;
         this.moveAway = moveAway;
         this.windows = windows;
         this.ui = ui;
@@ -408,15 +416,55 @@ public sealed class GatherStepRun : IStepRun
     private static string Span(TimeSpan t)
         => t.TotalMinutes < 1 ? "under a minute" : t.TotalHours >= 1 ? $"{(int)t.TotalHours}h {t.Minutes:00}m" : $"{(int)Math.Ceiling(t.TotalMinutes)} min";
 
+    /// <summary>
+    /// At a node (not fishing, nor clearing a stuck state) auto-gather stays on so GatherBuddy Reborn finishes it:
+    /// switching it off there, and closing the window mid-action, is what left the game stuck in its gathering state.
+    /// <see cref="Pausing"/> switches it off once the character is off the node.
+    /// </summary>
     public void Pause()
     {
-        if (movingAway != null) movingAway.Pause();
-        else gbr.SetAutoGather(false);
+        if (movingAway != null)
+        {
+            movingAway.Pause();
+            return;
+        }
+        var atNode = (condition[ConditionFlag.Gathering] || condition[ConditionFlag.ExecutingGatheringAction])
+                     && !condition[ConditionFlag.Fishing];
+        if (atNode && unstickSince == null && gbr.AutoGatherEnabled == true)
+        {
+            pauseFinishSince = DateTime.Now;
+            pauseOutSince = null;
+            return;
+        }
+        gbr.SetAutoGather(false);
+    }
+
+    public string? Pausing(DateTime now)
+    {
+        if (pauseFinishSince is not { } since) return null;
+        if (condition[ConditionFlag.Gathering] || condition[ConditionFlag.ExecutingGatheringAction]) pauseOutSince = null;
+        else pauseOutSince ??= now;
+        var off = pauseOutSince is { } o && now - o >= FinishSettle;
+        if (!off && now - since < FinishLimit && gbr.AutoGatherEnabled == true)
+            return pauseOutSince == null ? "finishing the gathering node in hand" : "leaving the gathering node";
+        // Off the node, or it took too long (the window is then closed once no action is going).
+        gbr.SetAutoGather(false);
+        pauseFinishSince = pauseOutSince = null;
+        return null;
     }
 
     public void Resume(DateTime now)
     {
+        // The time paused isn't time stuck at a node.
+        stuckSince = noGainSince = null;
+        lastGatheringAt = DateTime.MinValue;
         if (movingAway != null) movingAway.Resume(now);
+        else if (pauseFinishSince != null)
+        {
+            // Resumed before the node was finished: auto-gather is still on, carry on as if never paused.
+            pauseFinishSince = pauseOutSince = null;
+            onSince = now;
+        }
         else TurnOn(now);
     }
 
@@ -424,7 +472,10 @@ public sealed class GatherStepRun : IStepRun
     {
         movingAway?.Stop();
         movingAway = null;
+        pauseFinishSince = pauseOutSince = null;
         Finish(StepOutcome.Done);
+        // Stopped at a node: leave it properly (no gathering action going) rather than with the window up.
+        exit.Begin();
     }
 
     private void BeginMoveAway(DateTime now)

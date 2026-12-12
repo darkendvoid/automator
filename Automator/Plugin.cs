@@ -76,6 +76,9 @@ public sealed class Plugin : IDalamudPlugin
     public MarketScreens Market { get; }
     public ShopExit ShopExit { get; }
 
+    /// <summary>Leaves a gathering node properly after a run stopped at one.</summary>
+    public GatheringExit GatheringExit { get; }
+
     /// <summary>Closes what a paused step left open, before a pause is reported or AutoRetainer takes over.</summary>
     public HandOverPrep HandOverPrep { get; }
     public ItemContextMenu ItemMenu { get; }
@@ -144,7 +147,8 @@ public sealed class Plugin : IDalamudPlugin
         ShopExit = new ShopExit(Framework, Shops);
         // A pause can leave the crafting log, a gathering window, a retainer or a vendor's windows open: close them
         // before saying Paused, so whoever takes over finds the character free.
-        HandOverPrep = new HandOverPrep(Windows, RetainerScreens, RetainerExit, Shops, ShopExit);
+        GatheringExit = new GatheringExit(Framework, Windows, Condition);
+        HandOverPrep = new HandOverPrep(Windows, RetainerScreens, RetainerExit, Shops, ShopExit, GatheringExit, () => Controller.StepPausing);
         Controller.SettleOnPause = HandOverPrep.Step;
         // Start reading the game data in the background now, so it's ready by the time anything wants it.
         _ = Vendors.IsReady;
@@ -329,6 +333,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         RetainerExit.Cancel();
         ShopExit.Cancel();
+        GatheringExit.Cancel();
         Logout.Cancel();
         if (!runWasActive) return;
         Vnavmesh.StopMoving();
@@ -479,6 +484,7 @@ public sealed class Plugin : IDalamudPlugin
         Logout.Dispose();
         RetainerExit.Dispose();
         ShopExit.Dispose();
+        GatheringExit.Dispose();
         Market.Dispose();
         windowSystem.RemoveAllWindows();
         AutoRetainer.Dispose();

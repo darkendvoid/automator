@@ -26,6 +26,8 @@ public sealed class LazyRun : IStepRun
 
     public void Pause() => inner?.Pause();
 
+    public string? Pausing(DateTime now) => inner?.Pausing(now);
+
     public void Resume(DateTime now) => inner?.Resume(now);
 
     public void Stop() => inner?.Stop();

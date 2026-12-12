@@ -87,7 +87,7 @@ public sealed class AutomationController : ISwitchable, IDisposable
         RunState.Stopped when !IsEnabled => "Disabled",
         RunState.Stopped => Selected == null ? "Idle: no sequence selected" : "Idle",
         RunState.Paused when HoldReason != null => HoldReason,
-        RunState.Paused when pendingPause != null => $"Pausing: {settlingOn ?? "closing windows"}",
+        RunState.Paused when pendingPause != null => $"Pausing: {settlingOn ?? StepPausing ?? "closing windows"}",
         RunState.Paused => "Paused",
         _ => Selected?.Status is { Length: > 0 } s ? s : "Running",
     };
@@ -142,6 +142,12 @@ public sealed class AutomationController : ISwitchable, IDisposable
 
     /// <summary>Give up closing windows after this long and announce the pause anyway.</summary>
     private static readonly TimeSpan SettleLimit = TimeSpan.FromMinutes(2);
+
+    /// <summary>
+    /// While paused (held or not): what the paused automation is still doing to come to rest (the gathering node in
+    /// hand being finished), or null once it's at rest. Asked of it every paused frame.
+    /// </summary>
+    public string? StepPausing { get; private set; }
 
     /// <summary>The pause reason still to announce while <see cref="IsPausing"/>.</summary>
     private string? pendingPause;
@@ -199,6 +205,7 @@ public sealed class AutomationController : ISwitchable, IDisposable
         Activity.Add(LogLevel.Warning, reason);
         // A step that threw while pausing has stopped the run (and said so): don't also announce a pause.
         if (!Safely(() => Selected?.OnPause(this))) return;
+        if (!AskPausing()) return;
         if (settle)
         {
             pendingPause = reason;
@@ -241,6 +248,16 @@ public sealed class AutomationController : ISwitchable, IDisposable
     {
         pendingPause = null;
         settlingOn = null;
+        StepPausing = null;
+    }
+
+    /// <summary>Asks the paused automation how it's coming to rest (<see cref="StepPausing"/>). False when it threw (the run stopped).</summary>
+    private bool AskPausing()
+    {
+        string? resting = null;
+        var ok = Safely(() => resting = Selected?.Pausing(this));
+        StepPausing = ok ? resting : null;
+        return ok;
     }
 
     private void ResumeInternal(string reason)
@@ -279,12 +296,13 @@ public sealed class AutomationController : ISwitchable, IDisposable
 
     private void OnUpdate(IFramework _)
     {
-        if (pendingPause is { } pausing)
+        if (State == RunState.Paused)
         {
-            if (State != RunState.Paused) ClearPendingPause();
-            else if (Settled(DateTime.Now)) StateChanged?.Invoke(State, pausing);
+            if (!AskPausing()) return;
+            if (pendingPause is { } pausing && Settled(DateTime.Now)) StateChanged?.Invoke(State, pausing);
             return;
         }
+        if (pendingPause != null) ClearPendingPause();
         if (State != RunState.Running || Selected == null) return;
         Safely(() => Selected.Tick(this));
         TraceStatus();

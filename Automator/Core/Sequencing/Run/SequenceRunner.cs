@@ -200,6 +200,8 @@ public sealed class SequenceRunner : IAutomation
 
     public void OnPause(AutomationController c) => step?.Pause();
 
+    public string? Pausing(AutomationController c) => step?.Pausing(DateTime.Now);
+
     public void OnResume(AutomationController c)
     {
         step?.Resume(DateTime.Now);
@@ -522,7 +524,7 @@ public sealed class SequenceRunner : IAutomation
         "gather" when node.Parameter is { } list
             => new GatherStepRun(plugin.GatherBuddy, plugin.GatherLists, list, c.Activity.Add, plugin.Items.NameOf, Plugin.Condition,
                 () => TimeSpan.FromMinutes(plugin.Configuration.MaxTimedWaitMinutes), plugin.GameUi, plugin.GatherSettings, plugin.Windows,
-                () => GoTo(c, plugin.Configuration.TeleportBeforeCraftingTo)),
+                () => GoTo(c, plugin.Configuration.TeleportBeforeCraftingTo), plugin.GatheringExit),
         "craft" when int.TryParse(node.Parameter, out var id) => CraftRun(c, id, node.ParameterLabel ?? $"list {id}"),
         "sell" when plugin.SellLists.For(node.Parameter) is { } list => SellRun(c, list),
         "buy" when plugin.BuyLists.For(node.Parameter) is { } list => BuyRun(c, list),

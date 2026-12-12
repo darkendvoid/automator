@@ -16,9 +16,14 @@ public sealed class HandOverPrep
     private readonly RetainerExit retainerExit;
     private readonly ShopScreens shops;
     private readonly ShopExit shopExit;
+    private readonly GatheringExit gatheringExit;
+    private readonly Func<string?> stepPausing;
 
-    public HandOverPrep(GameWindows windows, RetainerScreens retainers, RetainerExit retainerExit, ShopScreens shops, ShopExit shopExit)
+    public HandOverPrep(GameWindows windows, RetainerScreens retainers, RetainerExit retainerExit, ShopScreens shops, ShopExit shopExit,
+        GatheringExit gatheringExit, Func<string?> stepPausing)
     {
+        this.gatheringExit = gatheringExit;
+        this.stepPausing = stepPausing;
         this.windows = windows;
         this.retainers = retainers;
         this.retainerExit = retainerExit;
@@ -29,8 +34,11 @@ public sealed class HandOverPrep
     /// <summary>One step towards a free character: what it's waiting on, or null once nothing is left open. Call every frame.</summary>
     public string? Step(DateTime now)
     {
-        // The crafting log and gathering windows first: closing a gathering window asks "Abandon the gathering node?",
-        // which the vendor exit would answer No.
+        // The paused step coming to rest first (the gathering node in hand finished): nothing is closed under it.
+        if (stepPausing() is { } resting) return resting;
+        // The crafting log and gathering windows next: closing a gathering window asks "Abandon the gathering node?",
+        // which the vendor exit would answer No. A gathering action going is waited out before the window closes.
+        if (gatheringExit.IsActive) return "leaving the gathering node";
         if (windows.CraftInProgress) return "waiting for the current craft to finish";
         if (windows.CloseCraftingAndGathering(now) is { } closing) return closing;
 

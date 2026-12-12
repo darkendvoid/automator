@@ -126,8 +126,9 @@ says why, and StateChanged reports `Idle`). While Automator itself has paused th
 returns true (it is paused) and Resume returns false; the run resumes when AutoRetainer is done.
 
 A pause (from another plugin, the Pause button or `/automator pause`) first frees the character from whatever the
-paused step left open: the crafting log once the craft going on has ended, a gathering window (answering "Abandon the
-gathering node?"), a materia extraction window, the retainer windows (leaving the summoning bell), and a vendor's,
+paused step left open. At a gathering node, GatherBuddy Reborn finishes the node first (up to a minute) and auto-gather
+goes off once the character is off it. Then the crafting log closes once the craft going on has ended, a gathering
+window once no gathering action is going (answering "Abandon the gathering node?"), a materia extraction window, the retainer windows (leaving the summoning bell), and a vendor's,
 shop's or the market board's windows, menus and conversation (any Yes / No prompt there gets No). Until then GetState says `Pausing` and the status reads "Pausing: …"; StateChanged sends
 `Paused` once they're closed, so a plugin waiting for it finds the character free. It gives up after 2 minutes and
 reports the pause anyway, with a warning in the Activity log.
@@ -189,7 +190,8 @@ changed.Unsubscribe(OnAutomatorChanged);
 | `Integrations/GatherBuddy/GatherListSource.cs` | reads GatherBuddy Reborn's gather lists (names, items, quantities) |
 | `Integrations/GatherBuddy/GatherBuddyIpc.cs` | auto-gather on / off / status over IPC; switching its lists on and off; when a timed item is next up |
 | `Core/GameData/HandOverPrep.cs` | frees the character after a pause or before an AutoRetainer hand-over: crafting and gathering windows, the retainer bell, a vendor or the market board |
-| `Core/GameData/GameWindows.cs` | closes the crafting log, gathering and materia extraction windows (and the "quit gathering?" prompt) |
+| `Core/GameData/GameWindows.cs` | closes the crafting log, gathering and materia extraction windows (and the "quit gathering?" prompt); a gathering window only once no gathering action is going and it has settled |
+| `Core/GameData/GatheringExit.cs` | after a run stops at a gathering node, closes the gathering window properly by itself |
 | `Core/GameData/GamePrompts.cs` | the game's Yes / No prompts Automator answers Yes to (log out, abandon a node, selling warnings), from the Addon sheet |
 | `Core/GameData/Materia.cs` | materia extraction: gear at full spiritbond, the extraction windows |
 | `Core/GameData/Logout.cs` | logs out: stop moving, close windows, `/logout`, confirm |
@@ -362,7 +364,9 @@ gathering windows, sends `/logout` and confirms it (only the game's own "Log out
 closing a gathering window likewise only confirms "Abandon the gathering node?", and anything else gets No). Stopping it yourself, or a run refusing to start, doesn't
 log out.
 
-Pause turns auto-gather off, or asks Artisan to stop (`Artisan.SetStopRequest`, which leaves the craft and pauses
+Pause turns auto-gather off (at a node, once GatherBuddy Reborn has finished it; Stop switches it off and then closes
+the gathering window once no gathering action is going, since closing it mid-action leaves the game stuck in its
+gathering state), or asks Artisan to stop (`Artisan.SetStopRequest`, which leaves the craft and pauses
 the list); Resume turns them back on. Stop also cancels the Artisan list. Artisan has no IPC for cancelling, so this
 sets its list state the way its own Cancel button does; GatherBuddy Reborn has no IPC for its lists, so they are
 switched with its own `ToggleList` (which also checks bait and perception and saves). Both go through reflection

@@ -44,6 +44,8 @@ public sealed class ChainRun : IStepRun
 
     public void Pause() => Current.Pause();
 
+    public string? Pausing(DateTime now) => Current.Pausing(now);
+
     public void Resume(DateTime now) => Current.Resume(now);
 
     public void Stop() => Current.Stop();

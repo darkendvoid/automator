@@ -32,6 +32,12 @@ public interface IStepRun
 
     void Pause();
 
+    /// <summary>
+    /// Called every frame while the run is paused: one step of coming to rest after <see cref="Pause"/> (the gathering
+    /// node in hand finished). Returns what it's still doing, or null once at rest; the pause is reported only then.
+    /// </summary>
+    string? Pausing(DateTime now) => null;
+
     void Resume(DateTime now);
 
     /// <summary>The run was stopped: stop the plugin and tidy up.</summary>

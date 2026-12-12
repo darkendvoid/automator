@@ -19,6 +19,12 @@ public interface IAutomation
 
     void OnPause(AutomationController controller) { }
 
+    /// <summary>
+    /// Called every frame while paused: one step of coming to rest after <see cref="OnPause"/>. Returns what it's
+    /// still doing, or null once at rest.
+    /// </summary>
+    string? Pausing(AutomationController controller) => null;
+
     void OnResume(AutomationController controller) { }
 
     void OnStop(AutomationController controller) { }
