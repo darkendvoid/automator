@@ -7,7 +7,6 @@ using Dalamud.Interface.Utility.Raii;
 
 namespace Automator.UI;
 
-/// <summary>A titled block of content that <see cref="Layout.Panes"/> arranges.</summary>
 /// <summary>
 /// One pane: its title, contents and narrowest width. <paramref name="HeaderButton"/>, when given, is a small button
 /// at the right of the title row that calls <paramref name="OnHeaderButton"/>.
