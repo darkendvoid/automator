@@ -10,10 +10,13 @@ namespace Automator.Windows;
 /// <summary>
 /// What the main window minimizes to: a small floating panel with state, elapsed time, status and
 /// Start / Pause / Stop. The title bar button brings the main window back; the close button closes both.
+/// Its size is fixed: the status has a fixed 2-line slot.
 /// </summary>
 public sealed class FloatingWindow : Window
 {
     private const float Width = 300f;
+    // Lines the status gets, whatever it says: the window's size must not change while it runs.
+    private const int StatusLines = 2;
     private readonly Plugin plugin;
 
     public FloatingWindow(Plugin plugin)
@@ -72,9 +75,8 @@ public sealed class FloatingWindow : Window
         if (c.IsActive) ImGui.TextUnformatted(time);
         else ImGui.TextDisabled(time);
 
-        ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X);
-        ImGui.TextDisabled(c.Status);
-        ImGui.PopTextWrapPos();
+        // Always two lines tall, so the window keeps its size as the status changes.
+        Widgets.FixedLinesText(c.Status, StatusLines);
 
         ImGui.Spacing();
         ControlButtons.Draw(c, 32f * ImGuiHelpers.GlobalScale);

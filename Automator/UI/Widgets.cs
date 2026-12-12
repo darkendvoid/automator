@@ -199,6 +199,64 @@ public static class Widgets
         return len == 0 ? "" : text[..len].TrimEnd() + dots;
     }
 
+    /// <summary>
+    /// <paramref name="text"/> wrapped to the available width in exactly <paramref name="lines"/> lines of height:
+    /// shorter text is padded with blank lines, longer text is cut with "..." and shown whole in a tooltip. For the
+    /// mini window, whose size must not change as live text does.
+    /// </summary>
+    public static void FixedLinesText(string text, int lines, bool dimmed = true)
+    {
+        var width = ImGui.GetContentRegionAvail().X;
+        var wrapped = new List<string>();
+        var cut = false;
+        foreach (var paragraph in (text ?? "").Split('\n'))
+        {
+            var line = "";
+            foreach (var word in paragraph.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var next = line.Length == 0 ? word : line + " " + word;
+                if (line.Length == 0 || ImGui.CalcTextSize(next).X <= width)
+                {
+                    line = next;
+                    continue;
+                }
+                wrapped.Add(line);
+                line = word;
+            }
+            wrapped.Add(line);
+        }
+        if (wrapped.Count > lines)
+        {
+            cut = true;
+            wrapped[lines - 1] = string.Join(" ", wrapped.GetRange(lines - 1, wrapped.Count - lines + 1));
+            wrapped.RemoveRange(lines, wrapped.Count - lines);
+        }
+        // A last line still too wide (more text, or one long word) gets the dots.
+        for (var i = 0; i < wrapped.Count; i++)
+        {
+            var fitted = Ellipsize(wrapped[i], width);
+            if (fitted != wrapped[i]) cut = true;
+            wrapped[i] = fitted;
+        }
+
+        ImGui.BeginGroup();
+        for (var i = 0; i < lines; i++)
+        {
+            if (i >= wrapped.Count) ImGui.Dummy(new Vector2(0, ImGui.GetTextLineHeight()));
+            else if (dimmed) ImGui.TextDisabled(wrapped[i]);
+            else ImGui.TextUnformatted(wrapped[i]);
+        }
+        ImGui.EndGroup();
+        if (cut && ImGui.IsItemHovered())
+        {
+            ImGui.BeginTooltip();
+            ImGui.PushTextWrapPos(ImGui.GetFontSize() * 25f);
+            ImGui.TextUnformatted(text);
+            ImGui.PopTextWrapPos();
+            ImGui.EndTooltip();
+        }
+    }
+
     public static string FormatElapsed(TimeSpan t) => $"{(int)t.TotalHours:00}:{t.Minutes:00}:{t.Seconds:00}";
 }
 
