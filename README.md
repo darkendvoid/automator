@@ -94,7 +94,7 @@ disabled and comes back when it's enabled again.
 
 | Command | What it does |
 | --- | --- |
-| `/automator` | open the main window |
+| `/automator` | open or close the main window (brings it back if minimized) |
 | `/automator start` | start (or resume when paused) |
 | `/automator pause` | pause, or resume when paused |
 | `/automator stop` | stop |

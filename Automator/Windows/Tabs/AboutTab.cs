@@ -222,7 +222,7 @@ public sealed class AboutTab : ITab
         ImGui.Spacing();
         ImGui.TextUnformatted("Commands");
         ImGui.Spacing();
-        Command("/automator", "Open this window");
+        Command("/automator", "Open or close this window");
         Command("/automator start", "Start, or resume when paused");
         Command("/automator pause", "Pause, or resume when paused");
         Command("/automator stop", "Stop");

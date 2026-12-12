@@ -182,12 +182,12 @@ public sealed class Plugin : IDalamudPlugin
 
         CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
-            HelpMessage = "Open Automator. /automator start | pause | stop runs it; /automator on | off enables or disables it.",
+            HelpMessage = "Open or close Automator. /automator start | pause | stop runs it; /automator on | off enables or disables it.",
         });
 
         PluginInterface.UiBuilder.Draw += windowSystem.Draw;
         Framework.Update += SaveWhenQuiet;
-        PluginInterface.UiBuilder.OpenMainUi += ToggleMainWindow;
+        PluginInterface.UiBuilder.OpenMainUi += OpenMainWindow;
         PluginInterface.UiBuilder.OpenConfigUi += OpenSettings;
     }
 
@@ -297,7 +297,7 @@ public sealed class Plugin : IDalamudPlugin
         mainWindow.BringToFront();
     }
 
-    /// <summary>The installer's open button: open (or bring back from minimized) or close the main window.</summary>
+    /// <summary>/automator on its own: open (or bring back from minimized) or close the main window.</summary>
     public void ToggleMainWindow()
     {
         if (Configuration.MainWindowMinimized) RestoreMainWindow();
@@ -472,7 +472,7 @@ public sealed class Plugin : IDalamudPlugin
         switch (arg)
         {
             case "":
-                OpenMainWindow();
+                ToggleMainWindow();
                 break;
             case "on":
                 SetEnabled(true);
@@ -502,7 +502,7 @@ public sealed class Plugin : IDalamudPlugin
         Framework.Update -= SaveWhenQuiet;
         // A change still waiting to be saved isn't lost on unload.
         if (saveAt != null) SaveConfig();
-        PluginInterface.UiBuilder.OpenMainUi -= ToggleMainWindow;
+        PluginInterface.UiBuilder.OpenMainUi -= OpenMainWindow;
         PluginInterface.UiBuilder.OpenConfigUi -= OpenSettings;
         CommandManager.RemoveHandler(CommandName);
         ItemMenu.Disable();
