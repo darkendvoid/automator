@@ -8,8 +8,8 @@ using Dalamud.Interface.Windowing;
 namespace Automator.Windows;
 
 /// <summary>
-/// Small always-available panel: state, elapsed time and Start / Pause / Stop. The cog opens the main
-/// window; the close button hides it and unticks "Show floating window" in Settings.
+/// What the main window minimizes to: a small floating panel with state, elapsed time, status and
+/// Start / Pause / Stop. The title bar button brings the main window back; the close button closes both.
 /// </summary>
 public sealed class FloatingWindow : Window
 {
@@ -28,27 +28,18 @@ public sealed class FloatingWindow : Window
 
         TitleBarButtons.Add(new TitleBarButton
         {
-            Icon = FontAwesomeIcon.Cog,
-            IconOffset = new Vector2(2f, 1f),
-            Click = _ => plugin.OpenMainWindow(),
-            ShowTooltip = () => ImGui.SetTooltip("Open Automator"),
+            Icon = FontAwesomeIcon.WindowMaximize,
+            IconOffset = new Vector2(1.5f, 1f),
+            Click = _ => plugin.RestoreMainWindow(),
+            ShowTooltip = () => ImGui.SetTooltip("Open the full window"),
         });
     }
 
-    private bool shownLastFrame;
+    /// <summary>Hidden while Automator is disabled, but still minimized: it comes back when Automator is enabled.</summary>
+    public override bool DrawConditions() => plugin.IsEnabled;
 
-    /// <summary>
-    /// Follows the setting, so the Settings checkbox and the main window's title bar button drive it. Hidden
-    /// while Automator is disabled. The close button sets IsOpen to false between frames: that is taken as
-    /// "hide it", so the setting is unticked (otherwise the setting would simply open it again).
-    /// </summary>
-    public override void PreOpenCheck()
-    {
-        if (shownLastFrame && !IsOpen && plugin.IsEnabled && plugin.Configuration.ShowFloatingWindow)
-            plugin.SetFloatingWindowVisible(false);
-        IsOpen = plugin.IsEnabled && plugin.Configuration.ShowFloatingWindow;
-        shownLastFrame = IsOpen;
-    }
+    /// <summary>Closed with its own close button: nothing is minimized any more.</summary>
+    public override void OnClose() => plugin.FloatingWindowClosed();
 
     public override void PreDraw()
     {

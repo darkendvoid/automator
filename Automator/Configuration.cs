@@ -14,18 +14,22 @@ namespace Automator;
 [Serializable]
 public sealed class Configuration : IPluginConfiguration
 {
-    public int Version { get; set; } = 1;
+    /// <summary>2: the floating window shows only while the main window is minimized (see <see cref="Migrate"/>).</summary>
+    public int Version { get; set; } = 2;
 
     /// <summary>The master switch. Off: nothing runs and no game or Dalamud events are hooked.</summary>
     public bool Enabled { get; set; } = true;
 
-    /// <summary>Show the floating Start / Pause / Stop window.</summary>
-    public bool ShowFloatingWindow { get; set; } = true;
-
     /// <summary>Whether the main window was open when last seen, so it comes back that way when the plugin loads.</summary>
     public bool MainWindowOpen { get; set; }
 
-    /// <summary>Whether the main window was collapsed (minimised to its title bar) when last seen.</summary>
+    /// <summary>The main window was minimized to the floating window, so that comes back instead.</summary>
+    public bool MainWindowMinimized { get; set; }
+
+    /// <summary>Version 1 only, read once by <see cref="Migrate"/>: the floating window was shown.</summary>
+    public bool ShowFloatingWindow { get; set; } = true;
+
+    /// <summary>Version 1 only, read once by <see cref="Migrate"/>: the main window was collapsed to its title bar.</summary>
     public bool MainWindowCollapsed { get; set; }
 
     /// <summary>Keep the floating window where it is: no dragging or resizing.</summary>
@@ -151,4 +155,19 @@ public sealed class Configuration : IPluginConfiguration
 
     /// <summary>Withdraw Gil leaves this much on each retainer and takes the rest.</summary>
     public int RetainerGilToLeave { get; set; }
+
+    /// <summary>
+    /// Brings an older configuration up to date; true when anything changed and it should be saved. Version 1 had a
+    /// floating window shown on its own and a main window that collapsed to its title bar: whoever saw only the
+    /// floating window, or a collapsed main window, now gets the main window minimized to the floating window.
+    /// </summary>
+    public bool Migrate()
+    {
+        if (Version >= 2) return false;
+        MainWindowMinimized = MainWindowOpen ? MainWindowCollapsed : ShowFloatingWindow;
+        if (MainWindowMinimized) MainWindowOpen = false;
+        MainWindowCollapsed = false;
+        Version = 2;
+        return true;
+    }
 }

@@ -180,7 +180,7 @@ public sealed class AboutTab : ITab
                             "turn-in location (Nearest or a named appraiser; scrips are spent at the exchange " +
                             "beside it too), Debug Logging " +
                             "(the Activity log also goes to the Dalamud log), how long Gather waits for timed " +
-                            "nodes, Teleport Prior To Crafting, and the floating window (show it, lock its position).");
+                            "nodes, Teleport Prior To Crafting, and locking the floating window's position.");
             Term("Retainers", "The AutoRetainer integration (a run pauses when retainers are ready, lets AutoRetainer " +
                               "handle them, then carries on); the Retainer Location For Buy/Sell, where Sell, " +
                               "Withdraw Gil and Entrust to Retainers find a summoning bell (FC Workshop, FC House, or a bell in one of the major " +

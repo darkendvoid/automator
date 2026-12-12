@@ -215,18 +215,13 @@ public sealed class SettingsTab : ITab
     {
         var cfg = plugin.Configuration;
 
-        var show = cfg.ShowFloatingWindow;
-        if (ImGui.Checkbox("Show floating window", ref show))
-            plugin.SetFloatingWindowVisible(show);
-        Widgets.HelpMarker("The small Start / Pause / Stop window. Its close button unticks this.");
-
         var locked = cfg.LockFloatingWindow;
         if (ImGui.Checkbox("Lock position", ref locked))
         {
             cfg.LockFloatingWindow = locked;
             plugin.SaveConfig();
         }
-        Widgets.HelpMarker("Stops the floating window from being dragged.");
+        Widgets.HelpMarker("Stops the floating window (what the main window's minimize button turns it into) from being dragged.");
     }
 
     private void DrawGeneral()

@@ -99,6 +99,7 @@ public sealed class Plugin : IDalamudPlugin
     public Plugin()
     {
         Configuration = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+        if (Configuration.Migrate()) SaveConfig();
         DebugLog.Init(Log, () => Configuration.DebugLogging);
         Condition.ConditionChange += OnConditionChange;
         Version = typeof(Plugin).Assembly.GetName().Version?.ToString(3) ?? "?";
@@ -175,7 +176,7 @@ public sealed class Plugin : IDalamudPlugin
             switchables.ForEach(s => s.Enable());
 
         mainWindow = new MainWindow(this);
-        floatingWindow = new FloatingWindow(this);
+        floatingWindow = new FloatingWindow(this) { IsOpen = Configuration.MainWindowMinimized };
         windowSystem.AddWindow(mainWindow);
         windowSystem.AddWindow(floatingWindow);
 
@@ -288,15 +289,53 @@ public sealed class Plugin : IDalamudPlugin
         return true;
     }
 
+    /// <summary>Open the main window (bringing it back if it was minimized) and in front.</summary>
     public void OpenMainWindow()
     {
+        if (Configuration.MainWindowMinimized) RestoreMainWindow();
         mainWindow.IsOpen = true;
         mainWindow.BringToFront();
     }
 
-    public void ToggleMainWindow() => mainWindow.Toggle();
+    /// <summary>The installer's open button: open (or bring back from minimized) or close the main window.</summary>
+    public void ToggleMainWindow()
+    {
+        if (Configuration.MainWindowMinimized) RestoreMainWindow();
+        else mainWindow.Toggle();
+    }
 
-    public void OpenSettings() => mainWindow.OpenTab(mainWindow.Settings);
+    public void OpenSettings()
+    {
+        if (Configuration.MainWindowMinimized) RestoreMainWindow();
+        mainWindow.OpenTab(mainWindow.Settings);
+    }
+
+    /// <summary>The main window's minimize button: swap it for the floating window.</summary>
+    public void MinimizeMainWindow()
+    {
+        Configuration.MainWindowMinimized = true;
+        SaveConfig();
+        floatingWindow.IsOpen = true;
+        mainWindow.IsOpen = false;
+    }
+
+    /// <summary>The floating window's restore button: back to the full window.</summary>
+    public void RestoreMainWindow()
+    {
+        Configuration.MainWindowMinimized = false;
+        SaveConfig();
+        floatingWindow.IsOpen = false;
+        mainWindow.IsOpen = true;
+        mainWindow.BringToFront();
+    }
+
+    /// <summary>The floating window was closed with its own close button (or by the restore button).</summary>
+    public void FloatingWindowClosed()
+    {
+        if (!Configuration.MainWindowMinimized) return;
+        Configuration.MainWindowMinimized = false;
+        SaveConfig();
+    }
 
     public bool IsEnabled => Configuration.Enabled;
 
@@ -338,13 +377,6 @@ public sealed class Plugin : IDalamudPlugin
         if (!runWasActive) return;
         Vnavmesh.StopMoving();
         Lifestream.Abort();
-    }
-
-    public void SetFloatingWindowVisible(bool visible)
-    {
-        if (Configuration.ShowFloatingWindow == visible) return;
-        Configuration.ShowFloatingWindow = visible;
-        SaveConfig();
     }
 
     /// <summary>A run stopped with an error: note what the game was doing (always), and log out if Settings says so.</summary>

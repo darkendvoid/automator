@@ -6,7 +6,7 @@ Dalamud plugin (API 15) that chains plugins and its own actions into one long-ru
 steps, loops and If blocks (gather, craft, turn in collectables, Grand Company delivery, buy, sell, withdraw gil,
 entrust to retainers, SomethingNeedDoing macros, waits) runs top to bottom, over and over, until stopped. It needs Lifestream and vnavmesh
 to travel; GatherBuddy Reborn, Artisan, AutoRetainer and SomethingNeedDoing are needed only by the actions that use
-them. It has a tabbed main window and a floating Start / Pause / Stop panel.
+them. It has a tabbed main window that minimizes to a small floating Start / Pause / Stop panel.
 
 ## Install
 
@@ -33,7 +33,8 @@ Updates arrive through `/xlplugins` like any other plugin. Releases and changelo
 **Main window** (`/automator`): tabs for Dashboard, Automate, Sell, Buy, Settings, Plugins and About, with an **Enabled** switch in
 the top right. Each tab lays out its content in panes
 that sit side by side when the window is wide enough and wrap onto more rows when it isn't. A pane, or the whole
-tab, gets a scroll bar only when its content doesn't fit. The title bar button shows or hides the floating window.
+tab, gets a scroll bar only when its content doesn't fit. The title bar's minimize button swaps it for the floating
+window. Open, closed or minimized, it comes back the way it was left when the plugin loads.
 
 - **Enabled switch**: the master on/off. Off stops any run, unhooks every game and Dalamud listener (the framework
   update, the plugin-change event), hides the floating window, blocks Start / Pause / Stop and installs, and
@@ -58,7 +59,7 @@ tab, gets a scroll bar only when its content doesn't fit. The title bar button s
     and carry on*, *Collectable turn-in location* (Nearest, or a named appraiser; also where scrips are spent), *Debug Logging* (also write the Activity stream to the Dalamud log, marked `[Activity]`, plus `[Debug]` detail: versions, other plugins and settings at each start, each step's start, end, result and time, status changes, and problems talking to other plugins; turn it on when reporting a problem and send `dalamud.log`), *Add to Sell / Buy list in item right-click menus* (see below),
     *Wait for timed nodes up to* (minutes, for Gather), *Teleport Prior To Crafting* (a checkbox and where to: FC
     Workshop, FC House or *Custom Location*: a spot recorded with *Record current location*, shown as its zone and
-    map coordinates, with a *Mount* drop-down of the character's mounts, Mount Roulette by default), and under a *Floating window* heading, *Show floating window* and *Lock position*.
+    map coordinates, with a *Mount* drop-down of the character's mounts, Mount Roulette by default), and under a *Floating window* heading, *Lock position*.
   - *Retainers*: *Enable AutoRetainer integration* (see below) with its live status; *Retainer Location For
     Buy/Sell* (where Sell, Withdraw Gil and Entrust to Retainers find a summoning bell: FC Workshop, FC House, or a major city:
     Limsa Lominsa, Gridania, Ul'dah, Ishgard, Kugane, the Crystarium, Old Sharlayan, Radz-at-Han, Tuliyollal or Solution Nine; FC House is `/li ws`, then out through the workshop exit into the house; a city
@@ -84,9 +85,10 @@ tab, gets a scroll bar only when its content doesn't fit. The title bar button s
   version) are installed. **Refresh** checks again what's installed and loaded.
 - **About**: a guide to how Automator works and how to set it up (collapsible sections), with the version and commands.
 
-**Floating window**: state, elapsed time, the current status and Start / Pause (Resume) / Stop. The cog opens the
-main window. The close button hides it and unticks *Show floating window*; tick it again in Settings or use the
-main window's title bar button.
+**Floating window**: what the main window minimizes to: state, elapsed time, the current status and Start / Pause
+(Resume) / Stop. Its restore button, `/automator` and the plugin installer's open and settings buttons bring the full
+window back. Its close button closes it without bringing the main window back. It is hidden while Automator is
+disabled and comes back when it's enabled again.
 
 ## Commands
 
@@ -234,7 +236,7 @@ changed.Unsubscribe(OnAutomatorChanged);
 | `UI/RowReorder.cs` | dragging Buy and Sell rows by their grip to reorder them |
 | `Windows/ControlButtons.cs` | the Start / Pause / Stop buttons shared by the Dashboard and the floating window |
 | `Windows/MainWindow.cs`, `Windows/Tabs/*` | the main window; add a tab by implementing `ITab` and adding it to the list |
-| `Windows/FloatingWindow.cs` | the floating panel |
+| `Windows/FloatingWindow.cs` | the floating panel the main window minimizes to |
 
 ## Automate tab
 

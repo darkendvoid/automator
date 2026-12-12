@@ -20,18 +20,10 @@ public sealed class MainWindow : Window
     private readonly string tabBarId;
     private ITab? requestedTab;
 
-    // Remembering open / collapsed: Update runs every frame the window is open, Draw only when it's expanded, so a
-    // frame with an Update and no Draw is a collapsed one.
-    private bool drew;
-    private bool seenFrame;
-    private bool restoringCollapsed;
+    // Reopened on its own when the plugin loads: no keyboard focus as it appears. Update runs before the window is
+    // begun, so the flag is cleared on the second frame's Update, after the first frame has used it.
     private bool restoredWithoutFocus;
-
-    // A change in collapsed is only remembered once it has held this many frames in a row (about half a second),
-    // so a one-off frame without a Draw (a hitch, the window appearing) isn't taken for collapsing it.
-    private const int SteadyFrames = 30;
-    private bool? pendingCollapsed;
-    private int pendingFrames;
+    private bool seenFrame;
 
     public MainWindow(Plugin plugin) : base("Automator###AutomatorMain")
     {
@@ -39,7 +31,8 @@ public sealed class MainWindow : Window
         Size = new Vector2(980, 600);
         SizeCondition = ImGuiCond.FirstUseEver;
         SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(340, 240), MaximumSize = new Vector2(4000, 4000) };
-        Flags = ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse;
+        // Minimizing goes to the floating window instead of collapsing to the title bar.
+        Flags = ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoCollapse;
 
         Settings = new SettingsTab(plugin);
         tabs = new List<ITab>
@@ -53,8 +46,8 @@ public sealed class MainWindow : Window
             new AboutTab(plugin),
         };
 
-        // Back the way it was left: closed, open, or open and collapsed.
-        IsOpen = plugin.Configuration.MainWindowOpen;
+        // Back the way it was left: open, closed, or minimized to the floating window.
+        IsOpen = plugin.Configuration.MainWindowOpen && !plugin.Configuration.MainWindowMinimized;
         if (IsOpen)
         {
             // Reopened on its own: don't take keyboard focus, or the Esc meant for whatever you're using (the
@@ -62,21 +55,15 @@ public sealed class MainWindow : Window
             Flags |= ImGuiWindowFlags.NoFocusOnAppearing;
             restoredWithoutFocus = true;
         }
-        if (IsOpen && plugin.Configuration.MainWindowCollapsed)
-        {
-            Collapsed = true;
-            CollapsedCondition = ImGuiCond.Always;
-            restoringCollapsed = true;
-        }
 
         tabBarId = "##automatorTabs" + string.Join("|", tabs.ConvertAll(t => t.Title));
 
         TitleBarButtons.Add(new TitleBarButton
         {
-            Icon = FontAwesomeIcon.WindowRestore,
+            Icon = FontAwesomeIcon.WindowMinimize,
             IconOffset = new Vector2(1.5f, 1f),
-            Click = _ => plugin.SetFloatingWindowVisible(!plugin.Configuration.ShowFloatingWindow),
-            ShowTooltip = () => ImGui.SetTooltip(plugin.Configuration.ShowFloatingWindow ? "Hide the floating window" : "Show the floating window"),
+            Click = _ => plugin.MinimizeMainWindow(),
+            ShowTooltip = () => ImGui.SetTooltip("Minimize to the floating window"),
         });
     }
 
@@ -92,58 +79,26 @@ public sealed class MainWindow : Window
 
     public override void Update()
     {
-        if (seenFrame)
+        if (!restoredWithoutFocus) return;
+        if (!seenFrame)
         {
-            if (restoringCollapsed)
-            {
-                // Collapsed for the first frame; after that the title bar's arrow is the user's again.
-                Collapsed = null;
-                restoringCollapsed = false;
-            }
-            if (restoredWithoutFocus)
-            {
-                Flags &= ~ImGuiWindowFlags.NoFocusOnAppearing;
-                restoredWithoutFocus = false;
-            }
-            NoteCollapsed(!drew);
-        }
-        seenFrame = true;
-        drew = false;
-    }
-
-    public override void OnClose()
-    {
-        seenFrame = false;
-        pendingCollapsed = null;
-        Remember(false, plugin.Configuration.MainWindowCollapsed);
-    }
-
-    /// <summary>Remembers a collapsed state once it has held steady (see <see cref="SteadyFrames"/>).</summary>
-    private void NoteCollapsed(bool collapsed)
-    {
-        if (collapsed == plugin.Configuration.MainWindowCollapsed && plugin.Configuration.MainWindowOpen)
-        {
-            pendingCollapsed = null;
+            seenFrame = true;
             return;
         }
-        if (pendingCollapsed != collapsed)
-        {
-            pendingCollapsed = collapsed;
-            pendingFrames = 0;
-        }
-        if (++pendingFrames < SteadyFrames) return;
-        pendingCollapsed = null;
-        Remember(true, collapsed);
+        Flags &= ~ImGuiWindowFlags.NoFocusOnAppearing;
+        restoredWithoutFocus = false;
     }
 
-    private void Remember(bool open, bool collapsed)
+    public override void OnOpen() => Remember(true);
+
+    public override void OnClose() => Remember(false);
+
+    private void Remember(bool open)
     {
         var cfg = plugin.Configuration;
-        if (cfg.MainWindowOpen == open && cfg.MainWindowCollapsed == collapsed) return;
+        if (cfg.MainWindowOpen == open) return;
         cfg.MainWindowOpen = open;
-        cfg.MainWindowCollapsed = collapsed;
         plugin.SaveConfig();
-        Plugin.Log.Information("Main window remembered as {State}", !open ? "closed" : collapsed ? "collapsed" : "open");
     }
 
     public override void PreDraw() => Theme.Push();
@@ -152,7 +107,6 @@ public sealed class MainWindow : Window
 
     public override void Draw()
     {
-        drew = true;
         DrawHeader();
         criticalMissing = DrawMissingPlugins();
 
