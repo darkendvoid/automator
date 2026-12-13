@@ -37,6 +37,8 @@ public sealed class CraftStepRun : IStepRun
     /// <summary>After resetting Artisan: at least this long, and at most <see cref="RestartLimit"/>, before starting again.</summary>
     private static readonly TimeSpan RestartSettle = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan RestartLimit = TimeSpan.FromSeconds(20);
+    // While paused, how soon after stopping Artisan again it may be stopped again (if it won't stay stopped).
+    private static readonly TimeSpan RepauseInterval = TimeSpan.FromSeconds(1);
 
     private static readonly string[] CraftWindows = ["Synthesis", "SynthesisSimple"];
 
@@ -56,6 +58,7 @@ public sealed class CraftStepRun : IStepRun
     private bool seenRunning;
     private bool pausedByUs;
     private DateTime? selfPausedSince;
+    private DateTime nextRepause = DateTime.MinValue;
     private DateTime? idleSince;
     private bool active;
     private bool skipped;
@@ -286,6 +289,22 @@ public sealed class CraftStepRun : IStepRun
         if (!active) return;
         pausedByUs = true;
         artisan.RequestStop(true);
+    }
+
+    /// <summary>
+    /// Every frame while paused: keeps Artisan's list paused. Artisan has one stop request shared by every plugin, so
+    /// another plugin clearing it restarts the list under a paused run. AutoRetainer's own Artisan integration does
+    /// that: it stops Artisan to do the retainers at a bell in reach, then clears the request when it's done.
+    /// </summary>
+    public string? Pausing(DateTime now)
+    {
+        if (!active || !pausedByUs || now < nextRepause) return null;
+        if (artisan.ListRunning != true || artisan.ListPaused != false) return null;
+        nextRepause = now + RepauseInterval;
+        artisan.RequestStop(true);
+        log(LogLevel.Warning, $"Another plugin (AutoRetainer's Artisan integration?) restarted {listName} in Artisan while " +
+                              "the run is paused; paused it again.");
+        return null;
     }
 
     public void Resume(DateTime now)
