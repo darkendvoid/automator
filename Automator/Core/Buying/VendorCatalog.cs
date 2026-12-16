@@ -464,9 +464,9 @@ public sealed class VendorCatalog
 
     /// <summary>
     /// The Material Suppliers (the NPCs that open the "Submersible Frames" SpecialShop, one in each housing district)
-    /// and every item-for-item exchange they open: each SpecialShop among their data whose costs are items. A row
-    /// that gives several things, or takes none, or asks for something that isn't an item in the bags, is left out.
-    /// Other NPCs' special shops are not read.
+    /// and the frames exchange only (<see cref="SubmersibleFramesShop"/>). A row that gives several things, or takes
+    /// none, or asks for something that isn't an item in the bags, is left out. The supplier's other shops and
+    /// other NPCs' special shops are not read.
     /// </summary>
     private void BuildSupplierExchanges(Built built)
     {
@@ -483,7 +483,9 @@ public sealed class VendorCatalog
                 var isShop = r.Is<GilShop>() || r.Is<SpecialShop>();
                 if (!isShop) continue;
                 var place = ordinal++;
-                if (!r.Is<SpecialShop>() || !specials.TryGetRow(r.RowId, out var shop) || shop.UseCurrencyType != 2) continue;
+                // Only the frames exchange: the supplier's other special shops (the Curious Crop Exchange, say) take
+                // crops for ores and hides, which would make those look like something an NPC sells.
+                if (r.RowId != SubmersibleFramesShop || !specials.TryGetRow(r.RowId, out var shop) || shop.UseCurrencyType != 2) continue;
                 var shopName = Clean(shop.Name.ExtractText());
                 var all = new HashSet<uint>();
                 foreach (var e in shop.Item)
