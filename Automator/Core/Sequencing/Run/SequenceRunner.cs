@@ -572,7 +572,7 @@ public sealed class SequenceRunner : IAutomation
     /// <summary>Buy for some rows of the Buy list (Collectable Turn-in spending a scrip before its cap).</summary>
     private IStepRun BuyRun(AutomationController c, IReadOnlyList<BuyEntry> list)
     {
-        var npc = new BuyStepRun(list, plugin.Vendors, plugin.Deals, plugin.Shops, plugin.ShopExit, plugin.Lifestream, plugin.Vnavmesh,
+        var npc = new BuyStepRun(list, plugin.Vendors, plugin.Deals, plugin.Shops, plugin.ShopExit, plugin.WorkshopScreens, plugin.Lifestream, plugin.Vnavmesh,
             Plugin.ObjectTable, Plugin.ClientState, trip => Travel(c, trip), () => GoTo(c, Destination.FcHouse), () => Travel(c, Trip.ToFcWard(plugin.Lifestream, Plugin.ClientState)), PickedAppraiser,
             c.Stats, c.Activity.Add);
 

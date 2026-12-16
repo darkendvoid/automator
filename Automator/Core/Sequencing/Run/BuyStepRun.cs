@@ -53,6 +53,7 @@ public sealed unsafe class BuyStepRun : IStepRun
     private readonly VendorCatalog catalog;
     private readonly Deals deals;
     private readonly ShopScreens shops;
+    private readonly Core.Workshop.WorkshopScreens handOverScreens;
     private readonly ShopExit exit;
     private readonly LifestreamIpc lifestream;
     private readonly VnavmeshIpc vnavmesh;
@@ -93,6 +94,13 @@ public sealed unsafe class BuyStepRun : IStepRun
     private int dialogQuantity;
     private bool itemDialogDone;
 
+    /// <summary>Handing the cost item over in the Request window an item exchange opens after the trade is picked.</summary>
+    private enum HandOver { None, PickerOpened, Picked, Done }
+
+    private HandOver handOver;
+    private int requestRefreshBaseline;
+    private DateTime handOverSince;
+
     // The Material Supplier opens one window for all its exchanges (which one is showing is read from the window's
     // item list): how many times the right one was asked for, and when our own trade was sent.
     private int exchangeTries;
@@ -103,7 +111,7 @@ public sealed unsafe class BuyStepRun : IStepRun
     private readonly Dictionary<string, (Deal Deal, long Start)> spending = new();
     private bool failed;
 
-    public BuyStepRun(IReadOnlyList<BuyEntry> list, VendorCatalog catalog, Deals deals, ShopScreens shops, ShopExit exit,
+    public BuyStepRun(IReadOnlyList<BuyEntry> list, VendorCatalog catalog, Deals deals, ShopScreens shops, ShopExit exit, Core.Workshop.WorkshopScreens handOverScreens,
         LifestreamIpc lifestream, VnavmeshIpc vnavmesh, IObjectTable objects, IClientState clientState,
         Func<Trip, IStepRun> travelTo, Func<IStepRun> toFcHouse, Func<IStepRun> toSupplier, Func<VendorSpot?> scripNear, RunStats stats, Action<LogLevel, string> log)
     {
@@ -112,6 +120,7 @@ public sealed unsafe class BuyStepRun : IStepRun
         this.catalog = catalog;
         this.deals = deals;
         this.shops = shops;
+        this.handOverScreens = handOverScreens;
         this.exit = exit;
         this.lifestream = lifestream;
         this.vnavmesh = vnavmesh;
@@ -876,11 +885,15 @@ public sealed unsafe class BuyStepRun : IStepRun
             return SkipItem(now, $"needs {limit.Count:N0} {limit.Name} in the bags for each; you have {held:N0}");
         }
 
+        // The Material Supplier takes the part through a Request window, one stack per trade: one frame at a time,
+        // and the loop comes back for the next.
+        trades = Math.Min(trades, 1);
         countBefore = have;
         pending = trades * per;
         expectedCost = [offer.Costs[0].Count, offer.Costs[0].Count * (long)trades];
         tradeCount = trades;
         tradeSentAt = now;
+        handOver = HandOver.None;
         ShopScreens.BuyExchange(addon, row, trades);
         SetBuying(Buying.Confirm, now);
         Wait(now, 400);
@@ -909,6 +922,8 @@ public sealed unsafe class BuyStepRun : IStepRun
                 Wait(now, 500);
                 return StepOutcome.Running;
             }
+            if (Current.Kind == VendorKind.Exchange && HandOverCost(now, item) is { } handing)
+                return handing;
         }
 
         var prompt = shops.YesNo(out var yesno);
@@ -940,6 +955,57 @@ public sealed unsafe class BuyStepRun : IStepRun
         SetBuying(Buying.Delivered, now);
         Wait(now, 250);
         return StepOutcome.Running;
+    }
+
+    /// <summary>
+    /// The item exchange asks for the cost item through a Request window, like the workshop's hand-ins: click its
+    /// slot to open the item picker, pick the stack (the picker lists only items the trade takes), wait for the slot
+    /// to fill (the window refreshes), then press Hand Over. Returns null when there's nothing to do here (no Request
+    /// window, or already handed over), so Confirm goes on to the question and the delivery.
+    /// </summary>
+    private StepOutcome? HandOverCost(DateTime now, BuyableItem item)
+    {
+        if (handOver == HandOver.Done) return null;
+        var request = handOverScreens.RequestReady();
+        switch (handOver)
+        {
+            case HandOver.None:
+                if (request == null) return null;
+                Status = $"Handing over {item.Exchange!.Costs[0].Name} for {item.Name}";
+                Core.Workshop.WorkshopScreens.OpenItemPicker(request);
+                handOver = HandOver.PickerOpened;
+                handOverSince = now;
+                Wait(now, 300);
+                return StepOutcome.Running;
+            case HandOver.PickerOpened:
+            {
+                var picker = handOverScreens.PickerReady();
+                if (picker == null)
+                {
+                    // The picker didn't come up: click the slot again (the first click can land before the window's ready).
+                    if (request != null && now - handOverSince > TimeSpan.FromSeconds(3))
+                    {
+                        Core.Workshop.WorkshopScreens.OpenItemPicker(request);
+                        handOverSince = now;
+                    }
+                    return StepOutcome.Running;
+                }
+                requestRefreshBaseline = handOverScreens.RequestRefreshes;
+                Core.Workshop.WorkshopScreens.PickFirstStack(picker);
+                handOver = HandOver.Picked;
+                handOverSince = now;
+                Wait(now, 300);
+                return StepOutcome.Running;
+            }
+            case HandOver.Picked:
+                // The Request window refreshes once the item is in its slot.
+                if (request == null || handOverScreens.RequestRefreshes <= requestRefreshBaseline) return StepOutcome.Running;
+                Core.Workshop.WorkshopScreens.HandOver(request);
+                handOver = HandOver.Done;
+                Wait(now, 500);
+                return StepOutcome.Running;
+        }
+        return null;
     }
 
     /// <summary>
@@ -1080,6 +1146,7 @@ public sealed unsafe class BuyStepRun : IStepRun
         scripSearch = null;
         dialogQuantity = 0;
         itemDialogDone = false;
+        handOver = HandOver.None;
         exchangeTries = 0;
     }
 

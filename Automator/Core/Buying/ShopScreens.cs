@@ -494,7 +494,8 @@ public sealed unsafe class ShopScreens
             GameUi.Fire(addon, 1);
             return Acted(now, "answering No");
         }
-        foreach (var name in (string[])[QuantityDialog, ItemDialog, "Shop", ExchangeWindow, ScripWindow, "CollectablesShop", "ItemHistory", "ItemSearchResult", "ItemSearch"])
+        // An item exchange's hand-over (the Request window and its item picker) first, then the shops.
+        foreach (var name in (string[])["ContextIconMenu", "Request", QuantityDialog, ItemDialog, "Shop", ExchangeWindow, ScripWindow, "CollectablesShop", "ItemHistory", "ItemSearchResult", "ItemSearch"])
         {
             addon = ui.Ready(name);
             if (addon == null) continue;
