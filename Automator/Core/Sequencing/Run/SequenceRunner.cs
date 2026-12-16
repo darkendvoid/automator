@@ -537,10 +537,10 @@ public sealed class SequenceRunner : IAutomation
             plugin.RetainerScreens, plugin.RetainerExit, plugin.GameUi, plugin.Vnavmesh, Plugin.ObjectTable, c.Activity.Add),
         "wait" => new WaitStepRun(WaitStepRun.SecondsOf(node)),
         "snd" when node.Parameter is { } macro => new SndStepRun(plugin.Snd, macro, node.ParameterLabel ?? macro),
-        "workshop-start" when plugin.WorkshopProjects.Get(node.Parameter) is { } project
+        "workshop-start" when plugin.WorkshopScreens.Ready && plugin.WorkshopProjects.Get(node.Parameter) is { } project
             => new WorkshopStartStepRun(project, GoTo(c, Destination.FcWorkshop), plugin.WorkshopScreens, plugin.GameUi, plugin.Vnavmesh,
                 Plugin.ObjectTable, Plugin.Condition, plugin.Items.NameOf, c.Activity.Add),
-        "workshop-turnin" => new WorkshopTurnInStepRun(GoTo(c, Destination.FcWorkshop), plugin.WorkshopScreens, plugin.GameUi, plugin.Vnavmesh,
+        "workshop-turnin" when plugin.WorkshopScreens.Ready => new WorkshopTurnInStepRun(GoTo(c, Destination.FcWorkshop), plugin.WorkshopScreens, plugin.GameUi, plugin.Vnavmesh,
             Plugin.ObjectTable, Plugin.Condition, plugin.Items.NameOf, () => new StackPrep(Plugin.Log, plugin.GameUi, c.Activity.Add), c.Activity.Add),
         "gc-turnin" => new GcTurnInStepRun(plugin.AutoRetainer.Ipc, plugin.Lifestream, plugin.Vnavmesh, plugin.GameUi, Plugin.CommandManager),
         _ => null,
@@ -830,12 +830,14 @@ public sealed class SequenceRunner : IAutomation
                     break;
                 case "workshop-start":
                     runnable++;
+                    if (plugin.WorkshopScreens.StringsError is { } startError) problems.Add(startError);
                     if (node.Parameter == null) problems.Add("A Start Workshop Project step has no project chosen.");
                     else if (plugin.WorkshopProjects.Get(node.Parameter) == null)
                         problems.Add($"A Start Workshop Project step's project \"{node.ParameterLabel ?? node.Parameter}\" isn't in the game data; pick another on the Automate tab.");
                     break;
                 case "workshop-turnin":
                     runnable++;
+                    if (plugin.WorkshopScreens.StringsError is { } turnInError) problems.Add(turnInError);
                     break;
                 case "collectables-gathered" or "collectables-crafted":
                     runnable++;

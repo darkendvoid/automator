@@ -527,7 +527,7 @@ public sealed class SequenceEditor
                     if (p.TypeName != lastType)
                     {
                         lastType = p.TypeName;
-                        ImGui.TextColored(Theme.Orange, p.TypeName.Length > 0 ? p.TypeName : "Other");
+                        ImGui.TextColored(Theme.Accent, p.TypeName.Length > 0 ? p.TypeName : "Other");
                     }
                     shown++;
                     if (!ImGui.Selectable($"  {p.Name}##{p.Id}", current?.Id == p.Id)) continue;

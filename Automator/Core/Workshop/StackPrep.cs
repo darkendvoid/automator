@@ -343,6 +343,9 @@ public sealed unsafe class StackPrep
         return StackPrepOutcome.Failed;
     }
 
+    /// <summary>TEMPORARY no-op stub: the merge takes FIX-STACKPREP's real Closing.</summary>
+    public string? Closing(DateTime now) => null;
+
     /// <summary>Closes any window it opened (inventory context menu, yes/no prompt). Safe to call any time.</summary>
     public void Abort()
     {

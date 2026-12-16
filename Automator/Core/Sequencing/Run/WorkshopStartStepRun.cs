@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Automator.Core.GameData;
 using Automator.Core.Workshop;
 using Automator.Integrations.Vnavmesh;
@@ -26,9 +27,13 @@ public sealed unsafe class WorkshopStartStepRun : WorkshopStationRun
     private DateTime deadline = DateTime.MaxValue;
     private string? timeoutMessage;
     private bool collectedFirst;
-    private bool verifying;
+    /// <summary>Set once "Craft X?" has been answered Yes (or must have been, by another plugin): from then on a project in progress is ours.</summary>
+    private bool startConfirmed;
     private bool retriedType;
+    private int collectRechecks;
+    private int verifyRechecks;
     private DateTime listSince;
+    private DateTime listPickedAt;
 
     public WorkshopStartStepRun(WorkshopProject project, IStepRun travel, WorkshopScreens screens, GameUi ui, VnavmeshIpc vnavmesh,
         IObjectTable objects, ICondition condition, Func<uint, string> itemName, Action<LogLevel, string> log)
@@ -56,7 +61,12 @@ public sealed unsafe class WorkshopStartStepRun : WorkshopStationRun
     protected override StepOutcome TickStation(DateTime now)
     {
         if (now < continueAt) return StepOutcome.Running;
-        if (now > deadline) return Fail(timeoutMessage ?? $"Timed out ({Status}).");
+        if (now > deadline)
+        {
+            // The material window never filled in, yet it's up: a project is running, whatever it is.
+            if (s == S.ReadMaterial) return startConfirmed ? Finish($"Started {project.Name}.") : InProgress("");
+            return Fail(timeoutMessage ?? $"Timed out ({Status}).");
+        }
         return s switch
         {
             S.ReadMenu => TickMenu(now),
@@ -88,20 +98,18 @@ public sealed unsafe class WorkshopStartStepRun : WorkshopStationRun
         var complete = Find(Strings.MenuCompleteConstruction);
         var collect = Find(Strings.MenuCollect);
         var log = Find(Strings.MenuCraftingLog);
+        var discontinue = Find(Strings.MenuDiscontinue);
 
-        // A project in progress (any phase): leave it alone, whatever the chosen one is.
-        if (contribute >= 0 || advance >= 0 || complete >= 0)
+        // A project in progress (any phase): leave it alone, whatever the chosen one is. "Discontinue project" being
+        // offered says the same (a finished one that's waiting to be collected is dealt with below).
+        if (contribute >= 0 || advance >= 0 || complete >= 0 || (discontinue >= 0 && collect < 0))
         {
-            if (verifying)
-            {
-                CloseMenu(entries);
-                return Finish($"Started {project.Name}.");
-            }
+            // Finish/InProgress close the menu themselves, once.
+            if (startConfirmed) return Finish($"Started {project.Name}.");
             if (complete >= 0)
             {
                 var name = Strings.MenuCompleteConstruction.Match(entries[complete]).Groups is { Count: > 1 } g
                     ? g[1].Value.TrimEnd('.', ' ') : "";
-                CloseMenu(entries);
                 return InProgress(name);
             }
             if (contribute >= 0 && PickMenuEntry(entries, contribute))
@@ -109,19 +117,32 @@ public sealed unsafe class WorkshopStartStepRun : WorkshopStationRun
                 Go(S.ReadMaterial, "Reading the project in progress", now);
                 return StepOutcome.Running;
             }
-            CloseMenu(entries);
             return InProgress("");
         }
 
-        if (verifying)
+        if (startConfirmed)
         {
-            CloseMenu(entries);
+            // The station may not show the new project at once: look once more before saying it didn't start.
+            if (verifyRechecks++ < 1)
+            {
+                Go(S.ReadMenu, "Checking that the project started", now, TimeSpan.FromSeconds(3));
+                return StepOutcome.Running;
+            }
             return Fail($"The game didn't start {project.Name}: the station still shows no project in progress.");
         }
 
         if (collect >= 0)
         {
-            if (collectedFirst) return Fail("The station still offers a finished product after collecting it.");
+            if (collectedFirst)
+            {
+                // The product may take a moment to leave the station; after that, bags that are full are the usual reason.
+                if (collectRechecks++ < 1)
+                {
+                    Go(S.ReadMenu, "Checking that the finished product was collected", now, TimeSpan.FromSeconds(3));
+                    return StepOutcome.Running;
+                }
+                return Fail("The station still offers the finished product after collecting it. Are the bags full?");
+            }
             if (!PickMenuEntry(entries, collect)) return Fail("Couldn't pick \"Collect finished product\" at the station.");
             collectedFirst = true;
             Go(S.WaitCollect, "Collecting the finished product first", now);
@@ -137,22 +158,23 @@ public sealed unsafe class WorkshopStartStepRun : WorkshopStationRun
             return StepOutcome.Running;
         }
 
-        CloseMenu(entries);
         return Fail("The station menu offers no way to start a project.");
     }
 
-    /// <summary>Ends without starting anything: a project is running at the station, and it's left exactly as it is.</summary>
+    /// <summary>Ends without starting anything: a project is running at the station, and it's left exactly as it is. A warning, as nothing was started.</summary>
     private StepOutcome InProgress(string name)
         => Finish(name.Length > 0
             ? $"Not started: {name} is already in progress at the fabrication station, so it's left as it is."
-            : "Not started: a project is already in progress at the fabrication station, so it's left as it is.");
+            : "Not started: a project is already in progress at the fabrication station, so it's left as it is.", true);
 
     private StepOutcome TickReadMaterial()
     {
         var material = Screens.MaterialWindow();
         if (material == null) return StepOutcome.Running;
+        // The project we just started shows here too (the menu came back as the material window).
+        if (startConfirmed) return Finish($"Started {project.Name}.");
         var state = WorkshopScreens.ReadState(material);
-        if (state == null || state.ResultItemId == 0) return StepOutcome.Running;
+        if (state == null || state.ResultItemId == 0) return StepOutcome.Running; // the timeout ends it as "in progress"
         var name = ItemName(state.ResultItemId);
         return InProgress(name);
     }
@@ -175,7 +197,14 @@ public sealed unsafe class WorkshopStartStepRun : WorkshopStationRun
 
     private StepOutcome TickWaitCollected(DateTime now)
     {
-        if (Screens.YesNoPrompt() != null || IsBusy()) return StepOutcome.Running;
+        if (Screens.YesNoPrompt() != null) return StepOutcome.Running;
+        // The station's menu may come back by itself (the character stays "busy" while it's up): read it as it is.
+        if (Screens.StationMenu() is { } menu && Strings.IsStationMenu(menu))
+        {
+            Go(S.ReadMenu, "Reading the station menu", now, TimeSpan.FromSeconds(1));
+            return StepOutcome.Running;
+        }
+        if (IsBusy()) return StepOutcome.Running;
         Reopen(now, TimeSpan.FromSeconds(2));
         return StepOutcome.Running;
     }
@@ -205,6 +234,7 @@ public sealed unsafe class WorkshopStartStepRun : WorkshopStationRun
         if (list.Exists(p => p.Id == project.Id))
         {
             WorkshopScreens.LogSelectProject(log, project.Id);
+            listPickedAt = now;
             Go(S.WaitCraftPrompt, "Starting the project", now, TimeSpan.FromMilliseconds(300), TimeSpan.FromSeconds(6),
                 $"The game didn't ask to start {project.Name} (is something else in the way, or its draft not registered?).");
             return StepOutcome.Running;
@@ -221,12 +251,27 @@ public sealed unsafe class WorkshopStartStepRun : WorkshopStationRun
     private StepOutcome TickWaitCraftPrompt(DateTime now)
     {
         var prompt = Screens.YesNoPrompt();
-        if (prompt == null) return StepOutcome.Running;
+        if (prompt == null)
+        {
+            // Another plugin (YesAlready) may have answered the prompt before it was seen: with the log gone, or the
+            // station menu back, look at the menu to see whether the project started.
+            var gone = !Screens.IsOpen(WorkshopScreens.CraftingLogWindow)
+                       || (Screens.StationMenu() is { } menu && Strings.IsStationMenu(menu));
+            if (gone && now - listPickedAt > TimeSpan.FromMilliseconds(800))
+            {
+                Log(LogLevel.Info, $"The \"Craft?\" prompt was already answered; checking whether {project.Name} started");
+                startConfirmed = true;
+                Go(S.AfterStart, "Starting the project", now, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(10),
+                    $"The game didn't finish starting {project.Name}.");
+            }
+            return StepOutcome.Running;
+        }
         if (Strings.ConfirmCraft.IsMatch(prompt))
         {
             if (!prompt.Contains(project.Name, StringComparison.OrdinalIgnoreCase))
                 Log(LogLevel.Warning, $"The game asks \"{prompt}\" for {project.Name}; going ahead (it picked the project by its id).");
             Answer(true);
+            startConfirmed = true;
             Log(LogLevel.Info, $"Starting {project.Name}");
             Go(S.AfterStart, "Starting the project", now, TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(10),
                 $"The game didn't finish starting {project.Name}.");
@@ -238,15 +283,20 @@ public sealed unsafe class WorkshopStartStepRun : WorkshopStationRun
     private StepOutcome TickAfterStart(DateTime now)
     {
         if (Screens.YesNoPrompt() != null) return StepOutcome.Running;
-        // The log may stay up (or the station menu come back by itself): clear it and look at the menu afresh.
-        if (Screens.OpenWindow() != null && Screens.StationMenu() == null)
+        // The station's menu came back by itself (the character stays "busy" while it's up): read it, no need to reopen.
+        if (Screens.StationMenu() is { } menu && Strings.IsStationMenu(menu))
+        {
+            Go(S.ReadMenu, "Checking that the project started", now, TimeSpan.FromMilliseconds(500));
+            return StepOutcome.Running;
+        }
+        // The log may stay up: clear it and look at the menu afresh.
+        if (Screens.OpenWindow() != null)
         {
             Screens.CloseAllNow();
             continueAt = now + TimeSpan.FromMilliseconds(500);
             return StepOutcome.Running;
         }
         if (IsBusy()) return StepOutcome.Running;
-        verifying = true;
         Reopen(now, TimeSpan.FromSeconds(1));
         return StepOutcome.Running;
     }

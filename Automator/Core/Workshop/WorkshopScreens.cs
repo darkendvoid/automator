@@ -60,17 +60,31 @@ public sealed unsafe class WorkshopScreens : IDisposable
     public const string CraftingLogWindow = "CompanyCraftRecipeNoteBook";
 
     private static readonly TimeSpan CloseThrottle = TimeSpan.FromMilliseconds(400);
+    private static readonly TimeSpan ExitLimit = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan ExitClear = TimeSpan.FromMilliseconds(500);
 
     private readonly GameUi ui;
     private readonly IClientState clientState;
     private readonly IAddonLifecycle lifecycle;
     private readonly IChatGui chat;
     private readonly IToastGui toast;
-    private readonly WorkshopStrings strings;
+    private readonly IFramework framework;
+    private readonly WorkshopStrings? strings;
     private DateTime lastClose = DateTime.MinValue;
+    private bool exiting;
+    private DateTime exitStarted;
+    private DateTime? exitClearSince;
+    private Func<DateTime, string?>? exitExtra;
 
-    public WorkshopScreens(GameUi ui, IClientState clientState, IAddonLifecycle lifecycle, IChatGui chat, IToastGui toast, WorkshopStrings strings)
+    /// <summary>
+    /// <paramref name="strings"/> is null when the game's menu and prompt texts couldn't be read (<paramref name="stringsError"/>
+    /// says why): the plugin still loads, and the two workshop steps fail their check with that message.
+    /// </summary>
+    public WorkshopScreens(GameUi ui, IClientState clientState, IAddonLifecycle lifecycle, IChatGui chat, IToastGui toast,
+        IFramework framework, WorkshopStrings? strings, string? stringsError)
     {
+        this.framework = framework;
+        StringsError = stringsError;
         this.ui = ui;
         this.clientState = clientState;
         this.lifecycle = lifecycle;
@@ -82,7 +96,13 @@ public sealed unsafe class WorkshopScreens : IDisposable
         toast.ErrorToast += OnErrorToast;
     }
 
-    public WorkshopStrings Strings => strings;
+    public WorkshopStrings Strings => strings ?? throw new InvalidOperationException("The workshop texts weren't read.");
+
+    /// <summary>Whether the workshop texts were read, so the workshop steps can run.</summary>
+    public bool Ready => strings != null;
+
+    /// <summary>Why the workshop texts couldn't be read, or null when they were.</summary>
+    public string? StringsError { get; }
 
     /// <summary>How many times the Request window has refreshed (it does once the picked item is in its slot).</summary>
     public int RequestRefreshes { get; private set; }
@@ -99,11 +119,12 @@ public sealed unsafe class WorkshopScreens : IDisposable
 
     private void OnErrorToast(ref SeString message, ref bool isHandled)
     {
-        if (strings.ProjectBusy.IsMatch(WorkshopStrings.Normalize(message.TextValue))) ProjectBusySignals++;
+        if (strings != null && strings.ProjectBusy.IsMatch(WorkshopStrings.Normalize(message.TextValue))) ProjectBusySignals++;
     }
 
     public void Dispose()
     {
+        CancelExit();
         lifecycle.UnregisterListener(AddonEvent.PostRefresh, RequestWindow, OnRequestRefresh);
         chat.LogMessage -= OnLogMessage;
         toast.ErrorToast -= OnErrorToast;
@@ -312,14 +333,14 @@ public sealed unsafe class WorkshopScreens : IDisposable
         if (!InWorkshop) return null;
         if (ui.IsVisible(RequestWindow)) return "the hand-over window";
         if (ui.IsVisible(ItemPickerWindow)) return "the item picker";
-        if (StationMenu() is { } entries && strings.IsStationMenu(entries)) return "the fabrication station menu";
+        if (strings != null && StationMenu() is { } entries && strings.IsStationMenu(entries)) return "the fabrication station menu";
         if (YesNoPrompt() is { } prompt && IsWorkshopPrompt(prompt)) return "the confirmation window";
         return null;
     }
 
     private bool IsWorkshopPrompt(string prompt)
-        => strings.ConfirmContribute.IsMatch(prompt) || strings.ConfirmHighQuality.IsMatch(prompt) || strings.ConfirmCraft.IsMatch(prompt)
-           || strings.ConfirmCollect.IsMatch(prompt) || strings.ConfirmDiscontinue.IsMatch(prompt);
+        => strings != null && (strings.ConfirmContribute.IsMatch(prompt) || strings.ConfirmHighQuality.IsMatch(prompt) || strings.ConfirmCraft.IsMatch(prompt)
+           || strings.ConfirmCollect.IsMatch(prompt) || strings.ConfirmDiscontinue.IsMatch(prompt));
 
     /// <summary>
     /// One step towards no workshop window being open: what it's waiting on, or null once none is. Safe to call every
@@ -335,9 +356,45 @@ public sealed unsafe class WorkshopScreens : IDisposable
         return $"closing {open}";
     }
 
+    /// <summary>
+    /// Closes the workshop windows over the next frames, until none has been up for half a second (or five seconds
+    /// have passed): a Request or material window that reappears a frame after the first close doesn't stay open.
+    /// <paramref name="extra"/> is asked each frame for anything else of the step's still closing (null when nothing).
+    /// </summary>
+    public void BeginExit(Func<DateTime, string?>? extra = null)
+    {
+        CloseAllNow();
+        exitStarted = DateTime.Now;
+        exitClearSince = null;
+        exitExtra = extra;
+        if (exiting) return;
+        exiting = true;
+        framework.Update += OnExitUpdate;
+    }
+
+    /// <summary>Stops an exit in progress (a new workshop step is starting and mustn't have its windows closed).</summary>
+    public void CancelExit()
+    {
+        if (!exiting) return;
+        exiting = false;
+        exitExtra = null;
+        framework.Update -= OnExitUpdate;
+    }
+
+    private void OnExitUpdate(IFramework _)
+    {
+        var now = DateTime.Now;
+        var open = Close(now);
+        var extra = exitExtra?.Invoke(now);
+        if (open != null || extra != null) exitClearSince = null;
+        else exitClearSince ??= now;
+        if (now - exitStarted > ExitLimit || (exitClearSince is { } since && now - since >= ExitClear)) CancelExit();
+    }
+
     /// <summary>Closes every workshop window that's up, right now (once through).</summary>
     public void CloseAllNow()
     {
+        lastClose = DateTime.Now; // the windows take a frame to go: the throttled Close shouldn't fire a second time at once
         // The prompt first: it sits on top of the others.
         var yesno = ui.Ready("SelectYesno");
         if (yesno != null && IsWorkshopPrompt(WorkshopStrings.Normalize(GameUi.YesNoPrompt(yesno))))
@@ -347,7 +404,7 @@ public sealed unsafe class WorkshopScreens : IDisposable
         if (menu != null)
         {
             var entries = GameUi.SelectStringEntries(menu).Select(WorkshopStrings.Normalize).ToList();
-            if (strings.IsStationMenu(entries))
+            if (strings != null && strings.IsStationMenu(entries))
             {
                 var nothing = entries.FindIndex(strings.MenuNothing.IsMatch);
                 GameUi.Fire(menu, nothing >= 0 ? nothing : -1);

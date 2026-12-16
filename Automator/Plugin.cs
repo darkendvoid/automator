@@ -147,7 +147,20 @@ public sealed class Plugin : IDalamudPlugin
         Prompts = new GamePrompts(DataManager);
         Windows = new GameWindows(GameGui, Condition, Log, Prompts, ObjectTable);
         GameUi = new GameUi(GameGui);
-        WorkshopScreens = new WorkshopScreens(GameUi, ClientState, AddonLifecycle, ChatGui, ToastGui, new WorkshopStrings(DataManager, Log));
+        // The workshop texts come from game sheets that may change shape: if they can't be read, the plugin still loads
+        // and only the two workshop steps are unavailable (their check says why).
+        WorkshopStrings? workshopStrings = null;
+        string? workshopStringsError = null;
+        try
+        {
+            workshopStrings = new WorkshopStrings(DataManager, Log);
+        }
+        catch (System.Exception ex)
+        {
+            Log.Error(ex, "Reading the fabrication station's texts failed");
+            workshopStringsError = $"The fabrication station's menu and prompt texts couldn't be read from the game data ({ex.Message}).";
+        }
+        WorkshopScreens = new WorkshopScreens(GameUi, ClientState, AddonLifecycle, ChatGui, ToastGui, Framework, workshopStrings, workshopStringsError);
         WorkshopProjects = new WorkshopProjects(DataManager, Log);
         RetainerScreens = new RetainerScreens(GameUi, Condition, new RetainerTexts(DataManager), Prompts);
         RetainerExit = new RetainerExit(Framework, RetainerScreens);

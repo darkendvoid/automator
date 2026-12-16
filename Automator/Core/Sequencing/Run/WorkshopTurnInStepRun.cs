@@ -29,6 +29,8 @@ public sealed unsafe class WorkshopTurnInStepRun : WorkshopStationRun
     private static readonly TimeSpan PhaseWait = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan PrepLimit = TimeSpan.FromMinutes(3);
     private const int MaxBusyRetries = 20;
+    private const int MaxStuckCycles = 5;
+    private static readonly TimeSpan CollectSettle = TimeSpan.FromSeconds(3);
 
     private readonly Func<StackPrep> makePrep;
 
@@ -51,6 +53,15 @@ public sealed unsafe class WorkshopTurnInStepRun : WorkshopStationRun
     private bool prepBegun;
     private int pendingNeed;
     private DateTime prepDeadline;
+    private bool prepClosing;
+    private readonly HashSet<uint> prepRetried = new();
+    private bool advancePending;
+    private bool phaseSeenComplete;
+    private int stuckCycles;
+    private uint resultItemId;
+    private int collectBaseline;
+    private DateTime collectSince;
+    private bool anyWarning;
 
     /// <summary>Materials whose stacks couldn't be merged, and why, for this phase (cleared when it advances).</summary>
     private readonly Dictionary<uint, string> prepFailed = new();
@@ -73,8 +84,12 @@ public sealed unsafe class WorkshopTurnInStepRun : WorkshopStationRun
     {
         prep?.Abort();
         prepBegun = false;
+        prepClosing = false;
         contributing = null;
     }
+
+    /// <summary>The merge's own context menu or prompt, while it's still closing after an abort.</summary>
+    protected override string? StillClosing(DateTime now) => prep?.Closing(now);
 
     private void Go(S next, string status, DateTime now, TimeSpan? delay = null, TimeSpan? timeout = null)
     {
@@ -133,39 +148,47 @@ public sealed unsafe class WorkshopTurnInStepRun : WorkshopStationRun
         var complete = Find(Strings.MenuCompleteConstruction);
         var collect = Find(Strings.MenuCollect);
 
+        // The advance we picked last time did happen if the menu no longer offers it (the busy signal may have been missed).
+        if (advancePending && advance < 0) CountAdvance();
+
         if (collect >= 0)
         {
             if (!PickMenuEntry(entries, collect)) return Fail("Couldn't pick \"Collect finished product\" at the station.");
+            collectBaseline = resultItemId != 0 ? StackPrep.Total(resultItemId) : 0;
+            collectSince = now;
             Go(S.WaitCollect, "Collecting the finished product", now);
         }
         else if (complete >= 0)
         {
-            if (Strings.MenuCompleteConstruction.Match(entries[complete]).Groups.Count > 1)
-                projectName ??= Strings.MenuCompleteConstruction.Match(entries[complete]).Groups[1].Value.TrimEnd('.', ' ');
             if (!PickMenuEntry(entries, complete)) return Fail("Couldn't pick \"Complete the construction\" at the station.");
             completed = true;
-            Log(LogLevel.Info, $"Completing the construction of {projectName ?? "the project"}");
+            phaseSeenComplete = false;
+            Log(LogLevel.Info, $"Completing the construction of {(string.IsNullOrEmpty(projectName) ? "the project" : projectName)}");
             Go(S.WaitPhase, "Completing construction", now, TimeSpan.FromSeconds(1.5), PhaseWait);
         }
         else if (advance >= 0)
         {
             if (!PickMenuEntry(entries, advance)) return Fail("Couldn't pick \"Advance to the next phase\" at the station.");
-            phasesAdvanced++;
-            prepFailed.Clear();
+            // Counted once the phase change shows (the game going busy); a busy retry picks it again.
+            advancePending = true;
+            phaseSeenComplete = false;
             Log(LogLevel.Info, "Advancing to the next phase");
             Go(S.WaitPhase, "Advancing to the next phase", now, TimeSpan.FromSeconds(1.5), PhaseWait);
         }
         else if (contribute >= 0)
         {
+            // The material window said the phase is complete, yet the menu offers only Contribute: the game isn't
+            // advancing it. Don't go round forever.
+            if (phaseSeenComplete && ++stuckCycles >= MaxStuckCycles)
+                return Fail("The phase shows as complete, but the station keeps offering \"Contribute materials\" instead of advancing it.");
             if (!PickMenuEntry(entries, contribute)) return Fail("Couldn't pick \"Contribute materials\" at the station.");
             Go(S.WaitMaterial, "Opening the material list", now);
         }
         else
         {
-            CloseMenu(entries);
-            return Finish(Summary(handIns + phasesAdvanced + collected > 0
-                ? "Nothing more to do at the station."
-                : "No workshop project is in progress, so there's nothing to hand in."));
+            // Finish closes the menu (once): no "Nothing" of our own as well.
+            if (handIns + phasesAdvanced + collected > 0) return Finish(Summary("Nothing more to do at the station."), anyWarning);
+            return Finish(Summary("No workshop project is in progress, so there's nothing to hand in."), true);
         }
         return StepOutcome.Running;
     }
@@ -176,6 +199,8 @@ public sealed unsafe class WorkshopTurnInStepRun : WorkshopStationRun
         busyRetries = 0;
         if (IsBusy())
         {
+            // The phase change is going on: that's when it counts as advanced.
+            if (advancePending) CountAdvance();
             if (InCondition(ConditionFlag.OccupiedInCutSceneEvent) && now >= nextSkip)
             {
                 nextSkip = now + TimeSpan.FromSeconds(1);
@@ -188,6 +213,15 @@ public sealed unsafe class WorkshopTurnInStepRun : WorkshopStationRun
         // The server is still applying the phase for a moment after the cutscene ends.
         Reopen(now, TimeSpan.FromSeconds(3));
         return StepOutcome.Running;
+    }
+
+    private void CountAdvance()
+    {
+        advancePending = false;
+        phasesAdvanced++;
+        stuckCycles = 0;
+        prepFailed.Clear();
+        prepRetried.Clear();
     }
 
     /// <summary>
@@ -210,8 +244,8 @@ public sealed unsafe class WorkshopTurnInStepRun : WorkshopStationRun
         if (Strings.ConfirmCollect.IsMatch(prompt))
         {
             Answer(true);
-            collected++;
             Log(LogLevel.Info, $"Collecting: {prompt}");
+            collectSince = now;
             Go(S.WaitCollected, "Collecting the finished product", now, TimeSpan.FromMilliseconds(500));
             return StepOutcome.Running;
         }
@@ -220,8 +254,25 @@ public sealed unsafe class WorkshopTurnInStepRun : WorkshopStationRun
 
     private StepOutcome TickWaitCollected(DateTime now)
     {
-        if (Screens.YesNoPrompt() != null || IsBusy()) return StepOutcome.Running;
-        return Finish(Summary(null));
+        if (Screens.YesNoPrompt() != null) return StepOutcome.Running;
+        // Confirmed by the product arriving in the bags, or the menu no longer offering it. The menu being up keeps the
+        // character "busy", so that doesn't hold this up.
+        var arrived = resultItemId != 0 && StackPrep.Total(resultItemId) > collectBaseline;
+        var offersCollect = Screens.StationMenu() is { } menu && menu.Any(Strings.MenuCollect.IsMatch);
+        if (arrived)
+        {
+            collected++;
+            return Finish(Summary(null), anyWarning);
+        }
+        if (!offersCollect && IsBusy()) return StepOutcome.Running;
+        if (now - collectSince < CollectSettle) return StepOutcome.Running; // the item may take a moment to land
+        if (offersCollect)
+        {
+            anyWarning = true;
+            return Finish(Summary("Couldn't collect the finished product: the game still offers it. Are the bags full?"), true);
+        }
+        collected++; // the menu no longer offers it (the bag count can't be checked, or the item went elsewhere)
+        return Finish(Summary(null), anyWarning);
     }
 
     private StepOutcome Unexpected(string prompt)
@@ -243,10 +294,12 @@ public sealed unsafe class WorkshopTurnInStepRun : WorkshopStationRun
         }
         var state = WorkshopScreens.ReadState(material);
         if (state == null || state.ResultItemId == 0) return StepOutcome.Running; // not filled in yet; the deadline covers a broken layout
-        projectName ??= ItemName(state.ResultItemId);
+        resultItemId = state.ResultItemId;
+        if (string.IsNullOrEmpty(projectName)) projectName = ItemName(state.ResultItemId);
 
         if (state.PhaseComplete)
         {
+            phaseSeenComplete = true;
             material->Close(true);
             Reopen(now, TimeSpan.FromSeconds(1));
             Status = "Phase complete, opening the fabrication station";
@@ -273,11 +326,14 @@ public sealed unsafe class WorkshopTurnInStepRun : WorkshopStationRun
                 return StepOutcome.Running;
             }
             material->Close(true);
-            return Finish(Summary(DescribeMissing(state)));
+            var missing = DescribeMissing(state);
+            return Finish(Summary(missing), missing != null || anyWarning);
         }
 
         Log(LogLevel.Info, $"Handing in {next.CountPerStep}x {next.Name} ({next.StepsComplete + 1} of {next.StepsTotal})");
         contributing = next;
+        phaseSeenComplete = false;
+        stuckCycles = 0;
         WorkshopScreens.Contribute(material, next.Index, next.CountPerStep);
         Go(S.WaitRequest, $"Handing in {next.CountPerStep}x {next.Name}", now);
         return StepOutcome.Running;
@@ -358,14 +414,30 @@ public sealed unsafe class WorkshopTurnInStepRun : WorkshopStationRun
     private StepOutcome TickPrep(DateTime now)
     {
         if (prep == null) return Fail("Merging stacks went wrong (no preparation was set up).");
+        if (prepClosing)
+        {
+            // The merge's own menu or prompt may take a moment to close: the station mustn't be opened over it.
+            if (prep.Closing(now) != null && now < prepDeadline + TimeSpan.FromSeconds(10)) return StepOutcome.Running;
+            prepClosing = false;
+            Reopen(now, TimeSpan.FromSeconds(1));
+            return StepOutcome.Running;
+        }
         if (!prepBegun)
         {
-            // Nothing of the station may be up over the inventory: wait for the material window to be gone.
+            // Nothing of the station may be up over the inventory, and the character must be free to move items: wait
+            // for the windows to be gone and for no event, prompt or cutscene to be going.
             if (Screens.OpenWindow() != null)
             {
                 Screens.CloseAllNow();
                 continueAt = now + TimeSpan.FromMilliseconds(400);
                 if (now > prepDeadline) return PrepFinished(now, false, "the station's windows wouldn't close");
+                return StepOutcome.Running;
+            }
+            if (IsBusy() || AnyDialogOpen())
+            {
+                continueAt = now + TimeSpan.FromMilliseconds(250);
+                Status = $"Waiting to merge stacks of {prepName}";
+                if (now > prepDeadline) return PrepFinished(now, false, "the character stayed busy");
                 return StepOutcome.Running;
             }
             prep.Begin(prepItem, pendingNeed);
@@ -392,12 +464,23 @@ public sealed unsafe class WorkshopTurnInStepRun : WorkshopStationRun
         prepBegun = false;
         if (!ok)
         {
-            var reason = why ?? "it didn't work";
+            // The messages end in a full stop of their own; they're set into sentences here.
+            var reason = (why ?? "it didn't work").Trim().TrimEnd('.', ' ');
+            // The game can refuse a move or lag behind the bags: try once more before giving up on this material.
+            if (prepRetried.Add(prepItem) && now < prepDeadline - TimeSpan.FromSeconds(20))
+            {
+                Log(LogLevel.Info, $"Merging the stacks of {prepName} didn't work ({reason}); trying once more.");
+                prep?.Abort();
+                prep = makePrep();
+                continueAt = now + TimeSpan.FromSeconds(1);
+                return StepOutcome.Running;
+            }
             Log(LogLevel.Warning, $"Couldn't merge the stacks of {prepName}: {reason}. Skipping it for this phase.");
             prepFailed[prepItem] = reason;
+            anyWarning = true;
         }
-        // Reopen the station: the material window was closed for the merge.
-        Reopen(now, TimeSpan.FromSeconds(1));
+        // Reopen the station once the merge's own windows are gone: the material window was closed for the merge.
+        prepClosing = true;
         return StepOutcome.Running;
     }
 

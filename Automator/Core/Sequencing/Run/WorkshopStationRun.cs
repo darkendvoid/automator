@@ -26,6 +26,15 @@ public abstract unsafe class WorkshopStationRun : IStepRun
     /// <summary>How close to the station the game lets the character interact with it.</summary>
     private const float InteractRange = 4.5f;
 
+    /// <summary>The longest a pause waits for the workshop windows to be gone.</summary>
+    private static readonly TimeSpan SettleLimit = TimeSpan.FromSeconds(10);
+
+    /// <summary>How long nothing of the workshop must have been open for a pause to be at rest.</summary>
+    private static readonly TimeSpan SettleClear = TimeSpan.FromSeconds(1);
+
+    /// <summary>The longest the station may stay busy (an event, a cutscene) while it's being opened.</summary>
+    private static readonly TimeSpan BusyCap = TimeSpan.FromMinutes(3);
+
     /// <summary>Walk until this close, a little inside <see cref="InteractRange"/> so a small drift doesn't undo it.</summary>
     private const float WalkedRange = 3.5f;
 
@@ -59,7 +68,13 @@ public abstract unsafe class WorkshopStationRun : IStepRun
     private int interactTries;
     private bool failed;
     private bool finished;
+    private StepOutcome finishOutcome = StepOutcome.Done;
     private bool paused;
+    private bool settling;
+    private DateTime settleSince;
+    private DateTime? settleClearSince;
+    private DateTime? busySince;
+    private DateTime nextSkip;
 
     protected readonly WorkshopScreens Screens;
     protected readonly Action<LogLevel, string> Log;
@@ -97,6 +112,12 @@ public abstract unsafe class WorkshopStationRun : IStepRun
     /// <summary>A pause or stop: drop anything of the step's own that's in flight.</summary>
     protected virtual void OnInterrupted() { }
 
+    /// <summary>
+    /// Anything of the step's own (the merge's context menu or prompt) still closing, as text, or null once none is.
+    /// Called every frame while pausing and after a stop or finish.
+    /// </summary>
+    protected virtual string? StillClosing(DateTime now) => null;
+
     // ---- IStepRun --------------------------------------------------------------------------------------------
 
     public void Start(DateTime now)
@@ -104,6 +125,8 @@ public abstract unsafe class WorkshopStationRun : IStepRun
         failed = false;
         finished = false;
         paused = false;
+        settling = false;
+        Screens.CancelExit(); // a previous step's windows are long closed; its exit mustn't shut this one's
         Now = now;
         BeginTrip(now);
     }
@@ -112,6 +135,7 @@ public abstract unsafe class WorkshopStationRun : IStepRun
     {
         interactTries = 0;
         meshSince = null;
+        busySince = null;
         if (Screens.InWorkshop)
         {
             Enter(Phase.Walk, now);
@@ -127,7 +151,7 @@ public abstract unsafe class WorkshopStationRun : IStepRun
     {
         Now = now;
         if (failed) return StepOutcome.Failed;
-        if (finished) return StepOutcome.Done;
+        if (finished) return finishOutcome;
 
         if (phase == Phase.Travel)
         {
@@ -166,17 +190,35 @@ public abstract unsafe class WorkshopStationRun : IStepRun
         vnavmesh.StopMoving();
         OnInterrupted();
         Screens.CloseAllNow();
+        settling = true;
+        settleSince = DateTime.Now;
+        settleClearSince = null;
     }
 
+    /// <summary>
+    /// The controller asks every frame for as long as the pause lasts. Closes the workshop windows until none has been
+    /// up for a second (or ten seconds have passed), then reports at rest: closing them for the whole pause would
+    /// fight anything the user opens meanwhile.
+    /// </summary>
     public string? Pausing(DateTime now)
     {
         if (phase == Phase.Travel) return travel.Pausing(now);
-        return Screens.Close(now);
+        if (!settling) return null;
+        var open = Screens.Close(now) ?? StillClosing(now);
+        if (open != null) settleClearSince = null;
+        else settleClearSince ??= now;
+        if (now - settleSince > SettleLimit || (settleClearSince is { } since && now - since >= SettleClear))
+        {
+            settling = false;
+            return null;
+        }
+        return open != null ? $"closing {open}" : "making sure the workshop windows are closed";
     }
 
     public void Resume(DateTime now)
     {
         paused = false;
+        settling = false;
         Now = now;
         if (phase == Phase.Travel)
         {
@@ -193,7 +235,7 @@ public abstract unsafe class WorkshopStationRun : IStepRun
         if (phase == Phase.Travel) travel.Stop();
         vnavmesh.StopMoving();
         OnInterrupted();
-        Screens.CloseAllNow();
+        Screens.BeginExit(StillClosing);
     }
 
     // ---- Walking to the station ------------------------------------------------------------------------------
@@ -208,7 +250,8 @@ public abstract unsafe class WorkshopStationRun : IStepRun
             Status = "Looking for the fabrication station";
             return now - phaseSince > FindTimeout ? Fail("Couldn't find the fabrication station in the workshop.") : StepOutcome.Running;
         }
-        if (distance <= WalkedRange)
+        // Close enough, or stopped within the game's interact range (vnavmesh may end its walk a little short of the target).
+        if (distance <= WalkedRange || (distance <= InteractRange && !vnavmesh.Moving))
         {
             vnavmesh.StopMoving();
             Enter(Phase.Interact, now);
@@ -246,9 +289,19 @@ public abstract unsafe class WorkshopStationRun : IStepRun
             EnterStation(true, now);
             return StepOutcome.Running;
         }
-        if (BusyConditions.Any(c => condition[c]) || AnyDialogOpen())
+        if (IsBusy())
         {
-            // An event or window is clearing; give it time, but not forever.
+            // An event or cutscene (the phase cutscene, after resuming) is going: skip it if it can be, and keep waiting
+            // for it, but not forever.
+            busySince ??= now;
+            if (now - busySince > BusyCap) return Fail("The fabrication station didn't open (the character stayed busy for over three minutes).");
+            phaseSince = now;
+            TrySkipCutscene(now);
+            return StepOutcome.Running;
+        }
+        if (AnyDialogOpen())
+        {
+            // A window is clearing; give it time, but not forever.
             if (now - phaseSince > TimeSpan.FromSeconds(40)) return Fail("The fabrication station didn't open (something else is open).");
             return StepOutcome.Running;
         }
@@ -267,8 +320,19 @@ public abstract unsafe class WorkshopStationRun : IStepRun
         return StepOutcome.Running;
     }
 
+    /// <summary>Tries to skip the cutscene that's playing (at most once a second). True when one was skipped.</summary>
+    protected bool TrySkipCutscene(DateTime now)
+    {
+        if (!condition[ConditionFlag.OccupiedInCutSceneEvent] || now < nextSkip) return false;
+        nextSkip = now + TimeSpan.FromSeconds(1);
+        if (!WorkshopScreens.TrySkipCutscene()) return false;
+        Log(LogLevel.Info, "Skipping the cutscene");
+        return true;
+    }
+
     private void EnterStation(bool materialWindowOpen, DateTime now)
     {
+        busySince = null;
         phase = Phase.Station;
         phaseSince = now;
         interactTries = 0;
@@ -340,17 +404,19 @@ public abstract unsafe class WorkshopStationRun : IStepRun
         failed = true;
         vnavmesh.StopMoving();
         OnInterrupted();
-        Screens.CloseAllNow();
+        Screens.BeginExit(StillClosing);
         return StepOutcome.Failed;
     }
 
-    protected StepOutcome Finish(string message)
+    /// <summary>Ends the step: Done, or DoneWithWarning when <paramref name="warning"/> (something wasn't done or went wrong).</summary>
+    protected StepOutcome Finish(string message, bool warning = false)
     {
         Message = message;
         finished = true;
+        finishOutcome = warning ? StepOutcome.DoneWithWarning : StepOutcome.Done;
         OnInterrupted();
-        Screens.CloseAllNow();
-        return StepOutcome.Done;
+        Screens.BeginExit(StillClosing);
+        return finishOutcome;
     }
 
     private void Enter(Phase next, DateTime now)
@@ -370,7 +436,8 @@ public abstract unsafe class WorkshopStationRun : IStepRun
         foreach (var o in objects)
         {
             if (o.ObjectKind != ObjectKind.EventObj || !WorkshopScreens.StationIds.Contains(o.BaseId)) continue;
-            var d = Vector3.Distance(me.Position, o.Position);
+            // Flat distance, as the game measures interacting (a station on a platform is a little above or below).
+            var d = Vector2.Distance(new Vector2(me.Position.X, me.Position.Z), new Vector2(o.Position.X, o.Position.Z));
             if (d >= distance) continue;
             distance = d;
             best = o;
