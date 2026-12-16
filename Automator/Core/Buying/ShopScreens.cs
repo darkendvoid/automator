@@ -29,13 +29,16 @@ public sealed class BuyEntry
     /// <summary>The market board (Settings: which city, home world or the cheapest world of the data center).</summary>
     public const string MarketVendor = "market";
 
+    /// <summary>The housing Material Supplier's item exchange (the supplier in the FC house's ward), for items it trades for others.</summary>
+    public const string ExchangeVendor = "exchange";
+
     public Guid Id { get; set; } = Guid.NewGuid();
     public uint ItemId { get; set; }
     public string? ItemName { get; set; }
 
     /// <summary>
     /// Who to buy from: <see cref="AutoVendor"/>, <see cref="HouseVendor"/> (staff in the FC house),
-    /// <see cref="GcVendor"/>, <see cref="ScripVendor"/>, or a <see cref="VendorSpot.Key"/> (a gil vendor, or a
+    /// <see cref="GcVendor"/>, <see cref="ScripVendor"/>, <see cref="ExchangeVendor"/>, or a <see cref="VendorSpot.Key"/> (a gil vendor, or a
     /// scrip exchange).
     /// </summary>
     public string Vendor { get; set; } = AutoVendor;
@@ -90,6 +93,9 @@ public sealed unsafe class ShopScreens
     public const string QuantityDialog = "ShopExchangeCurrencyDialog";
 
     public const string ItemDialog = "ShopExchangeItemDialog";
+
+    /// <summary>The window of an item-for-item exchange (a SpecialShop whose costs are items): the Material Supplier's.</summary>
+    public const string ExchangeWindow = "ShopExchangeItem";
 
     /// <summary>
     /// Node ids of the Grand Company exchange's tabs: the rank tabs (one per tier) and the category tabs, which
@@ -245,6 +251,34 @@ public sealed unsafe class ShopScreens
             new AtkValue { Type = AtkValueType.UInt, UInt = (uint)row },
             new AtkValue { Type = AtkValueType.UInt, UInt = (uint)Math.Max(1, quantity) },
         ]);
+
+    // ------------------------------------------------------------ item exchange (Material Supplier)
+
+    public AtkUnitBase* ExchangeItem() => ui.Ready(ExchangeWindow);
+
+    /// <summary>
+    /// The row of an offer's item in the exchange window, or -1 when the window doesn't list it. The window's own
+    /// values are read first: the items it gives appear among them in row order (the receive item ids of the shop),
+    /// so the item's place among those is its row, which also copes with rows the character hasn't unlocked.
+    /// When none of the shop's items can be found in the values the game data's row is used.
+    /// </summary>
+    public static int ExchangeRow(AtkUnitBase* addon, ExchangeOffer offer)
+    {
+        var seen = new List<uint>();
+        for (var i = 0; i < addon->AtkValuesCount && i < 600; i++)
+        {
+            var v = addon->AtkValues[i];
+            if (v.Type is not (AtkValueType.Int or AtkValueType.UInt)) continue;
+            var id = v.Type == AtkValueType.Int ? (uint)v.Int : v.UInt;
+            if (offer.ShopItems.Contains(id) && !seen.Contains(id)) seen.Add(id);
+        }
+        if (seen.Count == 0) return offer.Row;
+        return seen.IndexOf(offer.ReceiveItem);
+    }
+
+    /// <summary>Trades for a row of the exchange window, <paramref name="quantity"/> times.</summary>
+    public static void BuyExchange(AtkUnitBase* addon, int row, int quantity)
+        => GameUi.Fire(addon, 0, row, Math.Max(1, quantity));
 
     // ------------------------------------------------------------ exchange dialogs
 
@@ -430,7 +464,7 @@ public sealed unsafe class ShopScreens
             GameUi.Fire(addon, 1);
             return Acted(now, "answering No");
         }
-        foreach (var name in (string[])[QuantityDialog, ItemDialog, "Shop", ScripWindow, "CollectablesShop", "ItemHistory", "ItemSearchResult", "ItemSearch"])
+        foreach (var name in (string[])[QuantityDialog, ItemDialog, "Shop", ExchangeWindow, ScripWindow, "CollectablesShop", "ItemHistory", "ItemSearchResult", "ItemSearch"])
         {
             addon = ui.Ready(name);
             if (addon == null) continue;
@@ -462,7 +496,7 @@ public sealed unsafe class ShopScreens
     /// <summary>The NPC, shop and market board windows <see cref="Leave"/> closes.</summary>
     private static readonly string[] NpcWindows =
     [
-        "SelectYesno", QuantityDialog, ItemDialog, "Shop", ScripWindow, "CollectablesShop", "ItemHistory",
+        "SelectYesno", QuantityDialog, ItemDialog, "Shop", ExchangeWindow, ScripWindow, "CollectablesShop", "ItemHistory",
         "ItemSearchResult", "ItemSearch", SealWindow, "SelectIconString", "SelectString", "Talk",
     ];
 

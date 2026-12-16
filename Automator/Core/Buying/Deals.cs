@@ -4,7 +4,10 @@ using Lumina.Excel.Sheets;
 
 namespace Automator.Core.Buying;
 
-/// <summary>What a Buy row pays: in what (gil, seals or a scrip), how much each, and how much the character has.</summary>
+/// <summary>
+/// What a Buy row pays: in what (gil, seals or a scrip; for an item exchange, the first item handed in), how much
+/// each, and how much the character has.
+/// </summary>
 public sealed record Deal(VendorKind Kind, long Each, uint PerPurchase, uint CurrencyItem, string Currency)
 {
     /// <summary>How much of the currency the character has now. Game thread only.</summary>
@@ -12,6 +15,7 @@ public sealed record Deal(VendorKind Kind, long Each, uint PerPurchase, uint Cur
     {
         VendorKind.Gil or VendorKind.Market => ShopScreens.Gil(),
         VendorKind.Seals => Currencies.Seals(),
+        VendorKind.Exchange => ShopScreens.Count(CurrencyItem),
         _ => Currencies.Count(CurrencyItem),
     };
 
@@ -28,8 +32,9 @@ public sealed class Deals
 
     /// <summary>
     /// The kind of vendor a row goes to: a gil vendor (or the FC house), the Grand Company's quartermaster, or a
-    /// scrip exchange, or the market board. Auto prefers gil, then seals (when the character's own Grand Company
-    /// trades it), then scrips, then the market board. Null when none of them can sell it to this character, with why.
+    /// scrip exchange, the market board, or the Material Supplier's item exchange. Auto prefers gil, then seals (when
+    /// the character's own Grand Company trades it), then scrips, then the market board, and the item exchange last
+    /// (it spends other items, so it's only picked when nothing else can supply the item, as with submersible frames). Null when none of them can sell it to this character, with why.
     /// </summary>
     public static VendorKind? KindFor(BuyEntry entry, BuyableItem item, out string? whyNot)
     {
@@ -39,6 +44,12 @@ public sealed class Deals
         {
             if (item.Marketable) return VendorKind.Market;
             whyNot = "it can't be bought on the market board";
+            return null;
+        }
+        if (vendor == BuyEntry.ExchangeVendor)
+        {
+            if (item.ForExchange) return VendorKind.Exchange;
+            whyNot = "no item exchange gives it";
             return null;
         }
         if (vendor == BuyEntry.GcVendor)
@@ -60,6 +71,7 @@ public sealed class Deals
         if (SealOffer(item, out var sealsWhy) != null) return VendorKind.Seals;
         if (item.ForScrips) return VendorKind.Scrip;
         if (item.Marketable) return VendorKind.Market;
+        if (item.ForExchange) return VendorKind.Exchange;
         whyNot = sealsWhy ?? "nothing Buy can reach sells it";
         return null;
     }
@@ -101,6 +113,9 @@ public sealed class Deals
             case VendorKind.Market:
                 // Each: the row's max price (0 when it follows the average; see MarketStepRun).
                 return new Deal(VendorKind.Market, entry.MaxPrice, 1, 1, "gil");
+            case VendorKind.Exchange:
+                var cost = item.Exchange!.Costs[0];
+                return new Deal(VendorKind.Exchange, cost.Count, (uint)Math.Max(1, item.Exchange.ReceiveCount), cost.ItemId, cost.Name);
             default:
                 return null;
         }

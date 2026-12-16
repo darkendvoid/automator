@@ -50,6 +50,10 @@ public static class DestinationText
 /// <summary>Where in the Free Company house the character is.</summary>
 public static unsafe class HouseState
 {
+    /// <summary>Out in a housing district's ward (not inside a house or the workshop).</summary>
+    public static bool InHousingDistrict(IClientState clientState)
+        => LifestreamIpc.HousingDistricts.Contains(clientState.TerritoryType);
+
     public static bool InWorkshop(IClientState clientState)
     {
         var housing = HousingManager.Instance();
@@ -76,6 +80,18 @@ public sealed record Trip(string Name, Func<bool> Go, Func<bool> IsThere, Func<s
     /// For the FC House that's the first half (already in the house counts as there too); stepping out of the
     /// workshop into the house is <see cref="LeaveWorkshopRun"/>.
     /// </summary>
+    /// <summary>
+    /// Out in the ward of the FC house, at its aetheryte (Lifestream's FC shortcut with house entering switched off).
+    /// Already standing in a housing district counts as there: every ward has the same Material Supplier, so
+    /// nothing is gained by teleporting to the FC house's own ward, and a character without an FC house can still
+    /// use it by standing in any ward first.
+    /// </summary>
+    public static Trip ToFcWard(LifestreamIpc lifestream, IClientState clientState)
+        => new("the FC house's ward", () => lifestream.TeleportToFcWard(), () => HouseState.InHousingDistrict(clientState),
+            () => lifestream.HasFreeCompanyHouse == false
+                ? "this character's Free Company has no house (stand in any housing ward to use the Material Supplier there)."
+                : null);
+
     public static Trip To(Destination destination, LifestreamIpc lifestream, IClientState clientState)
     {
         string? NoHouse() => lifestream.HasFreeCompanyHouse == false

@@ -306,6 +306,7 @@ public sealed class BuyTab : ITab
             BuyEntry.GcVendor => "Grand Company (seals)",
             BuyEntry.ScripVendor => "Scrip exchange (nearest)",
             BuyEntry.MarketVendor => "Market board",
+            BuyEntry.ExchangeVendor => item.Exchange is { } ex ? $"Material Supplier (exchange: {ex.CostText} each)" : "Material Supplier (exchange)",
             _ => spot == null ? "(vendor gone: pick again)" : spot.Kind == VendorKind.Scrip ? $"Scrip exchange: {spot.Label}" : spot.Label,
         };
         using var combo = ImRaii.Combo("##vendor", preview, ImGuiComboFlags.HeightLarge);
@@ -323,11 +324,16 @@ public sealed class BuyTab : ITab
 
         Option(BuyEntry.AutoVendor, "Auto",
             "For gil if an NPC sells it so (the FC house's staff, else a vendor in this zone, else the one nearest an attuned aetheryte); " +
-            "else for seals at your Grand Company; else for scrips at the nearest scrip exchange; else on the market board.");
+            "else for seals at your Grand Company; else for scrips at the nearest scrip exchange; else on the market board; " +
+            "else (submersible frames, say) by handing in other items at the Material Supplier's exchange.");
         if (item.Marketable)
             Option(BuyEntry.MarketVendor, "Market board",
                 $"The market board in {Cities.Name(Config.MarketCity)}, " +
                 (Config.MarketCrossWorld ? "on whichever world of your data center is cheapest (Settings)." : "on your home world (Settings)."));
+        if (item.ForExchange)
+            Option(BuyEntry.ExchangeVendor, $"Material Supplier (exchange: {item.Exchange!.CostText} each)",
+                $"The housing Material Supplier's \"{item.Exchange.ShopName}\" exchange: hands in {item.Exchange.CostText} from the bags for each. " +
+                "Buy goes to the ward of the FC house (or uses the supplier where you stand, in a housing district) and walks to it.");
         if (item.AtHouse)
             Option(BuyEntry.HouseVendor, "FC House", "House staff (a junkmonger, say) sell it: Buy goes into the FC house.");
         if (item.Seals.Count > 0)
@@ -372,6 +378,7 @@ public sealed class BuyTab : ITab
             VendorKind.Seals => $"{Currencies.GrandCompanyName(Currencies.GrandCompany())} seals. You have {have:N0}.",
             VendorKind.Scrip => $"{deal.Currency}. You have {have:N0}" + (Currencies.Max(deal.CurrencyItem) is > 0 and var max ? $" of {max:N0}." : "."),
             VendorKind.Market => $"Gil. You have {have:N0}.",
+            VendorKind.Exchange => $"Handed in at the Material Supplier's exchange: {item.Exchange?.CostText} each, from the bags. You have {have:N0} {deal.Currency}.",
             _ => $"Gil. You have {have:N0}.",
         };
         if (deal.PerPurchase > 1) tip += $"\nEach purchase gives {deal.PerPurchase}.";

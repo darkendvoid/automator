@@ -23,17 +23,37 @@ public sealed record AetherPoint(uint AetheryteId, uint MainId, uint PlaceNameId
 
 /// <summary>
 /// What a vendor takes: gil (a Shop), Grand Company seals (a quartermaster) or scrips (a scrip exchange); or a
-/// collectable appraiser, who takes collectables for scrips.
+/// collectable appraiser, who takes collectables for scrips; or the housing Material Supplier's item-for-item
+/// exchange (<see cref="Exchange"/>: one item handed in for another, no currency).
 /// </summary>
-public enum VendorKind { Gil, Seals, Scrip, Appraiser, Market, Bell }
+public enum VendorKind { Gil, Seals, Scrip, Appraiser, Market, Bell, Exchange }
 
 /// <summary>A vendor NPC standing at a fixed spot in a zone, with the aetherytes and shards of that zone.</summary>
 public sealed record VendorSpot(VendorKind Kind, uint NpcId, string NpcName, uint Territory, string Zone, Vector3 Position, IReadOnlyList<AetherPoint> Points)
 {
     /// <summary>How a Buy row names this vendor (see <see cref="BuyEntry.Vendor"/>).</summary>
-    public string Key => $"{Kind switch { VendorKind.Scrip => "scrip", VendorKind.Seals => "gc", VendorKind.Appraiser => "appraiser", VendorKind.Market => "board", VendorKind.Bell => "bell", _ => "npc" }}:{NpcId}:{Territory}";
+    public string Key => $"{Kind switch { VendorKind.Scrip => "scrip", VendorKind.Seals => "gc", VendorKind.Appraiser => "appraiser", VendorKind.Market => "board", VendorKind.Bell => "bell", VendorKind.Exchange => "exchange", _ => "npc" }}:{NpcId}:{Territory}";
 
     public string Label => $"{NpcName} ({Zone})";
+}
+
+/// <summary>What an item exchange asks for one trade: how many of which item.</summary>
+public sealed record ExchangeCost(uint ItemId, string Name, int Count);
+
+/// <summary>
+/// One row of an item-for-item exchange (a SpecialShop whose costs are items, such as the Material Supplier's
+/// "Submersible Frames"): what one trade gives and costs, which shop it is, and where it sits in the window.
+/// </summary>
+/// <param name="ShopId">The SpecialShop row.</param>
+/// <param name="ShopName">The shop's name, which is also its entry in the supplier's menu.</param>
+/// <param name="ShopOrdinal">Which of the supplier's shops it is (0 is the first shop the NPC opens): the menu entry's place when the name doesn't match.</param>
+/// <param name="Row">The row's place in the window by the game data (empty rows left out); the window's own list wins when it can be read.</param>
+/// <param name="ShopItems">Everything the shop gives, to find a row in the window by its item.</param>
+public sealed record ExchangeOffer(uint ShopId, string ShopName, int ShopOrdinal, int Row, uint ReceiveItem, int ReceiveCount,
+    IReadOnlyList<ExchangeCost> Costs, IReadOnlySet<uint> ShopItems)
+{
+    /// <summary>"1 Shark-class Bow", "2 Althyk Lavender and 1 Voidrake".</summary>
+    public string CostText => string.Join(" and ", Costs.Select(c => $"{c.Count:N0} {c.Name}"));
 }
 
 /// <summary>An item a Grand Company's quartermaster trades for seals, and where it is in the exchange window.</summary>
@@ -111,8 +131,16 @@ public sealed class BuyableItem
     /// <summary>It can be bought on the market board (it has a market category and can be traded).</summary>
     public bool Marketable { get; init; }
 
-    /// <summary>Some NPC sells it, for gil, seals or scrips.</summary>
-    public bool FromNpc => ForGil || Seals.Count > 0 || ForScrips;
+    /// <summary>The item-for-item exchange (the Material Supplier's) that gives it, or null.</summary>
+    public ExchangeOffer? Exchange { get; init; }
+
+    /// <summary>The Material Suppliers (one per housing district, main division and subdivision) that open it.</summary>
+    public IReadOnlyList<VendorSpot> ExchangeSpots { get; init; } = [];
+
+    /// <summary>Some NPC sells it, for gil, seals or scrips, or trades it for other items.</summary>
+    public bool FromNpc => ForGil || Seals.Count > 0 || ForScrips || ForExchange;
+
+    public bool ForExchange => Exchange != null && ExchangeSpots.Count > 0;
 
     public bool AtHouse => HouseNpcs.Count > 0;
 
@@ -124,7 +152,14 @@ public sealed class BuyableItem
     public BuyableItem WithMarket() => new()
     {
         ItemId = ItemId, Name = Name, Price = Price, StackSize = StackSize, Spots = Spots, HouseNpcs = HouseNpcs,
-        Seals = Seals, Scrip = Scrip, ScripSpots = ScripSpots, Marketable = true,
+        Seals = Seals, Scrip = Scrip, ScripSpots = ScripSpots, Marketable = true, Exchange = Exchange, ExchangeSpots = ExchangeSpots,
+    };
+
+    /// <summary>The same item, marked as given by an item exchange too.</summary>
+    public BuyableItem WithExchange(ExchangeOffer offer, IReadOnlyList<VendorSpot> spots) => new()
+    {
+        ItemId = ItemId, Name = Name, Price = Price, StackSize = StackSize, Spots = Spots, HouseNpcs = HouseNpcs,
+        Seals = Seals, Scrip = Scrip, ScripSpots = ScripSpots, Marketable = Marketable, Exchange = offer, ExchangeSpots = spots,
     };
 }
 
@@ -156,7 +191,7 @@ public sealed class VendorCatalog
     // so it's kept in a file keyed by the game data's version and read back on later loads.
 
     /// <summary>Bump when what the layout scans find changes, so old caches are thrown away.</summary>
-    private const int LayoutCacheFormat = 2;
+    private const int LayoutCacheFormat = 3;
 
     private readonly FileInfo? cacheFile;
     private LayoutCache? layoutCache;
@@ -252,6 +287,11 @@ public sealed class VendorCatalog
         /// <summary>Market boards in the cities (not the housing districts').</summary>
         public List<VendorSpot> MarketBoards { get; } = new();
         public List<VendorSpot> Bells { get; } = new();
+
+        /// <summary>The Material Suppliers (ENpc rows) and what their item exchanges give, by item.</summary>
+        public HashSet<uint> Suppliers { get; } = new();
+        public Dictionary<uint, ExchangeOffer> Exchanges { get; } = new();
+        public List<VendorSpot> SupplierSpots { get; } = new();
     }
 
     /// <summary>False until built; the first call starts building.</summary>
@@ -352,13 +392,15 @@ public sealed class VendorCatalog
             BuildShops(built);
             BuildExchanges(built);
             BuildCollectables(built);
+            BuildSupplierExchanges(built);
             var vendors = built.NpcShops.Keys.Concat(built.ScripNpcs.Keys).Concat(built.Quartermasters.Values)
-                .Concat(built.AppraiserNpcs.Keys).ToHashSet();
+                .Concat(built.AppraiserNpcs.Keys).Concat(built.Suppliers).ToHashSet();
             var positions = BuildPositions(vendors);
             BuildPoints(built);
             BuildItems(built, positions);
             if (layoutCacheDirty) SaveLayoutCache(layoutCache);
             log.Information($"Collectables: {built.Collectables.Count} taken by {built.Appraisers.Count} appraisers");
+            log.Information($"Material Supplier exchanges: {built.Exchanges.Count} items from {built.Suppliers.Count} NPCs, {built.SupplierSpots.Count} spots");
             log.Information($"Game data read in {timer.Elapsed.TotalSeconds:0.0}s ({(fromCache ? "zone layouts from the cache" : "zone layouts scanned and cached")})");
             log.Information($"Vendor catalog: {built.Items.Count} items ({built.Items.Values.Count(i => i.Seals.Count > 0)} for seals, " +
                             $"{built.Items.Values.Count(i => i.ForScrips)} for scrips) from {vendors.Count} NPCs, {built.Points.Count} aetherytes and shards");
@@ -414,6 +456,60 @@ public sealed class VendorCatalog
                 Collect(r, [], 0, shops);
             }
             if (shops is { Count: > 0 }) built.NpcShops[npc.RowId] = shops;
+        }
+    }
+
+    /// <summary>The housing Material Suppliers' item-for-item exchange: the SpecialShop that gives submersible frames.</summary>
+    private const uint SubmersibleFramesShop = 1769994;
+
+    /// <summary>
+    /// The Material Suppliers (the NPCs that open the "Submersible Frames" SpecialShop, one in each housing district)
+    /// and every item-for-item exchange they open: each SpecialShop among their data whose costs are items. A row
+    /// that gives several things, or takes none, or asks for something that isn't an item in the bags, is left out.
+    /// Other NPCs' special shops are not read.
+    /// </summary>
+    private void BuildSupplierExchanges(Built built)
+    {
+        var specials = data.GetExcelSheet<SpecialShop>();
+        var items = data.GetExcelSheet<Item>();
+        foreach (var npc in data.GetExcelSheet<ENpcBase>())
+        {
+            if (!npc.ENpcData.Any(r => r.RowId == SubmersibleFramesShop)) continue;
+            built.Suppliers.Add(npc.RowId);
+            var ordinal = 0;
+            foreach (var r in npc.ENpcData)
+            {
+                if (r.RowId == 0) continue;
+                var isShop = r.Is<GilShop>() || r.Is<SpecialShop>();
+                if (!isShop) continue;
+                var place = ordinal++;
+                if (!r.Is<SpecialShop>() || !specials.TryGetRow(r.RowId, out var shop) || shop.UseCurrencyType != 2) continue;
+                var shopName = Clean(shop.Name.ExtractText());
+                var all = new HashSet<uint>();
+                foreach (var e in shop.Item)
+                    if (e.ReceiveItems[0].Item.RowId != 0) all.Add(e.ReceiveItems[0].Item.RowId);
+
+                var row = 0;
+                foreach (var e in shop.Item)
+                {
+                    var receive = e.ReceiveItems[0];
+                    if (receive.Item.RowId == 0) continue;
+                    var at = row++;
+                    if (e.ReceiveItems[1].Item.RowId != 0 || receive.ReceiveCount == 0) continue;
+                    var costs = new List<ExchangeCost>();
+                    var ok = true;
+                    foreach (var c in e.ItemCosts)
+                    {
+                        if (c.ItemCost.RowId == 0 || c.CurrencyCost == 0) continue;
+                        var name = Clean(items.GetRowOrDefault(c.ItemCost.RowId)?.Name.ExtractText());
+                        if (name.Length == 0) ok = false;
+                        costs.Add(new ExchangeCost(c.ItemCost.RowId, name, (int)c.CurrencyCost));
+                    }
+                    if (!ok || costs.Count == 0) continue;
+                    built.Exchanges.TryAdd(receive.Item.RowId,
+                        new ExchangeOffer(r.RowId, shopName, place, at, receive.Item.RowId, (int)receive.ReceiveCount, costs, all));
+                }
+            }
         }
     }
 
@@ -723,6 +819,38 @@ public sealed class VendorCatalog
         }
 
         static bool Marketable(Item row) => row.ItemSearchCategory.RowId != 0 && !row.IsUntradable;
+
+        // The Material Suppliers (each housing district has one in its main division and one in its subdivision, in
+        // every ward) and what their exchanges give. Housing districts have no aetheryte of the usual kind: the way
+        // there is the FC house's ward, so the spots need none.
+        foreach (var npc in built.Suppliers)
+        {
+            if (!positions.TryGetValue(npc, out var places)) continue;
+            var npcName = Capitalise(Clean(residents.GetRowOrDefault(npc)?.Singular.ExtractText()));
+            foreach (var (territory, pos) in places)
+            {
+                var zone = Clean(territories.GetRowOrDefault(territory)?.PlaceName.ValueNullable?.Name.ExtractText());
+                built.SupplierSpots.Add(new VendorSpot(VendorKind.Exchange, npc, npcName.Length > 0 ? npcName : "Material supplier", territory, zone, pos,
+                    pointsByTerritory.GetValueOrDefault(territory) ?? []));
+            }
+        }
+        if (built.SupplierSpots.Count > 0)
+        {
+            foreach (var (itemId, offer) in built.Exchanges)
+            {
+                if (!itemSheet.TryGetRow(itemId, out var row)) continue;
+                var name = Clean(row.Name.ExtractText());
+                if (name.Length == 0) continue;
+                built.Items[itemId] = built.Items.TryGetValue(itemId, out var known)
+                    ? known.WithExchange(offer, built.SupplierSpots)
+                    : new BuyableItem
+                    {
+                        ItemId = itemId, Name = name, Price = 0, StackSize = (int)Math.Max(1, row.StackSize),
+                        Spots = [], HouseNpcs = new HashSet<uint>(), Seals = noSeals, ScripSpots = [], Marketable = false,
+                        Exchange = offer, ExchangeSpots = built.SupplierSpots,
+                    };
+            }
+        }
 
         // The market boards: in the cities' planlive layout (Limsa, Gridania, Ul'dah, Ishgard, Kugane), or planevent
         // and bg (the Crystarium, Old Sharlayan, Tuliyollal). The housing districts' (planmap) are left out.
