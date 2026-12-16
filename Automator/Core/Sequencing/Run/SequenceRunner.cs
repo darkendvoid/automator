@@ -567,7 +567,7 @@ public sealed class SequenceRunner : IAutomation
     private IStepRun BuyRun(AutomationController c, IReadOnlyList<BuyEntry> list)
     {
         var npc = new BuyStepRun(list, plugin.Vendors, plugin.Deals, plugin.Shops, plugin.ShopExit, plugin.Lifestream, plugin.Vnavmesh,
-            Plugin.ObjectTable, Plugin.ClientState, trip => Travel(c, trip), () => GoTo(c, Destination.FcHouse), PickedAppraiser,
+            Plugin.ObjectTable, Plugin.ClientState, trip => Travel(c, trip), () => GoTo(c, Destination.FcHouse), () => Travel(c, Trip.ToFcWard(plugin.Lifestream, Plugin.ClientState)), PickedAppraiser,
             c.Stats, c.Activity.Add);
 
         // Rows bought on the market board: after the NPC vendors.

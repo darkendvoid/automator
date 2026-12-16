@@ -14,10 +14,15 @@ public sealed class LifestreamIpc
     /// <summary>The Free Company workshop, in each housing district.</summary>
     public static readonly uint[] WorkshopTerritories = [423, 424, 425, 653, 984];
 
+    /// <summary>The housing districts' outdoor wards: Mist, the Lavender Beds, the Goblet, Shirogane, Empyreum.</summary>
+    public static readonly uint[] HousingDistricts = [339, 340, 341, 641, 979];
+
     private readonly ICallGateSubscriber<string, object> executeCommand;
     private readonly ICallGateSubscriber<bool> isBusy;
     private readonly ICallGateSubscriber<object> abort;
     private readonly ICallGateSubscriber<bool?> hasFcHouse;
+    private readonly ICallGateSubscriber<int, int?, object> propertyShortcut;
+    private readonly ICallGateSubscriber<bool> teleportToFc;
     private readonly ICallGateSubscriber<uint, byte, bool> teleport;
     private readonly ICallGateSubscriber<uint, bool> aethernetByPlaceName;
     private readonly ICallGateSubscriber<string, bool, string?, bool, int?, bool?, bool?, object> tpAndChangeWorld;
@@ -31,6 +36,8 @@ public sealed class LifestreamIpc
         isBusy = pi.GetIpcSubscriber<bool>("Lifestream.IsBusy");
         abort = pi.GetIpcSubscriber<object>("Lifestream.Abort");
         hasFcHouse = pi.GetIpcSubscriber<bool?>("Lifestream.HasFreeCompanyHouse");
+        propertyShortcut = pi.GetIpcSubscriber<int, int?, object>("Lifestream.EnqueuePropertyShortcut");
+        teleportToFc = pi.GetIpcSubscriber<bool>("Lifestream.TeleportToFC");
         teleport = pi.GetIpcSubscriber<uint, byte, bool>("Lifestream.Teleport");
         aethernetByPlaceName = pi.GetIpcSubscriber<uint, bool>("Lifestream.AethernetTeleportByPlaceNameId");
         tpAndChangeWorld = pi.GetIpcSubscriber<string, bool, string?, bool, int?, bool?, bool?, object>("Lifestream.TPAndChangeWorld");
@@ -48,6 +55,34 @@ public sealed class LifestreamIpc
         catch (Exception ex)
         {
             log.Warning("Lifestream.ExecuteCommand failed: {Message}", ex.Message);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Teleports to the FC house's ward and stops outside, at the ward's aetheryte: Lifestream's property shortcut
+    /// for the Free Company house (type 2) with the house-entering mode set to none (0). The plain FC shortcuts
+    /// (<c>/li fc</c>, <c>TeleportToFC</c>) follow the house's saved path setting instead, which may walk to the door
+    /// and go in, so they are only the fallback for a Lifestream without this IPC. False when Lifestream didn't take it.
+    /// </summary>
+    public bool TeleportToFcWard()
+    {
+        try
+        {
+            propertyShortcut.InvokeAction(2, 0);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            log.Warning("Lifestream.EnqueuePropertyShortcut failed: {Message}; using TeleportToFC instead", ex.Message);
+        }
+        try
+        {
+            return teleportToFc.InvokeFunc();
+        }
+        catch (Exception ex)
+        {
+            log.Warning("Lifestream.TeleportToFC failed: {Message}", ex.Message);
             return false;
         }
     }
