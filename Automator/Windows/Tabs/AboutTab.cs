@@ -109,9 +109,16 @@ public sealed class AboutTab : ITab
                  "list's rows that are priced in that scrip; if that can't make room, it keeps those collectables and " +
                  "carries on (or stops, per Settings).");
             Term("Grand Company Turn-in", "AutoRetainer's Expert Delivery and its seal exchange plan.");
+            Term("Start Workshop Project", "Starts the free company workshop project you pick at the fabrication station. " +
+                 "A project already under way is never touched: the step ends with a warning instead. A finished " +
+                 "product waiting at the station is collected first.");
+            Term("Workshop Turn-in", "Hands in every material it can at the fabrication station, advances the phases, " +
+                 "completes the construction and collects the finished product. When no stack holds a step's count but " +
+                 "the bags do, it merges stacks, lowering high-quality items to normal quality only when it has to.");
             Term("Sell", "Sells a Sell list through your retainers: vendor items to the retainer's vendor, then market " +
                          "items put up for sale. Collectables and gear with materia melded are never sold.");
-            Term("Buy", "Tops a Buy list up: NPC vendors first (gil, seals or scrips), then the market board.");
+            Term("Buy", "Tops a Buy list up: NPC vendors first (gil, seals or scrips), then the market board. Submersible " +
+                        "frames come from the housing Material Supplier, traded for the matching part.");
             Term("Withdraw Gil", "At a summoning bell of the Retainer Location For Buy/Sell, takes each retainer's gil above the " +
                                  "amount Settings say to leave on it. Put it before Buy in a loop so the gil keeps " +
                                  "coming back from your retainers' sales.");
