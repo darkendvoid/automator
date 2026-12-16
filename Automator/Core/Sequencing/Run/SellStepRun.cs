@@ -50,6 +50,11 @@ public sealed unsafe class SellStepRun : IStepRun
     private readonly List<SellEntry> marketQueue = new();
     private readonly HashSet<int> fullRetainers = new();
 
+    // Unique items (one per inventory): the retainers that already hold one and so can't list this entry.
+    private readonly Dictionary<SellEntry, HashSet<int>> heldBy = new();
+    private readonly Func<uint, bool> isUnique;
+    private int currentRetainer = -1;
+
     private Phase phase;
     private DateTime phaseSince;
     private DateTime nextAction;
@@ -68,7 +73,7 @@ public sealed unsafe class SellStepRun : IStepRun
     private int setTries;
 
     public SellStepRun(IReadOnlyList<SellEntry> list, IStepRun? travel, RetainerScreens screens, RetainerExit exit, GameUi ui,
-        VnavmeshIpc vnavmesh, IObjectTable objects, Func<uint, string> itemName, RunStats stats, Action<LogLevel, string> log)
+        VnavmeshIpc vnavmesh, IObjectTable objects, Func<uint, string> itemName, Func<uint, bool> isUnique, RunStats stats, Action<LogLevel, string> log)
     {
         this.list = list;
         this.travel = travel;
@@ -78,6 +83,7 @@ public sealed unsafe class SellStepRun : IStepRun
         this.vnavmesh = vnavmesh;
         this.objects = objects;
         this.itemName = itemName;
+        this.isUnique = isUnique;
         this.log = log;
         this.stats = stats;
     }
@@ -154,6 +160,7 @@ public sealed unsafe class SellStepRun : IStepRun
             return;
         }
         Plan();
+        heldBy.Clear(); // things may have moved while paused; the open retainer's inventory is checked again
         itemPhase = ItemPhase.Idle;
         if (npcQueue.Count == 0 && marketQueue.Count == 0)
         {
@@ -294,19 +301,26 @@ public sealed unsafe class SellStepRun : IStepRun
             return now - phaseSince > PhaseTimeout ? Fail("No retainers to sell through.") : StepOutcome.Running;
         var retainers = all.Where(r => r.Usable).ToList();
         if (retainers.Count == 0) retainers = all;
+        var withRoom = retainers.Where(r => r.Listings < RetainerScreens.MarketSlots && !fullRetainers.Contains(r.Index)).ToList();
         var pick = npcQueue.Count > 0
             ? retainers.FirstOrDefault()
-            : retainers.FirstOrDefault(r => r.Listings < RetainerScreens.MarketSlots && !fullRetainers.Contains(r.Index));
+            : withRoom.FirstOrDefault(r => marketQueue.Any(e => !HeldBy(e, r.Index)));
         if (pick is not { Name.Length: > 0 } chosen)
         {
-            log(LogLevel.Warning, $"Every retainer's {RetainerScreens.MarketSlots} market slots are full; not listing " +
-                                  string.Join(", ", marketQueue.Select(Name)));
+            if (withRoom.Count == 0)
+                log(LogLevel.Warning, $"Every retainer's {RetainerScreens.MarketSlots} market slots are full; not listing " +
+                                      string.Join(", ", marketQueue.Select(Name)));
+            else
+                foreach (var e in marketQueue)
+                    log(LogLevel.Warning, $"Not listing {Name(e)}: it's unique (one per inventory) and every retainer with a " +
+                                          "free market slot already has one, in its inventory or on the market");
             marketQueue.Clear();
             Enter(Phase.LeaveBell, now);
             return StepOutcome.Running;
         }
 
         retainerName = chosen.Name;
+        currentRetainer = chosen.Index;
         Status = $"Calling {retainerName}";
         GameUi.Fire(addon,
         [
@@ -365,6 +379,21 @@ public sealed unsafe class SellStepRun : IStepRun
         {
             Enter(Phase.LeaveRetainer, now);
             return StepOutcome.Running;
+        }
+        if (!npc && itemPhase == ItemPhase.Idle)
+        {
+            // A unique item this retainer already holds can't be listed through it: list what it can take, and leave the
+            // rest for the next retainer.
+            foreach (var e in marketQueue)
+                if (isUnique(e.ItemId) && RetainerScreens.ActiveRetainerHolds(e.ItemId) == true && MarkHeld(e))
+                    log(LogLevel.Info, $"{retainerName} already has {Name(e)} (unique: one per inventory); trying another retainer for it");
+            var next = marketQueue.FindIndex(e => !HeldBy(e, currentRetainer));
+            if (next < 0)
+            {
+                Enter(Phase.LeaveRetainer, now);
+                return StepOutcome.Running;
+            }
+            if (next > 0) (marketQueue[0], marketQueue[next]) = (marketQueue[next], marketQueue[0]);
         }
         var entry = npc ? npcQueue[0] : marketQueue[0];
 
@@ -567,8 +596,19 @@ public sealed unsafe class SellStepRun : IStepRun
     private StepOutcome ItemTimedOut(DateTime now, SellEntry entry, bool npc, string what)
     {
         if (now - itemSince < ItemTimeout) return StepOutcome.Running;
-        log(LogLevel.Warning, $"Skipped {Name(entry)}: {what}");
-        Drop(npc);
+        if (!npc && isUnique(entry.ItemId) && MarkHeld(entry))
+        {
+            // The game refuses a unique item the retainer already has, without a word to us: try it on another one.
+            log(LogLevel.Info, $"Couldn't list {Name(entry)} on {retainerName} ({what}); it's unique (one per inventory), " +
+                               "so trying another retainer");
+            itemPhase = ItemPhase.Idle;
+            setTries = 0;
+        }
+        else
+        {
+            log(LogLevel.Warning, $"Skipped {Name(entry)}: {what}");
+            Drop(npc);
+        }
         var menu = ui.Visible("ContextMenu");
         if (menu != null) menu->Close(true);
         var sell = ui.Ready("RetainerSell");
@@ -583,6 +623,16 @@ public sealed unsafe class SellStepRun : IStepRun
         if (!npc && marketQueue.Count > 0) marketQueue.RemoveAt(0);
         itemPhase = ItemPhase.Idle;
         setTries = 0;
+    }
+
+    /// <summary>Whether a retainer is known to hold this entry's unique item already.</summary>
+    private bool HeldBy(SellEntry e, int retainer) => heldBy.TryGetValue(e, out var held) && held.Contains(retainer);
+
+    /// <summary>Notes that the retainer open now can't take this entry's unique item. False when it was noted already.</summary>
+    private bool MarkHeld(SellEntry e)
+    {
+        if (!heldBy.TryGetValue(e, out var held)) heldBy[e] = held = new HashSet<int>();
+        return held.Add(currentRetainer);
     }
 
     private int RetainerIndex()

@@ -412,7 +412,9 @@ What Sell does:
    stack of each NPC item in the bags, picks *Have Retainer Sell Items* from the item's menu (answering a
    confirmation if one comes up).
 3. **Then Market items**: each is put up for sale once, Amount at Price each, on the first retainer with a free
-   market slot (of 20). When a retainer is full it dismisses it and moves on to the next. A Market item is only
+   market slot (of 20). When a retainer is full it dismisses it and moves on to the next. A unique item (one per inventory, like
+   treasure maps) can't go on a retainer that already has one, in its inventory or on its market: that retainer is
+   passed over for it and the next one with a free slot is tried, until it's listed or no retainer is left. A Market item is only
    listed when a single stack in the bags holds at least Amount; otherwise it's skipped with a note in the log.
 4. Dismisses the retainer and leaves the bell. The log has a line for every sale and listing.
 

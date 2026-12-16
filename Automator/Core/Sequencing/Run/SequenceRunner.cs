@@ -557,8 +557,12 @@ public sealed class SequenceRunner : IAutomation
         }).ToList();
         var travel = GoTo(c, cfg.RetainerLocation);
         return new SellStepRun(list, travel, plugin.RetainerScreens, plugin.RetainerExit, plugin.GameUi, plugin.Vnavmesh,
-            Plugin.ObjectTable, plugin.Items.NameOf, c.Stats, c.Activity.Add);
+            Plugin.ObjectTable, plugin.Items.NameOf, IsUnique, c.Stats, c.Activity.Add);
     }
+
+    /// <summary>Whether an item is unique: one per inventory (the bags, a retainer, the saddlebag).</summary>
+    private static bool IsUnique(uint itemId)
+        => Plugin.DataManager.GetExcelSheet<Lumina.Excel.Sheets.Item>().GetRowOrDefault(itemId)?.IsUnique == true;
 
     /// <summary>The Buy step: its Buy list as it is now.</summary>
     private IStepRun BuyRun(AutomationController c, BuyListData buy)

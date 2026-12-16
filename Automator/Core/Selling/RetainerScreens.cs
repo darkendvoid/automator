@@ -145,6 +145,39 @@ public sealed unsafe class RetainerScreens
         return r == null ? null : r->MarketItemCount;
     }
 
+    /// <summary>The open retainer's own containers: its inventory pages, its market listings and its gear.</summary>
+    private static readonly InventoryType[] RetainerContainers =
+    [
+        InventoryType.RetainerPage1, InventoryType.RetainerPage2, InventoryType.RetainerPage3, InventoryType.RetainerPage4,
+        InventoryType.RetainerPage5, InventoryType.RetainerPage6, InventoryType.RetainerPage7,
+        InventoryType.RetainerMarket, InventoryType.RetainerEquippedItems,
+    ];
+
+    /// <summary>
+    /// Whether the retainer open now already holds the item, in its inventory, on its market or equipped: a unique
+    /// item (one per inventory) can't be put up for sale through it then. Null while its inventory isn't loaded yet.
+    /// </summary>
+    public static bool? ActiveRetainerHolds(uint itemId)
+    {
+        var inv = InventoryManager.Instance();
+        if (inv == null) return null;
+        foreach (var type in RetainerContainers)
+        {
+            var container = inv->GetInventoryContainer(type);
+            if (container == null || !container->IsLoaded)
+            {
+                if (type == InventoryType.RetainerPage1 || type == InventoryType.RetainerMarket) return null;
+                continue;
+            }
+            for (var i = 0; i < container->Size; i++)
+            {
+                var item = container->GetInventorySlot(i);
+                if (item != null && item->GetBaseItemId() == itemId) return true;
+            }
+        }
+        return false;
+    }
+
     /// <summary>A retainer's own inventory window, small or large.</summary>
     private static readonly string[] RetainerInventories = ["InventoryRetainer", "InventoryRetainerLarge"];
 
