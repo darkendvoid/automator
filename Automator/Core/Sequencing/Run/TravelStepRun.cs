@@ -72,16 +72,14 @@ public static unsafe class HouseState
 /// <summary>
 /// One journey with Lifestream: what it's called, how to set off (true when Lifestream took it), and how to
 /// tell the character is there. <paramref name="CantGo"/>, when given, explains why it can't be made at all.
+/// <paramref name="CantTry"/>, when given, is asked after <paramref name="Go"/> returns false: a reason retrying
+/// can't help (the trip fails at once, without the other tries).
 /// </summary>
-public sealed record Trip(string Name, Func<bool> Go, Func<bool> IsThere, Func<string?>? CantGo = null)
+public sealed record Trip(string Name, Func<bool> Go, Func<bool> IsThere, Func<string?>? CantGo = null, Func<string?>? CantTry = null)
 {
     /// <summary>
-    /// The Lifestream part of the trip to one of the <see cref="Destination"/>s: <c>/li ws</c> to the workshop.
-    /// For the FC House that's the first half (already in the house counts as there too); stepping out of the
-    /// workshop into the house is <see cref="LeaveWorkshopRun"/>.
-    /// </summary>
-    /// <summary>
-    /// Out in the ward of the FC house, at its aetheryte (Lifestream's FC shortcut with house entering switched off).
+    /// Out in the FC house's ward, at the estate's aetheryte ("Estate Hall (Free Company)", outside the house):
+    /// Lifestream's property shortcut for the Free Company house with house entering switched off.
     /// Already standing in a housing district counts as there: every ward has the same Material Supplier, so
     /// nothing is gained by teleporting to the FC house's own ward, and a character without an FC house can still
     /// use it by standing in any ward first.
@@ -90,8 +88,16 @@ public sealed record Trip(string Name, Func<bool> Go, Func<bool> IsThere, Func<s
         => new("the FC house's ward", () => lifestream.TeleportToFcWard(), () => HouseState.InHousingDistrict(clientState),
             () => lifestream.HasFreeCompanyHouse == false
                 ? "this character's Free Company has no house (stand in any housing ward to use the Material Supplier there)."
+                : null,
+            () => lifestream.FcWardUnavailable
+                ? "Lifestream has no shortcut to the FC house's ward; update Lifestream."
                 : null);
 
+    /// <summary>
+    /// The Lifestream part of the trip to one of the <see cref="Destination"/>s: <c>/li ws</c> to the workshop.
+    /// For the FC House that's the first half (already in the house counts as there too); stepping out of the
+    /// workshop into the house is <see cref="LeaveWorkshopRun"/>.
+    /// </summary>
     public static Trip To(Destination destination, LifestreamIpc lifestream, IClientState clientState)
     {
         string? NoHouse() => lifestream.HasFreeCompanyHouse == false
@@ -223,6 +229,12 @@ public sealed class TravelStepRun : IStepRun
                 Status = $"Going to {Where} (try {tries} of {MaxTries})";
                 if (!trip.Go())
                 {
+                    if (trip.CantTry?.Invoke() is { } fatal)
+                    {
+                        Message = $"Can't go to {Where}: {fatal}";
+                        failed = true;
+                        return StepOutcome.Failed;
+                    }
                     // Lifestream refuses while it's still busy with something; that's a failed try, not the end.
                     return Retry(now, "Lifestream didn't take the travel request");
                 }

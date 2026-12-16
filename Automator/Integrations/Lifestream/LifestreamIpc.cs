@@ -22,7 +22,6 @@ public sealed class LifestreamIpc
     private readonly ICallGateSubscriber<object> abort;
     private readonly ICallGateSubscriber<bool?> hasFcHouse;
     private readonly ICallGateSubscriber<int, int?, object> propertyShortcut;
-    private readonly ICallGateSubscriber<bool> teleportToFc;
     private readonly ICallGateSubscriber<uint, byte, bool> teleport;
     private readonly ICallGateSubscriber<uint, bool> aethernetByPlaceName;
     private readonly ICallGateSubscriber<string, bool, string?, bool, int?, bool?, bool?, object> tpAndChangeWorld;
@@ -37,7 +36,6 @@ public sealed class LifestreamIpc
         abort = pi.GetIpcSubscriber<object>("Lifestream.Abort");
         hasFcHouse = pi.GetIpcSubscriber<bool?>("Lifestream.HasFreeCompanyHouse");
         propertyShortcut = pi.GetIpcSubscriber<int, int?, object>("Lifestream.EnqueuePropertyShortcut");
-        teleportToFc = pi.GetIpcSubscriber<bool>("Lifestream.TeleportToFC");
         teleport = pi.GetIpcSubscriber<uint, byte, bool>("Lifestream.Teleport");
         aethernetByPlaceName = pi.GetIpcSubscriber<uint, bool>("Lifestream.AethernetTeleportByPlaceNameId");
         tpAndChangeWorld = pi.GetIpcSubscriber<string, bool, string?, bool, int?, bool?, bool?, object>("Lifestream.TPAndChangeWorld");
@@ -60,13 +58,21 @@ public sealed class LifestreamIpc
     }
 
     /// <summary>
-    /// Teleports to the FC house's ward and stops outside, at the ward's aetheryte: Lifestream's property shortcut
-    /// for the Free Company house (type 2) with the house-entering mode set to none (0). The plain FC shortcuts
-    /// (<c>/li fc</c>, <c>TeleportToFC</c>) follow the house's saved path setting instead, which may walk to the door
-    /// and go in, so they are only the fallback for a Lifestream without this IPC. False when Lifestream didn't take it.
+    /// Set when the last <see cref="TeleportToFcWard"/> threw: this Lifestream has no property shortcut IPC (too old),
+    /// or isn't answering.
+    /// </summary>
+    public bool FcWardUnavailable { get; private set; }
+
+    /// <summary>
+    /// Teleports to the FC estate's aetheryte ("Estate Hall (Free Company)", in the house's ward, outside the house):
+    /// Lifestream's property shortcut for the Free Company house (type 2) with the house-entering mode set to none (0),
+    /// which teleports and stops there without walking to the door or going in. The plain FC shortcuts (<c>/li fc</c>,
+    /// <c>TeleportToFC</c>) follow the house's saved path setting instead, which may enter the house, so they aren't
+    /// used. False when Lifestream didn't take it; <see cref="FcWardUnavailable"/> says when it can't at all.
     /// </summary>
     public bool TeleportToFcWard()
     {
+        FcWardUnavailable = false;
         try
         {
             propertyShortcut.InvokeAction(2, 0);
@@ -74,15 +80,8 @@ public sealed class LifestreamIpc
         }
         catch (Exception ex)
         {
-            log.Warning("Lifestream.EnqueuePropertyShortcut failed: {Message}; using TeleportToFC instead", ex.Message);
-        }
-        try
-        {
-            return teleportToFc.InvokeFunc();
-        }
-        catch (Exception ex)
-        {
-            log.Warning("Lifestream.TeleportToFC failed: {Message}", ex.Message);
+            FcWardUnavailable = true;
+            log.Warning("Lifestream.EnqueuePropertyShortcut failed: {Message}", ex.Message);
             return false;
         }
     }

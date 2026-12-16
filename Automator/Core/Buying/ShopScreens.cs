@@ -256,24 +256,54 @@ public sealed unsafe class ShopScreens
 
     public AtkUnitBase* ExchangeItem() => ui.Ready(ExchangeWindow);
 
+    // The item exchange window (ShopExchangeItem) keeps its list in parallel runs of AtkValues. Layout as read by
+    // ICE (Ices-Cosmic-Exploration, ShopExchangeItem AddonMaster; the same layout every plugin driving this window uses):
+    // [3] = number of entries, [1066 + i] = the item id entry i gives, [1310 + i] = the index to send back in the
+    // callback to pick it (0, index, quantity).
+    private const int ExchangeCountValue = 3;
+    private const int ExchangeItemIdValues = 1066;
+    private const int ExchangeIndexValues = 1310;
+
+    /// <summary>The number of entries the exchange window lists, 0 while it hasn't filled in yet.</summary>
+    public static int ExchangeEntries(AtkUnitBase* addon)
+    {
+        var n = Num(addon, ExchangeCountValue);
+        return n is > 0 and < 244 ? (int)n : 0; // 244 = the room between the id run and the index run
+    }
+
+    /// <summary>The item ids the exchange window lists, in its order.</summary>
+    public static List<uint> ExchangeItems(AtkUnitBase* addon)
+    {
+        var ids = new List<uint>();
+        for (var i = 0; i < ExchangeEntries(addon); i++)
+            ids.Add((uint)Num(addon, ExchangeItemIdValues + i));
+        return ids;
+    }
+
     /// <summary>
-    /// The row of an offer's item in the exchange window, or -1 when the window doesn't list it. The window's own
-    /// values are read first: the items it gives appear among them in row order (the receive item ids of the shop),
-    /// so the item's place among those is its row, which also copes with rows the character hasn't unlocked.
-    /// When none of the shop's items can be found in the values the game data's row is used.
+    /// Whether the open exchange window is this offer's shop: it lists something, and everything it lists is one of
+    /// the shop's items (a window the supplier opened for another exchange lists other things).
+    /// </summary>
+    public static bool ExchangeIsShop(AtkUnitBase* addon, ExchangeOffer offer)
+    {
+        var ids = ExchangeItems(addon);
+        return ids.Count > 0 && ids.All(id => id != 0 && offer.ShopItems.Contains(id));
+    }
+
+    /// <summary>
+    /// The callback index of an offer's item in the exchange window, or -1 when the window doesn't list it (not
+    /// unlocked yet, or another shop). Only the window's own values are used, never the game data's row.
     /// </summary>
     public static int ExchangeRow(AtkUnitBase* addon, ExchangeOffer offer)
     {
-        var seen = new List<uint>();
-        for (var i = 0; i < addon->AtkValuesCount && i < 600; i++)
+        var count = ExchangeEntries(addon);
+        for (var i = 0; i < count; i++)
         {
-            var v = addon->AtkValues[i];
-            if (v.Type is not (AtkValueType.Int or AtkValueType.UInt)) continue;
-            var id = v.Type == AtkValueType.Int ? (uint)v.Int : v.UInt;
-            if (offer.ShopItems.Contains(id) && !seen.Contains(id)) seen.Add(id);
+            if (Num(addon, ExchangeItemIdValues + i) != offer.ReceiveItem) continue;
+            if (ExchangeIndexValues + i >= addon->AtkValuesCount) return -1;
+            return (int)Num(addon, ExchangeIndexValues + i);
         }
-        if (seen.Count == 0) return offer.Row;
-        return seen.IndexOf(offer.ReceiveItem);
+        return -1;
     }
 
     /// <summary>Trades for a row of the exchange window, <paramref name="quantity"/> times.</summary>
@@ -305,10 +335,10 @@ public sealed unsafe class ShopScreens
     }
 
     /// <summary>The values of an addon, compact, for the log when a window doesn't look as expected.</summary>
-    public void Describe(AtkUnitBase* addon, string what)
+    public void Describe(AtkUnitBase* addon, string what, int max = 600)
     {
         var parts = new List<string>();
-        for (var i = 0; i < addon->AtkValuesCount && i < 600; i++)
+        for (var i = 0; i < addon->AtkValuesCount && i < max; i++)
         {
             var v = addon->AtkValues[i];
             var text = v.Type switch
