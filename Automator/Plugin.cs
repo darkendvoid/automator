@@ -16,6 +16,7 @@ using Automator.Integrations.AutoRetainer;
 using Automator.Integrations.GatherBuddy;
 using Automator.Integrations.Lifestream;
 using Automator.Integrations.Vnavmesh;
+using Automator.Core.Workshop;
 using Automator.Windows;
 using Dalamud.Game.Command;
 using Dalamud.Interface.Windowing;
@@ -42,6 +43,8 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static IGameGui GameGui { get; private set; } = null!;
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
     [PluginService] internal static IMarketBoard MarketBoard { get; private set; } = null!;
+    [PluginService] internal static IToastGui ToastGui { get; private set; } = null!;
+    [PluginService] internal static IAddonLifecycle AddonLifecycle { get; private set; } = null!;
     [PluginService] internal static IContextMenu ContextMenu { get; private set; } = null!;
 
     public Configuration Configuration { get; }
@@ -87,6 +90,12 @@ public sealed class Plugin : IDalamudPlugin
     public GamePrompts Prompts { get; }
     public SequenceRunner Runner { get; }
     public ItemCatalog Items { get; }
+
+    /// <summary>The fabrication station's windows and game signals, for the two FC workshop steps.</summary>
+    public WorkshopScreens WorkshopScreens { get; }
+
+    /// <summary>Every company crafting project, for the Start Workshop Project step's picker.</summary>
+    public WorkshopProjects WorkshopProjects { get; }
     public string Version { get; }
 
     private readonly WindowSystem windowSystem = new("Automator");
@@ -138,6 +147,8 @@ public sealed class Plugin : IDalamudPlugin
         Prompts = new GamePrompts(DataManager);
         Windows = new GameWindows(GameGui, Condition, Log, Prompts, ObjectTable);
         GameUi = new GameUi(GameGui);
+        WorkshopScreens = new WorkshopScreens(GameUi, ClientState, AddonLifecycle, ChatGui, ToastGui, new WorkshopStrings(DataManager, Log));
+        WorkshopProjects = new WorkshopProjects(DataManager, Log);
         RetainerScreens = new RetainerScreens(GameUi, Condition, new RetainerTexts(DataManager), Prompts);
         RetainerExit = new RetainerExit(Framework, RetainerScreens);
         Vendors = new VendorCatalog(DataManager, Log, PluginInterface.ConfigDirectory);
@@ -149,7 +160,7 @@ public sealed class Plugin : IDalamudPlugin
         // A pause can leave the crafting log, a gathering window, a retainer or a vendor's windows open: close them
         // before saying Paused, so whoever takes over finds the character free.
         GatheringExit = new GatheringExit(Framework, Windows, Condition);
-        HandOverPrep = new HandOverPrep(Windows, RetainerScreens, RetainerExit, Shops, ShopExit, GatheringExit, () => Controller.StepPausing);
+        HandOverPrep = new HandOverPrep(Windows, RetainerScreens, RetainerExit, Shops, ShopExit, GatheringExit, () => Controller.StepPausing, WorkshopScreens);
         Controller.SettleOnPause = HandOverPrep.Step;
         // Start reading the game data in the background now, so it's ready by the time anything wants it.
         _ = Vendors.IsReady;
@@ -517,6 +528,7 @@ public sealed class Plugin : IDalamudPlugin
         RetainerExit.Dispose();
         ShopExit.Dispose();
         GatheringExit.Dispose();
+        WorkshopScreens.Dispose();
         Market.Dispose();
         windowSystem.RemoveAllWindows();
         AutoRetainer.Dispose();

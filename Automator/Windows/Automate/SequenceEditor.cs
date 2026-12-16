@@ -413,6 +413,9 @@ public sealed class SequenceEditor
                 case StepParameter.Seconds:
                     WaitPicker(node);
                     break;
+                case StepParameter.WorkshopProject:
+                    WorkshopProjectPicker(node, inner);
+                    break;
                 case StepParameter.BuyList:
                     if (node.StepType != "buy")
                     {
@@ -488,6 +491,67 @@ public sealed class SequenceEditor
         {
             ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + width);
             ImGui.TextDisabled("Waits for the macro to end: it needs its own way to finish.");
+            ImGui.PopTextWrapPos();
+        }
+    }
+
+    private string projectFilter = "";
+
+    /// <summary>
+    /// A company crafting project for Start Workshop Project: searchable, grouped by project type (Airship Hull,
+    /// Submersible Bow...) and shown as the finished item's name. Kept by CompanyCraftSequence row id.
+    /// </summary>
+    private void WorkshopProjectPicker(SequenceNode node, float width)
+    {
+        var projects = plugin.WorkshopProjects.All;
+        var current = plugin.WorkshopProjects.Get(node.Parameter);
+        ImGui.SetNextItemWidth(width);
+        using (var combo = ImRaii.Combo("##workshopProject", current?.Name ?? node.ParameterLabel ?? "Choose a project...", ImGuiComboFlags.HeightLarge))
+        {
+            if (combo)
+            {
+                if (ImGui.IsWindowAppearing())
+                {
+                    projectFilter = "";
+                    ImGui.SetKeyboardFocusHere();
+                }
+                ImGui.SetNextItemWidth(-1);
+                ImGui.InputTextWithHint("##projectFilter", "Search projects or types...", ref projectFilter, 64);
+                var words = projectFilter.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                var shown = 0;
+                string? lastType = null;
+                foreach (var p in projects)
+                {
+                    if (!words.All(w => p.Name.Contains(w, StringComparison.OrdinalIgnoreCase) || p.TypeName.Contains(w, StringComparison.OrdinalIgnoreCase)))
+                        continue;
+                    if (p.TypeName != lastType)
+                    {
+                        lastType = p.TypeName;
+                        ImGui.TextColored(Theme.Orange, p.TypeName.Length > 0 ? p.TypeName : "Other");
+                    }
+                    shown++;
+                    if (!ImGui.Selectable($"  {p.Name}##{p.Id}", current?.Id == p.Id)) continue;
+                    node.Parameter = p.Id.ToString();
+                    node.ParameterLabel = p.Name;
+                    plugin.SaveConfig();
+                }
+                if (projects.Count == 0) ImGui.TextDisabled("The game's project list couldn't be read (see /xllog).");
+                else if (shown == 0) ImGui.TextDisabled("No projects match.");
+            }
+        }
+        if (node.Parameter != null && current == null && projects.Count > 0)
+            ImGui.TextColored(Theme.Orange, "That project isn't in the game data any more.");
+        else
+        {
+            if (current != null && node.ParameterLabel != current.Name)
+            {
+                node.ParameterLabel = current.Name;
+                plugin.SaveConfig();
+            }
+            ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + width);
+            ImGui.TextDisabled(current == null
+                ? "Starts it at the fabrication station; a project already running is never touched."
+                : $"{current.TypeName}. Needs its draft registered; a project already running is never touched.");
             ImGui.PopTextWrapPos();
         }
     }
