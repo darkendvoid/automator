@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Automator.Core.GameData;
-using Automator.Core.Lists;
+using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
@@ -22,9 +22,13 @@ public enum StackPrepOutcome { Running, Done, Failed }
 /// whatever the game actually did (a lowered stack that merged by itself, a merge that only partly fitted) the next
 /// step starts from the real picture. One action per step, and the next waits until the bags show the change.
 ///
-/// Lowering quality uses the item's right-click menu, as a player would: "Lower Quality" is Addon row 154 and the
-/// confirmation, if the game asks one, starts like Addon row 155 ("Lower the quality of ... resulting in the
-/// following:"). Both are read from game data. The game lowers the whole stack at once.
+/// Lowering quality calls the game's own LowerItemQuality (AgentInventoryContext, the same call the right-click
+/// "Lower Quality" entry makes; clib and ICE use it the same way) rather than driving the context menu, so there's
+/// no menu timing. The game lowers the whole stack at once, so when only part of an HQ stack is needed and a bag
+/// slot is free, that part is split off first (InventoryManager.SplitItem). Moving and lowering are only attempted
+/// while the game permits them (Conditions permission 134 for moving, 135 for lowering, the ids clib checks) and
+/// the character isn't busy. If the game asks to confirm, the prompt (Addon row 155, read from game data and
+/// matched on its longest fixed fragment so it works in every client language) is answered Yes.
 /// </remarks>
 public sealed unsafe class StackPrep
 {
@@ -32,17 +36,21 @@ public sealed unsafe class StackPrep
         [InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4];
 
     private static readonly TimeSpan ChangeTimeout = TimeSpan.FromSeconds(5);
-    private static readonly TimeSpan MenuTimeout = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan SplitTimeout = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan PermissionTimeout = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan CloseFor = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan Settle = TimeSpan.FromMilliseconds(250);
 
-    private const uint LowerQualityRow = 154;
-    private static readonly uint[] LowerPromptRows = [155, 156, 158];
+    private const uint LowerPromptRow = 155;
+    private const uint MovePermission = 134;
+    private const uint LowerPermission = 135;
+    private const int MaxRepeats = 3;
 
     private readonly IPluginLog log;
     private readonly GameUi ui;
     private readonly Action<LogLevel, string> activity;
 
-    private enum Phase { Idle, AwaitChange, OpenMenu, AwaitPrompt }
+    private enum Phase { Idle, AwaitChange, AwaitPrompt }
 
     private readonly record struct Stack(InventoryType Bag, int Slot, int Quantity, bool High);
 
@@ -55,12 +63,19 @@ public sealed unsafe class StackPrep
     private DateTime since;
     private DateTime notBefore;
     private string signature = "";
-    private bool menuOpened;
+    private bool lowering;
     private bool promptAnswered;
+    private bool splitting;
+    private bool splitFailed;
+    private int splits;
     private int lowered;
     private int merges;
-    private string? lowerText;
-    private string[] lowerPromptStarts = [];
+    private string[] promptFragments = [];
+    private DateTime gateSince;
+    private string lastPlan = "";
+    private int planRepeats;
+    private bool closePending;
+    private DateTime closeUntil;
 
     public StackPrep(IPluginLog log, GameUi ui, Action<LogLevel, string> activity)
     {
@@ -114,8 +129,16 @@ public sealed unsafe class StackPrep
         Message = null;
         lowered = 0;
         merges = 0;
-        menuOpened = false;
+        lowering = false;
         promptAnswered = false;
+        splitting = false;
+        splitFailed = false;
+        splits = 0;
+        gateSince = DateTime.MinValue;
+        lastPlan = "";
+        planRepeats = 0;
+        closePending = false;
+        closeUntil = DateTime.MinValue;
         notBefore = DateTime.MinValue;
         Status = "Checking the stacks";
         stackSize = 0;
@@ -129,13 +152,14 @@ public sealed unsafe class StackPrep
                 var name = item.Name.ExtractText();
                 if (name.Length > 0) itemName = name;
             }
-            var addon = data.GetExcelSheet<Addon>();
-            lowerText = addon.GetRowOrDefault(LowerQualityRow)?.Text.ExtractText();
-            // The prompt carries the item's name inside; what's before it is fixed text to recognise it by.
-            lowerPromptStarts = LowerPromptRows
-                .Select(r => addon.GetRowOrDefault(r)?.Text.ExtractText() ?? "")
-                .Select(t => { var cut = t.IndexOf("  ", StringComparison.Ordinal); return (cut > 0 ? t[..cut] : t).Trim(); })
-                .Where(t => t.Length >= 8)
+            // The prompt has the item's name in the middle (or at the start, in Japanese). Cut the text where the
+            // name goes (a gap in the extracted text) and recognise the prompt by its longest fixed fragment.
+            var text = data.GetExcelSheet<Addon>().GetRowOrDefault(LowerPromptRow)?.Text.ExtractText() ?? "";
+            promptFragments = text.Split(["  ", "\n"], StringSplitOptions.RemoveEmptyEntries)
+                .Select(f => Flatten(f))
+                .Where(f => f.Length >= 4)
+                .OrderByDescending(f => f.Length)
+                .Take(1)
                 .ToArray();
         }
         catch (Exception ex)
@@ -151,13 +175,24 @@ public sealed unsafe class StackPrep
         if (!begun) return Fail("Nothing to prepare.");
         var stacks = Stacks(itemId);
 
-        if (phase == Phase.OpenMenu) return TickOpenMenu(now, stacks);
         if (phase == Phase.AwaitPrompt) return TickAwaitPrompt(now, stacks);
 
         if (phase == Phase.AwaitChange)
         {
             if (Signature(stacks) == signature)
-                return now - since > ChangeTimeout ? Fail($"The bags didn't update after moving {itemName}.") : StepOutcome();
+            {
+                if (now - since <= (splitting ? SplitTimeout : ChangeTimeout)) return StepOutcome();
+                if (!splitting) return Fail($"The bags didn't update after moving {itemName}.");
+                // The game didn't split (no usable free slot after all): lower the whole stack instead.
+                splitting = false;
+                splitFailed = true;
+                log.Debug("StackPrep: the split of {Item} didn't happen, lowering the whole stack", itemName);
+            }
+            else if (splitting)
+            {
+                splits++;
+            }
+            splitting = false;
             phase = Phase.Idle;
             notBefore = now + Settle;
         }
@@ -186,8 +221,47 @@ public sealed unsafe class StackPrep
 
         // 2. Neither is: lower HQ stacks, picking the set that loses the fewest HQ items (then the fewest stacks)
         //    while still covering what the NQ stacks lack.
-        var pick = PickToLower(hq, needed - nqSum);
-        return Lower(now, pick);
+        var deficit = needed - nqSum;
+        var pick = PickToLower(hq, deficit);
+        return Lower(now, pick, deficit);
+    }
+
+    /// <summary>
+    /// Waits (up to a timeout) until the game permits the action and the character isn't busy. Null means go ahead;
+    /// otherwise the outcome to return (still waiting, or failed because the game never allowed it).
+    /// </summary>
+    private StackPrepOutcome? Gate(DateTime now, uint permission, string what)
+    {
+        var conditions = Conditions.Instance();
+        var busy = Plugin.Condition[ConditionFlag.BetweenAreas] || Plugin.Condition[ConditionFlag.BetweenAreas51]
+                   || Plugin.Condition[ConditionFlag.Crafting] || Plugin.Condition[ConditionFlag.PreparingToCraft]
+                   || Plugin.Condition[ConditionFlag.OccupiedInCutSceneEvent] || Plugin.Condition[ConditionFlag.WatchingCutscene]
+                   || Plugin.Condition[ConditionFlag.Unconscious];
+        if (conditions != null && conditions->HasPermission(permission) && !busy)
+        {
+            gateSince = DateTime.MinValue;
+            return null;
+        }
+        if (gateSince == DateTime.MinValue) gateSince = now;
+        Status = $"Waiting for the game to allow {what}";
+        if (now - gateSince > PermissionTimeout)
+            return Fail($"The game didn't allow {what} (the game wouldn't allow it right now), so the {itemName} stacks couldn't be prepared.");
+        return StackPrepOutcome.Running;
+    }
+
+    /// <summary>
+    /// Counts how often the very same action is started from the very same bags: the game can show a move and then
+    /// revert it, which would otherwise repeat until the caller's own time cap. Returns a failure when it's the
+    /// third time.
+    /// </summary>
+    private StackPrepOutcome? Repeat(string plan, string what)
+    {
+        var key = $"{plan}@{Signature(Stacks(itemId))}";
+        if (key == lastPlan) planRepeats++;
+        else { lastPlan = key; planRepeats = 1; }
+        if (planRepeats >= MaxRepeats)
+            return Fail($"The game refused to {what} {itemName}.");
+        return null;
     }
 
     private StackPrepOutcome StepOutcome() => StackPrepOutcome.Running;
@@ -239,6 +313,8 @@ public sealed unsafe class StackPrep
         Status = $"Merging {itemName} stacks";
         var inv = InventoryManager.Instance();
         if (inv == null) return Fail("The inventory isn't available.");
+        if (Gate(now, MovePermission, "moving items") is { } wait) return wait;
+        if (Repeat($"merge {src.Bag}.{src.Slot}>{dest.Bag}.{dest.Slot}", "move") is { } refused) return refused;
         signature = Signature(Stacks(itemId));
         var result = inv->MoveItemSlot(src.Bag, (ushort)src.Slot, dest.Bag, (ushort)dest.Slot, true);
         log.Debug("StackPrep: MoveItemSlot {A}:{B} -> {C}:{D} returned {R}", src.Bag, src.Slot, dest.Bag, dest.Slot, result);
@@ -250,40 +326,60 @@ public sealed unsafe class StackPrep
 
     // ---------------------------------------------------------------- lowering quality
 
-    private StackPrepOutcome Lower(DateTime now, List<Stack> pick)
+    private StackPrepOutcome Lower(DateTime now, List<Stack> pick, int deficit)
     {
         if (pick.Count == 0) return Fail($"Couldn't work out which {itemName} to lower.");
-        if (string.IsNullOrEmpty(lowerText)) return Fail("Couldn't read the game's \"Lower Quality\" text.");
+        var inv = InventoryManager.Instance();
+        var agent = AgentInventoryContext.Instance();
+        if (inv == null || agent == null) return Fail("The inventory isn't available.");
+
+        // The game lowers a whole stack. If the picked stacks hold more than the shortfall, split the surplus off the
+        // one it fits in, so only what's needed loses its quality; a split needs a free slot in the main bags.
+        var over = pick.Sum(s => s.Quantity) - deficit;
+        var surplus = pick.Where(s => s.Quantity > over).OrderByDescending(s => s.Quantity).FirstOrDefault();
+        if (over > 0 && surplus.Quantity > over && !splitFailed && splits < 2)
+        {
+            if (inv->GetEmptySlotsInBag() > 0)
+            {
+                var part = surplus.Quantity - over;
+                Status = $"Splitting {part} {itemName} off to lower";
+                if (Gate(now, MovePermission, "moving items") is { } waitSplit) return waitSplit;
+                if (Repeat($"split {surplus.Bag}.{surplus.Slot}x{part}", "split") is { } refusedSplit) return refusedSplit;
+                signature = Signature(Stacks(itemId));
+                var r = inv->SplitItem(surplus.Bag, (ushort)surplus.Slot, part);
+                log.Debug("StackPrep: SplitItem {A}:{B} x{N} returned {R}", surplus.Bag, surplus.Slot, part, r);
+                splitting = true;
+                phase = Phase.AwaitChange;
+                since = now;
+                return StackPrepOutcome.Running;
+            }
+            splitFailed = true;
+            activity(LogLevel.Info, $"No free bag slot to split {itemName}, so the whole stack of {surplus.Quantity:N0} HQ is lowered");
+        }
+
         var target = pick[0];
         Status = $"Lowering {target.Quantity} HQ {itemName} to normal quality";
+        if (Gate(now, LowerPermission, "lowering item quality") is { } wait) return wait;
+        var item = inv->GetInventorySlot(target.Bag, target.Slot);
+        if (item == null || item->GetBaseItemId() != itemId || !item->IsHighQuality())
+        {
+            // The bags moved on since the plan was made; plan again from what's there.
+            phase = Phase.Idle;
+            notBefore = now + Settle;
+            return StackPrepOutcome.Running;
+        }
+        if (Repeat($"lower {target.Bag}.{target.Slot}", "lower the quality of") is { } refused) return refused;
         signature = Signature(Stacks(itemId));
-        var agent = AgentModule.Instance()->GetAgentByInternalId(AgentId.Inventory);
-        ItemContextMenu.OpeningOwnMenu();
-        AgentInventoryContext.Instance()->OpenForItemSlot(target.Bag, target.Slot, 0, agent->GetAddonId());
+        agent->LowerItemQuality(item, target.Bag, target.Slot, 0);
         pending = target;
-        menuOpened = true;
+        lowering = true;
         promptAnswered = false;
-        phase = Phase.OpenMenu;
+        phase = Phase.AwaitPrompt;
         since = now;
         return StackPrepOutcome.Running;
     }
 
     private Stack pending;
-
-    private StackPrepOutcome TickOpenMenu(DateTime now, List<Stack> stacks)
-    {
-        var menu = ui.Ready("ContextMenu");
-        if (menu == null)
-            return now - since > MenuTimeout ? Fail($"The menu for {itemName} didn't open.") : StepOutcome();
-        var entries = GameUi.ContextMenuEntries(menu);
-        var index = GameUi.Find(entries, lowerText!);
-        if (index < 0)
-            return Fail($"The {itemName} menu has no \"{lowerText}\" (it offers: {string.Join(" | ", entries)}).");
-        GameUi.Fire(menu, 0, index, 0);
-        phase = Phase.AwaitPrompt;
-        since = now;
-        return StackPrepOutcome.Running;
-    }
 
     private StackPrepOutcome TickAwaitPrompt(DateTime now, List<Stack> stacks)
     {
@@ -292,8 +388,7 @@ public sealed unsafe class StackPrep
         if (yesno != null && !promptAnswered)
         {
             var prompt = GameUi.YesNoPrompt(yesno);
-            var flat = string.Join(' ', prompt.Split((char[])[' ', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries));
-            if (lowerPromptStarts.Any(p => flat.StartsWith(p, StringComparison.OrdinalIgnoreCase)))
+            if (IsLowerPrompt(prompt))
             {
                 GameUi.Fire(yesno, 0);
                 promptAnswered = true;
@@ -301,16 +396,15 @@ public sealed unsafe class StackPrep
                 return StackPrepOutcome.Running;
             }
             GameUi.Fire(yesno, 1);
-            menuOpened = false;
+            lowering = false;
             return Fail($"The game asked something unexpected (\"{prompt}\"), answered No.");
         }
 
         if (Signature(stacks) != signature)
         {
-            menuOpened = false;
+            lowering = false;
             lowered += pending.Quantity;
             log.Debug("StackPrep: lowered {N} HQ {Item}", pending.Quantity, itemName);
-            activity(LogLevel.Info, $"Lowered {pending.Quantity:N0} HQ {itemName} to normal quality");
             phase = Phase.Idle;
             notBefore = now + Settle;
             return StackPrepOutcome.Running;
@@ -320,15 +414,31 @@ public sealed unsafe class StackPrep
         return StackPrepOutcome.Running;
     }
 
+    private static string Flatten(string s) => string.Join(' ', s.Split((char[])[' ', '\n', '\r', '\u3000'], StringSplitOptions.RemoveEmptyEntries));
+
+    /// <summary>
+    /// True when the prompt is the game's "lower the quality of the item" question: it holds the longest fixed
+    /// fragment of that text (the name sits in the middle, or first in Japanese, so the start can't be compared), or
+    /// it names the item being lowered.
+    /// </summary>
+    private bool IsLowerPrompt(string prompt)
+    {
+        var flat = Flatten(prompt);
+        if (promptFragments.Any(f => flat.Contains(f, StringComparison.OrdinalIgnoreCase))) return true;
+        return itemName.Length >= 3 && !itemName.StartsWith("item ", StringComparison.Ordinal)
+               && flat.Contains(Flatten(itemName), StringComparison.OrdinalIgnoreCase);
+    }
+
     // ---------------------------------------------------------------- finishing
 
     private StackPrepOutcome Finish(List<Stack> stacks)
     {
-        var biggest = stacks.Max(s => s.Quantity);
+        // The stack that actually reached the count (not just the biggest of whatever is lying around).
+        var reached = stacks.Where(s => s.Quantity >= needed).Max(s => s.Quantity);
         if (lowered > 0)
-            activity(LogLevel.Success, $"Lowered {lowered:N0} HQ {itemName} to normal quality and merged it into one stack of {biggest:N0} for the hand-in");
+            activity(LogLevel.Success, $"Lowered {lowered:N0} HQ {itemName} to normal quality and merged into one stack of {reached:N0} for the hand-in");
         else if (merges > 0)
-            activity(LogLevel.Success, $"Merged {itemName} into one stack of {biggest:N0} for the hand-in");
+            activity(LogLevel.Success, $"Merged {itemName} into one stack of {reached:N0} for the hand-in");
         Status = "Stacks ready";
         begun = false;
         return StackPrepOutcome.Done;
@@ -343,20 +453,42 @@ public sealed unsafe class StackPrep
         return StackPrepOutcome.Failed;
     }
 
-    /// <summary>TEMPORARY no-op stub: the merge takes FIX-STACKPREP's real Closing.</summary>
-    public string? Closing(DateTime now) => null;
-
-    /// <summary>Closes any window it opened (inventory context menu, yes/no prompt). Safe to call any time.</summary>
+    /// <summary>
+    /// Closes any window it opened (the lowering prompt). Safe to call any time. It only asks once; because a
+    /// prompt can show up a frame later, <see cref="Closing"/> keeps closing for about a second afterwards.
+    /// </summary>
     public void Abort()
     {
-        if (menuOpened)
+        if (lowering) closePending = true;
+        lowering = false;
+        CloseOwnPrompt();
+        if (phase is Phase.AwaitPrompt) phase = Phase.Idle;
+    }
+
+    /// <summary>
+    /// For pausing and stopping: keeps closing its own lowering prompt for about a second after <see cref="Abort"/>
+    /// and returns a status line while it does; null when nothing of its is open (or the second is over).
+    /// </summary>
+    public string? Closing(DateTime now)
+    {
+        if (lowering) Abort();
+        if (!closePending) return null;
+        if (closeUntil == DateTime.MinValue) closeUntil = now + CloseFor;
+        if (now > closeUntil)
         {
-            var yesno = ui.Visible("SelectYesno");
-            if (yesno != null) GameUi.Fire(yesno, 1);
-            var menu = ui.Visible("ContextMenu");
-            if (menu != null) menu->Close(true);
-            menuOpened = false;
+            closePending = false;
+            closeUntil = DateTime.MinValue;
+            return null;
         }
-        if (phase is Phase.OpenMenu or Phase.AwaitPrompt) phase = Phase.Idle;
+        return CloseOwnPrompt() ? "Closing the quality prompt" : null;
+    }
+
+    /// <summary>Answers No to the lowering prompt if it's up (never to anything else). True if one was closed.</summary>
+    private bool CloseOwnPrompt()
+    {
+        var yesno = ui.Visible("SelectYesno");
+        if (yesno == null || !IsLowerPrompt(GameUi.YesNoPrompt(yesno))) return false;
+        GameUi.Fire(yesno, 1);
+        return true;
     }
 }
