@@ -27,7 +27,7 @@ public sealed unsafe class MarketStepRun : IStepRun
     /// <summary>The market board refuses requests that come too fast.</summary>
     private static readonly TimeSpan RequestGap = TimeSpan.FromSeconds(3);
 
-    private enum Phase { Prices, World, Visit, Search, Results, Listings, Confirm, Bought, Leave, Finished }
+    private enum Phase { Prices, World, Visit, Search, Results, Listings, Confirm, Bought, Leave, Home, Finished }
 
     public sealed record Row(BuyEntry Entry, BuyableItem Item);
 
@@ -77,6 +77,7 @@ public sealed unsafe class MarketStepRun : IStepRun
     private int itemIndex;
     private IStepRun? sub;
     private bool worldRequested;
+    private string? homeWorld;
     private BoardListing? pending;
     private int countBefore;
     private int mismatches;
@@ -176,6 +177,7 @@ public sealed unsafe class MarketStepRun : IStepRun
             {
                 Phase.Prices => TickPrices(now),
                 Phase.World => TickWorld(now),
+                Phase.Home => TickWorld(now),
                 Phase.Visit => TickVisit(now),
                 Phase.Search => TickSearch(now),
                 Phase.Results => TickResults(now),
@@ -367,13 +369,23 @@ public sealed unsafe class MarketStepRun : IStepRun
         Enter(Phase.World, now);
     }
 
+    /// <summary>To the current trip's world (<see cref="Phase.World"/>) or, once done, back home (<see cref="Phase.Home"/>).</summary>
     private StepOutcome TickWorld(DateTime now)
     {
-        var world = trips[tripIndex].World;
-        Status = $"Travelling to {world}";
+        var goingHome = phase == Phase.Home;
+        var world = goingHome ? homeWorld! : trips[tripIndex].World;
+        Status = goingHome ? $"Returning to {world}" : $"Travelling to {world}";
         if (CurrentWorld() == world && objects.LocalPlayer != null && lifestream.Busy != true)
         {
-            BeginVisit(now);
+            if (goingHome)
+            {
+                log(LogLevel.Info, $"Back on {world}");
+                Enter(Phase.Finished, now);
+            }
+            else
+            {
+                BeginVisit(now);
+            }
             return StepOutcome.Running;
         }
         // The World Visit queue can take a while: its time doesn't count, up to a limit.
@@ -387,13 +399,13 @@ public sealed unsafe class MarketStepRun : IStepRun
             return Wait(now, 1000);
         }
         queuedSince = null;
-        if (now - phaseSince > WorldTimeout) return Fail($"Couldn't get to {world} in time.");
+        if (now - phaseSince > WorldTimeout) return Fail(goingHome ? $"Couldn't get back to {world} in time." : $"Couldn't get to {world} in time.");
         if (!worldRequested)
         {
             if (lifestream.Busy == true) return Wait(now, 1000);
             if (!lifestream.ChangeWorld(world, Cities.Gateway(City)))
-                return Fail($"Lifestream wouldn't travel to {world}.");
-            log(LogLevel.Info, $"Travelling to {world} for the market board");
+                return Fail(goingHome ? $"Lifestream wouldn't travel back to {world}." : $"Lifestream wouldn't travel to {world}.");
+            log(LogLevel.Info, goingHome ? $"Returning to {world}, the home world" : $"Travelling to {world} for the market board");
             worldRequested = true;
             return Wait(now, 3000);
         }
@@ -678,6 +690,15 @@ public sealed unsafe class MarketStepRun : IStepRun
             ? "Market board: nothing to buy."
             : $"Market board: {(got.Count == 0 ? "bought nothing" : $"bought {string.Join(", ", got)} for {spent:N0} gil")}" +
               (short_.Count > 0 ? $"; still short {string.Join(", ", short_)}." : ".");
+        // Never leave the character on another world for the next step: back home first.
+        homeWorld = HomeWorld();
+        if (homeWorld != null && CurrentWorld() is { } here && here != homeWorld)
+        {
+            worldRequested = false;
+            queuedSince = null;
+            Enter(Phase.Home, now);
+            return;
+        }
         Enter(Phase.Finished, now);
     }
 

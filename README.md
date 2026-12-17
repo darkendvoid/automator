@@ -374,7 +374,8 @@ log out.
 Pause turns auto-gather off (at a node, once GatherBuddy Reborn has finished it; Stop switches it off and then closes
 the gathering window once no gathering action is going, since closing it mid-action leaves the game stuck in its
 gathering state), or asks Artisan to stop (`Artisan.SetStopRequest`, which leaves the craft and pauses
-the list); Resume turns them back on. Stop also cancels the Artisan list. Artisan has no IPC for cancelling, so this
+the list); Resume turns them back on. With *Teleport Prior To Crafting* on, Resume during a Craft first goes back to
+that spot (Lifestream, or a walk into the workshop from the house; nothing when already there), then resumes the list. Stop also cancels the Artisan list. Artisan has no IPC for cancelling, so this
 sets its list state the way its own Cancel button does; GatherBuddy Reborn has no IPC for its lists, so they are
 switched with its own `ToggleList` (which also checks bait and perception and saves). Both go through reflection
 and fall back safely: if they can't be reached, Gather runs whichever lists are switched on, and a list Automator
@@ -505,8 +506,8 @@ in a sequence does the same.
   FC estate's aetheryte (or, standing in any housing district already, it stays there), vnavmesh walks to the ward's
   supplier, and it trades only as many parts as the row is short, never more than the parts in the bags. A row
   whose part isn't in the bags is skipped with a note ("needs 1 Shark-class Bow in the bags for each"). With no FC
-  house (and not standing in a housing district) or away from the home world, these rows are skipped with a note
-  and the rest of the list is still bought.
+  house (and not standing in a housing district), these rows are skipped with a note and the rest of the list is
+  still bought. Visiting another world is fine: Lifestream's trip to the FC house goes back to the home world first.
 - **A named vendor** (*name (zone)*): teleports with Lifestream to the attuned aetheryte nearest them, takes the
   aethernet to the shard nearest them when that's closer, then walks there with vnavmesh. Already in their zone,
   it just walks unless an aetheryte is much closer. Vendors in zones without an attuned aetheryte are greyed out.
@@ -553,7 +554,8 @@ Gridania, Ul'dah, Ishgard, Kugane, the Crystarium, Old Sharlayan or Tuliyollal).
   world can't supply under the cap is always visited. Then it visits each planned world (Lifestream changes world at
   the city's aetheryte for Limsa Lominsa, Gridania and Ul'dah; for the other cities at its usual gateway, and Buy
   then travels to the city), buys everything planned for it, and finishes on the home world, which buys whatever is still
-  short. The log shows the plan.
+  short. The log shows the plan. The step never ends on another world: when the home world had nothing left to buy
+  (or the step began elsewhere), it travels back home before the next step.
 
 At the board, for each item it types the name into the search and opens the item's listings. Listings can only be
 bought whole, so it works out which listings under the cap get the amount still needed for the **least gil in

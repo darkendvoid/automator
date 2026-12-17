@@ -271,9 +271,10 @@ public sealed unsafe class BuyStepRun : IStepRun
                         log(LogLevel.Warning, $"Not buying {name}: the Material Supplier is in the housing wards, and this character's Free Company has no house (stand in any housing ward to buy it)");
                         continue;
                     }
-                    if (hasHouse == null)
+                    // Away from the home world Lifestream can't tell, but its trip to the FC house goes home first.
+                    if (hasHouse == null && !AwayFromHome())
                     {
-                        log(LogLevel.Warning, $"Not buying {name}: the Material Supplier is in the housing wards, and Lifestream can't reach the FC house from here (away from the home world?); stand in a housing ward to buy it");
+                        log(LogLevel.Warning, $"Not buying {name}: the Material Supplier is in the housing wards, and Lifestream doesn't know whether the Free Company has a house; stand in a housing ward to buy it");
                         continue;
                     }
                 }
@@ -955,6 +956,13 @@ public sealed unsafe class BuyStepRun : IStepRun
         SetBuying(Buying.Delivered, now);
         Wait(now, 250);
         return StepOutcome.Running;
+    }
+
+    /// <summary>Whether the character is visiting another world (null-safe: false when it can't tell).</summary>
+    private bool AwayFromHome()
+    {
+        var me = objects.LocalPlayer;
+        return me != null && me.CurrentWorld.RowId != 0 && me.CurrentWorld.RowId != me.HomeWorld.RowId;
     }
 
     /// <summary>

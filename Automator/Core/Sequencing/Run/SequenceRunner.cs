@@ -610,9 +610,12 @@ public sealed class SequenceRunner : IAutomation
             () => plugin.ArtisanProducts.Snapshot(listId), plugin.GameUi, Plugin.Condition, Plugin.ObjectTable, plugin.Windows, c.Activity.Add);
         var cfg = plugin.Configuration;
         if (!cfg.TeleportBeforeCrafting) return craft;
-        var travel = GoTo(c, cfg.TeleportBeforeCraftingTo);
+        var destination = cfg.TeleportBeforeCraftingTo;
+        var travel = GoTo(c, destination);
+        // Resumed after a pause (a trip to the market board, say): back to the crafting spot first, then Artisan.
         return new ChainRun([travel, craft], (outcome, message)
-            => c.Activity.Add(outcome == StepOutcome.Done ? LogLevel.Success : LogLevel.Warning, message));
+            => c.Activity.Add(outcome == StepOutcome.Done ? LogLevel.Success : LogLevel.Warning, message),
+            () => GoTo(c, destination));
     }
 
     /// <summary>
