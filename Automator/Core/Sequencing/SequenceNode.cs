@@ -40,6 +40,9 @@ public enum WhileMetric
     /// can be gathered right now: timed nodes and fish that are down don't count.
     /// </summary>
     GatherableNow,
+
+    /// <summary>Venture tokens, which retainers spend on each venture (kept with the currencies).</summary>
+    Ventures,
 }
 
 public enum Comparison
@@ -60,6 +63,7 @@ public static class ConditionText
         WhileMetric.CompanySeals => "Company Seals",
         WhileMetric.Scrips => "Scrips",
         WhileMetric.GatherableNow => "Gatherable Now",
+        WhileMetric.Ventures => "Ventures",
         _ => "Item Count",
     };
 

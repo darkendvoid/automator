@@ -257,12 +257,14 @@ Three columns:
   type, or double-clicking an action, adds it at the end.
 - Loops (green) nest. Their bottom line says how long they go on:
   - **Repeat** `[N −+] times`;
-  - **While** `[Gil | Company Seals | Item Count | Scrips | Gatherable Now] [> >= < <= == !=] [value −+]`. Item Count adds a searchable
+  - **While** `[Gil | Company Seals | Item Count | Scrips | Gatherable Now | Ventures] [> >= < <= == !=] [value −+]`. Item Count adds a searchable
     picker of every item in the game; Scrips adds a picker of the scrips collectables pay in (purple and orange,
     crafters' and gatherers', from game data). **Gatherable Now** adds a GatherBuddy Reborn gather list picker and
     counts the items still needed on that list that can be gathered right now: timed nodes and fish that are down
     (asked of GatherBuddy Reborn, as the Gather step does) don't count, so `Gatherable Now > 0` means "there's
-    something to gather". The +/− steps suit the amount (1,000 gil, 100 seals, 50 scrips, 1 item; Ctrl for bigger steps).
+    something to gather". **Ventures** counts the Venture tokens retainers spend (`While Ventures > 50` keeps going
+    while there are some to spare; `If Ventures < 100` can run a Grand Company Turn-in to buy more with seals). The
+    +/− steps suit the amount (1,000 gil, 100 seals, 50 scrips, 10 ventures, 1 item; Ctrl for bigger steps).
 - **If** blocks (pink) aren't loops: `If [condition] [> >= < <= == !=] [value −+]` checks once when the sequence
   gets to it, runs what's inside once if it holds, and skips it otherwise (the Activity log says which). Same
   conditions and pickers as While; If blocks nest with loops either way. **+ Else** under the condition adds an

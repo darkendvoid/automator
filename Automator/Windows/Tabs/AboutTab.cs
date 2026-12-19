@@ -67,7 +67,7 @@ public sealed class AboutTab : ITab
                    "add it at the end. Most steps pick something from a dropdown (a list, a sequence, a macro).");
             Bullet("Repeat loop: runs the blocks inside it a set number of times.");
             Bullet("While loop: runs the blocks inside it again and again for as long as its condition holds: gil, " +
-                   "Grand Company seals, one kind of scrip, how many of an item are in your bags (\"While Condensed Solution < 4\"), " +
+                   "Grand Company seals, Venture tokens, one kind of scrip, how many of an item are in your bags (\"While Condensed Solution < 4\"), " +
                    "or how many items on a gather list can be gathered right now (Gatherable Now: timed nodes and fish " +
                    "that are down don't count). It checks before each pass, so it may not run at all.");
             Bullet("If block: not a loop. Checks the same kind of condition once, when the sequence gets to it, and " +

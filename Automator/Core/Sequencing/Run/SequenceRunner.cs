@@ -387,6 +387,7 @@ public sealed class SequenceRunner : IAutomation
         WhileMetric.CompanySeals => GameState.CompanySeals(),
         WhileMetric.Scrips => Automator.Core.Buying.Currencies.Count(loop.ItemId),
         WhileMetric.GatherableNow => GatherableNow(c, loop.Parameter),
+        WhileMetric.Ventures => GameState.Ventures(),
         _ => GameState.ItemCount(loop.ItemId),
     };
 

@@ -263,7 +263,7 @@ public sealed class SequenceEditor
                         node.Comparison = Comparison.Less;
                     }
                     node.Metric = m;
-                    node.Value = m switch { WhileMetric.Gil => 100_000, WhileMetric.CompanySeals => 10_000, WhileMetric.Scrips => 3_000, WhileMetric.GatherableNow => 0, _ => 100 };
+                    node.Value = m switch { WhileMetric.Gil => 100_000, WhileMetric.CompanySeals => 10_000, WhileMetric.Scrips => 3_000, WhileMetric.GatherableNow => 0, WhileMetric.Ventures => 100, _ => 100 };
                     // "Anything on the list can be gathered now": more than none.
                     if (m == WhileMetric.GatherableNow) node.Comparison = Comparison.Greater;
                     if (m == WhileMetric.Scrips && ScripChoices().FirstOrDefault() is { Id: > 0 } first)
@@ -299,6 +299,7 @@ public sealed class SequenceEditor
             WhileMetric.CompanySeals => (100, 1_000),
             WhileMetric.Scrips => (50, 500),
             WhileMetric.GatherableNow => (1, 5),
+            WhileMetric.Ventures => (10, 100),
             _ => (1, 10),
         };
         var valueW = 140f * scale;

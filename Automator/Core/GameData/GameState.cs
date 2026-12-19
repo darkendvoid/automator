@@ -21,6 +21,25 @@ public static unsafe class GameState
         return inv->GetCompanySeals(ps->GrandCompany);
     }
 
+    /// <summary>The Venture item retainers spend on each venture.</summary>
+    public const uint VentureItemId = 21072;
+
+    /// <summary>Venture tokens the character holds (they sit in the currency container, not the bags).</summary>
+    public static long Ventures()
+    {
+        var inv = InventoryManager.Instance();
+        if (inv == null) return 0;
+        long inCurrency = 0;
+        var container = inv->GetInventoryContainer(InventoryType.Currency);
+        if (container != null && container->IsLoaded)
+            for (var i = 0; i < container->Size; i++)
+            {
+                var slot = container->GetInventorySlot(i);
+                if (slot != null && slot->ItemId == VentureItemId) inCurrency += slot->Quantity;
+            }
+        return System.Math.Max(inCurrency, inv->GetInventoryItemCount(VentureItemId));
+    }
+
     /// <summary>How many of an item the character has, normal and high quality, armoury and equipped included.</summary>
     /// Collectables count too: the game's own count leaves them out, so the four bags are also added up slot by slot
     /// (collectables only ever sit there) and the larger of the two is the answer.
