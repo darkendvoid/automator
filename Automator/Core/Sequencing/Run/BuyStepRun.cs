@@ -16,7 +16,8 @@ namespace Automator.Core.Sequencing.Run;
 
 /// <summary>
 /// Buy: tops each item on the Buy tab up to its amount from NPC vendors, for gil, Grand Company seals or scrips,
-/// or (submersible frames, say) by handing in other items at the housing Material Supplier's exchange.
+/// or (submersible frames, say) by handing in other items at the housing Material Supplier's exchange, or irregular
+/// tomestones at the Itinerant Moogle's (in Limsa Lominsa, Gridania and Ul'dah, reached like any named vendor).
 /// Works out who to buy each item from (the row's vendor, or Auto: for gil if any NPC sells it so, the FC
 /// house's staff, else a vendor in this zone, else the one nearest an attuned aetheryte; else for seals at the
 /// character's own Grand Company's quartermaster; else for scrips at the nearest scrip exchange), then visits
@@ -98,6 +99,12 @@ public sealed unsafe class BuyStepRun : IStepRun
     private enum HandOver { None, PickerOpened, Picked, Done }
 
     private HandOver handOver;
+
+    // The exchange row the trade in progress was made from (an item can have one per tomestone).
+    private ExchangeOffer? activeOffer;
+
+    /// <summary>At the housing Material Supplier (reached through the FC house's ward, no spot of its own).</summary>
+    private bool AtSupplier => Current.Kind == VendorKind.Exchange && Current.Spot == null;
     private int requestRefreshBaseline;
     private DateTime handOverSince;
 
@@ -240,6 +247,9 @@ public sealed unsafe class BuyStepRun : IStepRun
         foreach (var entry in list.Where(e => e.ItemId != 0))
         {
             var item = catalog.Get(entry.ItemId);
+            // An item several exchange rows give (one per tomestone): plan with the one the character can pay for.
+            if (item is { ExchangeOptions.Count: > 1 } && item.ExchangeOptions.FirstOrDefault(o => o.Affordable()) is { } payable && payable != item.Exchange)
+                item = item.WithExchange(payable, item.ExchangeSpots);
             var name = item?.Name ?? entry.ItemName ?? $"item {entry.ItemId}";
             if (item == null)
             {
@@ -263,7 +273,7 @@ public sealed unsafe class BuyStepRun : IStepRun
             {
                 // The supplier is reached through the FC house's ward, or by standing in any ward: with neither
                 // possible the trip would only fail, so say so and leave the row out.
-                if (!HouseState.InHousingDistrict(clientState))
+                if (trade.Source == ExchangeSource.MaterialSupplier && !HouseState.InHousingDistrict(clientState))
                 {
                     var hasHouse = lifestream.HasFreeCompanyHouse;
                     if (hasHouse == false)
@@ -331,7 +341,15 @@ public sealed unsafe class BuyStepRun : IStepRun
     private (string? Key, VendorSpot? Spot, string Label) Choose(BuyEntry entry, BuyableItem item, VendorKind kind)
     {
         if (kind == VendorKind.Exchange)
-            return (BuyEntry.ExchangeVendor, null, "the Material Supplier");
+        {
+            if (item.Exchange?.Source != ExchangeSource.Moogle)
+                return (BuyEntry.ExchangeVendor, null, "the Material Supplier");
+            // The Itinerant Moogle: the one in this city, else the one nearest an attuned aetheryte.
+            var moogle = Nearest(item.ExchangeSpots);
+            return moogle != null
+                ? (moogle.Key, moogle, moogle.Label)
+                : (null, null, "none of the Itinerant Moogles (Limsa Lominsa, Gridania, Ul'dah) is near an aetheryte this character has attuned to");
+        }
         if (kind == VendorKind.Seals)
         {
             var gc = Currencies.GrandCompany();
@@ -420,7 +438,7 @@ public sealed unsafe class BuyStepRun : IStepRun
 
         var visit = Current;
         var spot = visit.Spot;
-        if (visit.Kind == VendorKind.Exchange)
+        if (visit.Kind == VendorKind.Exchange && spot == null)
         {
             travel = toSupplier();
         }
@@ -493,7 +511,7 @@ public sealed unsafe class BuyStepRun : IStepRun
         }
 
         var spot = Current.Spot;
-        if (Current.Kind == VendorKind.Exchange)
+        if (AtSupplier)
         {
             // The supplier of the ward the character stands in: the nearer of its main division and subdivision spots.
             spot = Current.Items.SelectMany(i => i.Item.ExchangeSpots).Where(s => s.Territory == clientState.TerritoryType)
@@ -520,7 +538,7 @@ public sealed unsafe class BuyStepRun : IStepRun
             SkipVisit(now, $"{spot.NpcName} isn't where the game data puts them");
             return StepOutcome.Running;
         }
-        return Walk(now, spot.Position, 3f, Current.Kind == VendorKind.Exchange
+        return Walk(now, spot.Position, 3f, AtSupplier
             ? "vnavmesh couldn't find a path from the FC estate's aetheryte to the Material Supplier (the ward's mesh may not be built yet: wait for vnavmesh, or walk there and run Buy again)"
             : "vnavmesh couldn't find a path to the vendor");
     }
@@ -553,7 +571,7 @@ public sealed unsafe class BuyStepRun : IStepRun
     {
         if (phase is Phase.Locate or Phase.Approach && now - phaseSince > WalkTimeout)
         {
-            SkipVisit(now, Current.Kind == VendorKind.Exchange ? "couldn't walk to the Material Supplier in time" : "couldn't walk there in time");
+            SkipVisit(now, AtSupplier ? "couldn't walk to the Material Supplier in time" : "couldn't walk there in time");
             return StepOutcome.Running;
         }
         if (vnavmesh.Moving)
@@ -637,7 +655,7 @@ public sealed unsafe class BuyStepRun : IStepRun
         if (menu is { } m)
         {
             var labels = Current.Kind == VendorKind.Exchange && item.Exchange is { } trade
-                ? new HashSet<string>([trade.ShopName], StringComparer.OrdinalIgnoreCase)
+                ? new HashSet<string>(trade.MenuLabels.Prepend(trade.ShopName), StringComparer.OrdinalIgnoreCase)
                 : catalog.MenuLabels(npc?.BaseId ?? 0, item.ItemId);
             var index = m.Entries.FindIndex(e => labels.Contains(e) && !triedLabels.Contains(e));
             if (index < 0 && Current.Kind == VendorKind.Exchange && item.Exchange is { } offer
@@ -645,7 +663,7 @@ public sealed unsafe class BuyStepRun : IStepRun
             {
                 // The menu's text isn't the shop's name in this game language: the shops come in the order the NPC lists them.
                 index = offer.ShopOrdinal;
-                log(LogLevel.Info, $"The supplier's menu has no \"{offer.ShopName}\" entry (it offers: {string.Join(" | ", m.Entries)}); trying entry {index + 1}");
+                log(LogLevel.Info, $"The {offer.VendorName}'s menu has no \"{offer.ShopName}\" entry (it offers: {string.Join(" | ", m.Entries)}); trying entry {index + 1}");
             }
             if (index < 0)
                 return SkipItem(now, $"the vendor's menu has no shop for it (it offers: {string.Join(" | ", m.Entries)})");
@@ -676,12 +694,12 @@ public sealed unsafe class BuyStepRun : IStepRun
         var have = ShopScreens.Count(item.ItemId);
         var need = entry.Amount - have;
         if (need <= 0) return NextItem(now, item);
-        if (Current.Kind == VendorKind.Exchange && item.Exchange is { } shopOffer && shops.ExchangeItem() is var window && window != null
-            && ShopScreens.ExchangeEntries(window) > 0 && !ShopScreens.ExchangeIsShop(window, shopOffer))
+        if (Current.Kind == VendorKind.Exchange && item.Exchange != null && shops.ExchangeItem() is var window && window != null
+            && ShopScreens.ExchangeEntries(window) > 0 && !item.AllExchanges.Any(o => ShopScreens.ExchangeIsShop(window, o)))
         {
             // The window is up but its list isn't this item's shop (the one before's, or one the supplier opened by
             // itself): close it and ask the supplier for the right one.
-            if (++exchangeTries > 3) return SkipItem(now, "couldn't open the supplier's exchange for it");
+            if (++exchangeTries > 3) return SkipItem(now, $"couldn't open the {item.Exchange.VendorName}'s exchange for it");
             interactAgain = true;
             Enter(Phase.Leave, now);
             return StepOutcome.Running;
@@ -844,14 +862,18 @@ public sealed unsafe class BuyStepRun : IStepRun
     private StepOutcome PurchaseForExchange(DateTime now, BuyableItem item, int have, int need)
     {
         var addon = shops.ExchangeItem();
-        var offer = item.Exchange!;
+        // Of the rows that give it, one of the shop on screen: one the character can pay for if there is one.
+        var inWindow = item.AllExchanges.Where(o => ShopScreens.ExchangeIsShop(addon, o, exact: true)).ToList();
+        if (inWindow.Count == 0) inWindow = item.AllExchanges.Where(o => ShopScreens.ExchangeIsShop(addon, o)).ToList();
+        var offer = inWindow.FirstOrDefault(o => o.Affordable()) ?? inWindow.FirstOrDefault() ?? item.Exchange!;
+        activeOffer = offer;
         // The window fills its list a moment after it opens.
         if (ShopScreens.ExchangeEntries(addon) == 0)
         {
             if (now - itemSince > TimeSpan.FromSeconds(5))
             {
                 shops.Describe(addon, ShopScreens.ExchangeWindow, 3600);
-                return SkipItem(now, "the supplier's exchange window stayed empty");
+                return SkipItem(now, $"the {offer.VendorName}'s exchange window stayed empty");
             }
             return StepOutcome.Running;
         }
@@ -887,8 +909,9 @@ public sealed unsafe class BuyStepRun : IStepRun
         }
 
         // The Material Supplier takes the part through a Request window, one stack per trade: one frame at a time,
-        // and the loop comes back for the next.
-        trades = Math.Min(trades, 1);
+        // and the loop comes back for the next. The Moogle's exchange may ask how many instead.
+        if (offer.Source == ExchangeSource.MaterialSupplier) trades = Math.Min(trades, 1);
+        else dialogQuantity = trades;
         countBefore = have;
         pending = trades * per;
         expectedCost = [offer.Costs[0].Count, offer.Costs[0].Count * (long)trades];
@@ -979,7 +1002,7 @@ public sealed unsafe class BuyStepRun : IStepRun
         {
             case HandOver.None:
                 if (request == null) return null;
-                Status = $"Handing over {item.Exchange!.Costs[0].Name} for {item.Name}";
+                Status = $"Handing over {(activeOffer ?? item.Exchange!).Costs[0].Name} for {item.Name}";
                 Core.Workshop.WorkshopScreens.OpenItemPicker(request);
                 handOver = HandOver.PickerOpened;
                 handOverSince = now;
@@ -1026,7 +1049,7 @@ public sealed unsafe class BuyStepRun : IStepRun
     private bool ExchangePromptIsOurs(string prompt, BuyableItem item, DateTime now)
     {
         if (now - tradeSentAt > TimeSpan.FromSeconds(15)) return false;
-        var offer = item.Exchange!;
+        var offer = activeOffer ?? item.Exchange!;
         if (NameShown(prompt, item.Name) || offer.Costs.Any(c => NameShown(prompt, c.Name))) return true;
         var per = Math.Max(1, offer.ReceiveCount);
         return Core.Market.MarketScreens.PromptQuantity(prompt, tradeCount) && tradeCount > 1
@@ -1155,6 +1178,7 @@ public sealed unsafe class BuyStepRun : IStepRun
         dialogQuantity = 0;
         itemDialogDone = false;
         handOver = HandOver.None;
+        activeOffer = null;
         exchangeTries = 0;
     }
 

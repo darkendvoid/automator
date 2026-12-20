@@ -510,6 +510,11 @@ in a sequence does the same.
   whose part isn't in the bags is skipped with a note ("needs 1 Shark-class Bow in the bags for each"). With no FC
   house (and not standing in a housing district), these rows are skipped with a note and the rest of the list is
   still bought. Visiting another world is fine: Lifestream's trip to the FC house goes back to the home world first.
+- **Itinerant Moogle (exchange)**: the moogle in Limsa Lominsa, Gridania and Ul'dah trades goods (the special
+  timeworn maps, for one) for irregular tomestones, in its newest and previous *Irregular Tomestone Exchange*. Buy
+  goes to the moogle in the city you're in, else the one nearest an attuned aetheryte, like a named vendor. An item
+  that two tomestones buy uses whichever you hold. Auto picks the moogle before the market board when you have
+  the tomestones for at least one, and falls back to the market board when you don't.
 - **A named vendor** (*name (zone)*): teleports with Lifestream to the attuned aetheryte nearest them, takes the
   aethernet to the shard nearest them when that's closer, then walks there with vnavmesh. Already in their zone,
   it just walks unless an aetheryte is much closer. Vendors in zones without an attuned aetheryte are greyed out.

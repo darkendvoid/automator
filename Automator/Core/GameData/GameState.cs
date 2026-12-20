@@ -63,7 +63,8 @@ public static unsafe class GameState
     private static long InBags(InventoryManager* inv, uint itemId)
     {
         long total = 0;
-        for (var t = InventoryType.Inventory1; t <= InventoryType.Inventory4; t++)
+        // The bags, and the currency container (tokens and tomestones some exchanges take).
+        foreach (var t in (InventoryType[])[InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4, InventoryType.Currency])
         {
             var container = inv->GetInventoryContainer(t);
             if (container == null || !container->IsLoaded) continue;

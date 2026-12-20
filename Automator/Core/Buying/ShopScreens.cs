@@ -284,10 +284,13 @@ public sealed unsafe class ShopScreens
     /// Whether the open exchange window is this offer's shop: it lists something, and everything it lists is one of
     /// the shop's items (a window the supplier opened for another exchange lists other things).
     /// </summary>
-    public static bool ExchangeIsShop(AtkUnitBase* addon, ExchangeOffer offer)
+    public static bool ExchangeIsShop(AtkUnitBase* addon, ExchangeOffer offer, bool exact = false)
     {
         var ids = ExchangeItems(addon);
-        return ids.Count > 0 && ids.All(id => id != 0 && offer.ShopItems.Contains(id));
+        if (ids.Count == 0 || !ids.All(id => id != 0 && offer.ShopItems.Contains(id))) return false;
+        // The Moogle's shops overlap (two versions of the newest, one a part of the other): exact tells them apart
+        // by the whole list, row by row.
+        return !exact || offer.ShopList.Count == 0 || ids.SequenceEqual(offer.ShopList);
     }
 
     /// <summary>
@@ -297,9 +300,11 @@ public sealed unsafe class ShopScreens
     public static int ExchangeRow(AtkUnitBase* addon, ExchangeOffer offer)
     {
         var count = ExchangeEntries(addon);
+        var skip = offer.Occurrence; // the same item on more than one row (bought with another currency): which one
         for (var i = 0; i < count; i++)
         {
             if (Num(addon, ExchangeItemIdValues + i) != offer.ReceiveItem) continue;
+            if (skip-- > 0) continue;
             if (ExchangeIndexValues + i >= addon->AtkValuesCount) return -1;
             return (int)Num(addon, ExchangeIndexValues + i);
         }

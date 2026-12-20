@@ -306,7 +306,7 @@ public sealed class BuyTab : ITab
             BuyEntry.GcVendor => "Grand Company (seals)",
             BuyEntry.ScripVendor => "Scrip exchange (nearest)",
             BuyEntry.MarketVendor => "Market board",
-            BuyEntry.ExchangeVendor => item.Exchange is { } ex ? $"Material Supplier (exchange: {ex.CostText} each)" : "Material Supplier (exchange)",
+            BuyEntry.ExchangeVendor => item.Exchange is { } ex ? $"{ex.VendorName} (exchange: {ExchangeCostText(item)} each)" : "Material Supplier (exchange)",
             _ => spot == null ? "(vendor gone: pick again)" : spot.Kind == VendorKind.Scrip ? $"Scrip exchange: {spot.Label}" : spot.Label,
         };
         using var combo = ImRaii.Combo("##vendor", preview, ImGuiComboFlags.HeightLarge);
@@ -325,12 +325,17 @@ public sealed class BuyTab : ITab
         Option(BuyEntry.AutoVendor, "Auto",
             "For gil if an NPC sells it so (the FC house's staff, else a vendor in this zone, else the one nearest an attuned aetheryte); " +
             "else for seals at your Grand Company; else for scrips at the nearest scrip exchange; else on the market board; " +
-            "else (submersible frames, say) by handing in other items at the Material Supplier's exchange.");
+            "else (submersible frames, say) by handing in other items at the Material Supplier's exchange. " +
+            "Items the Itinerant Moogle trades for irregular tomestones go to the Moogle before the market board when you have the tomestones.");
         if (item.Marketable)
             Option(BuyEntry.MarketVendor, "Market board",
                 $"The market board in {Cities.Name(Config.MarketCity)}, " +
                 (Config.MarketCrossWorld ? "on whichever world of your data center is cheapest (Settings)." : "on your home world (Settings)."));
-        if (item.ForExchange)
+        if (item.ForExchange && item.Exchange!.Source == ExchangeSource.Moogle)
+            Option(BuyEntry.ExchangeVendor, $"Itinerant Moogle (exchange: {ExchangeCostText(item)} each)",
+                $"The Itinerant Moogle's \"{item.Exchange.ShopName}\": hands in {ExchangeCostText(item)} for each. Buy goes to the moogle in " +
+                "Limsa Lominsa, Gridania or Ul'dah (the one in your city, else the one nearest an attuned aetheryte) and walks to it.");
+        else if (item.ForExchange)
             Option(BuyEntry.ExchangeVendor, $"Material Supplier (exchange: {item.Exchange!.CostText} each)",
                 $"The housing Material Supplier's \"{item.Exchange.ShopName}\" exchange: hands in {item.Exchange.CostText} from the bags for each. " +
                 "Buy goes to the ward of the FC house (or uses the supplier where you stand, in a housing district) and walks to it.");
@@ -378,7 +383,7 @@ public sealed class BuyTab : ITab
             VendorKind.Seals => $"{Currencies.GrandCompanyName(Currencies.GrandCompany())} seals. You have {have:N0}.",
             VendorKind.Scrip => $"{deal.Currency}. You have {have:N0}" + (Currencies.Max(deal.CurrencyItem) is > 0 and var max ? $" of {max:N0}." : "."),
             VendorKind.Market => $"Gil. You have {have:N0}.",
-            VendorKind.Exchange => $"Handed in at the Material Supplier's exchange: {item.Exchange?.CostText} each, from the bags. You have {have:N0} {deal.Currency}.",
+            VendorKind.Exchange => $"Handed in at the {item.Exchange?.VendorName}'s exchange: {ExchangeCostText(item)} each. You have {have:N0} {deal.Currency}.",
             _ => $"Gil. You have {have:N0}.",
         };
         if (deal.PerPurchase > 1) tip += $"\nEach purchase gives {deal.PerPurchase}.";
@@ -404,4 +409,8 @@ public sealed class BuyTab : ITab
     }
 
     private static string Capitalise(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
+
+    /// <summary>What one trade costs; "15 Irregular Tomestone of Astronomy I or 15 … II" when several tomestones buy it.</summary>
+    private static string ExchangeCostText(BuyableItem item)
+        => string.Join(" or ", item.AllExchanges.Select(o => o.CostText).Distinct());
 }

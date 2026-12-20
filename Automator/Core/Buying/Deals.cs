@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Dalamud.Plugin.Services;
 using Lumina.Excel.Sheets;
 
@@ -70,6 +71,9 @@ public sealed class Deals
         if (item.ForGil) return VendorKind.Gil;
         if (SealOffer(item, out var sealsWhy) != null) return VendorKind.Seals;
         if (item.ForScrips) return VendorKind.Scrip;
+        // The Itinerant Moogle before the market board when the tomestones are there: they buy nothing else of use.
+        if (item.ForExchange && item.Exchange!.Source == ExchangeSource.Moogle && item.AllExchanges.Any(o => o.Affordable()))
+            return VendorKind.Exchange;
         if (item.Marketable) return VendorKind.Market;
         if (item.ForExchange) return VendorKind.Exchange;
         whyNot = sealsWhy ?? "nothing Buy can reach sells it";
@@ -114,8 +118,10 @@ public sealed class Deals
                 // Each: the row's max price (0 when it follows the average; see MarketStepRun).
                 return new Deal(VendorKind.Market, entry.MaxPrice, 1, 1, "gil");
             case VendorKind.Exchange:
-                var cost = item.Exchange!.Costs[0];
-                return new Deal(VendorKind.Exchange, cost.Count, (uint)Math.Max(1, item.Exchange.ReceiveCount), cost.ItemId, cost.Name);
+                // Of several rows (one per tomestone), the one the character can pay for.
+                var row = item.AllExchanges.FirstOrDefault(o => o.Affordable()) ?? item.Exchange!;
+                var cost = row.Costs[0];
+                return new Deal(VendorKind.Exchange, cost.Count, (uint)Math.Max(1, row.ReceiveCount), cost.ItemId, cost.Name);
             default:
                 return null;
         }

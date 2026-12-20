@@ -54,6 +54,33 @@ public sealed record ExchangeOffer(uint ShopId, string ShopName, int ShopOrdinal
 {
     /// <summary>"1 Shark-class Bow", "2 Althyk Lavender and 1 Voidrake".</summary>
     public string CostText => string.Join(" and ", Costs.Select(c => $"{c.Count:N0} {c.Name}"));
+
+    /// <summary>Who trades it: the housing Material Supplier or the Itinerant Moogle in the cities.</summary>
+    public ExchangeSource Source { get; init; } = ExchangeSource.MaterialSupplier;
+
+    /// <summary>Everything the shop gives, row by row in its order (an item twice when two currencies buy it).</summary>
+    public IReadOnlyList<uint> ShopList { get; init; } = [];
+
+    /// <summary>Which of the shop's rows giving this item it is (0: the first): the window lists each such row.</summary>
+    public int Occurrence { get; init; }
+
+    /// <summary>Other menu entries leading to the shop (the NPC's own first menu).</summary>
+    public IReadOnlyList<string> MenuLabels { get; init; } = [];
+
+    /// <summary>Whether the character holds what one trade costs.</summary>
+    public bool Affordable() => Costs.All(c => ShopScreens.Count(c.ItemId) >= c.Count);
+
+    public string VendorName => Source == ExchangeSource.Moogle ? "Itinerant Moogle" : "Material Supplier";
+}
+
+/// <summary>The NPCs with an item-for-item exchange Buy can use.</summary>
+public enum ExchangeSource
+{
+    /// <summary>In every housing ward, reached through the FC house's ward.</summary>
+    MaterialSupplier,
+
+    /// <summary>The Itinerant Moogle in Limsa Lominsa, Gridania and Ul'dah: irregular tomestones for goods.</summary>
+    Moogle,
 }
 
 /// <summary>An item a Grand Company's quartermaster trades for seals, and where it is in the exchange window.</summary>
@@ -131,8 +158,17 @@ public sealed class BuyableItem
     /// <summary>It can be bought on the market board (it has a market category and can be traded).</summary>
     public bool Marketable { get; init; }
 
-    /// <summary>The item-for-item exchange (the Material Supplier's) that gives it, or null.</summary>
+    /// <summary>The item-for-item exchange (the Material Supplier's or the Itinerant Moogle's) that gives it, or null.</summary>
     public ExchangeOffer? Exchange { get; init; }
+
+    /// <summary>
+    /// Every exchange row that gives it, <see cref="Exchange"/> among them (the Moogle's shops have a row for each
+    /// tomestone that buys it, and two versions of its newest shop): the one used is picked by what the character holds
+    /// and which shop the window shows.
+    /// </summary>
+    public IReadOnlyList<ExchangeOffer> ExchangeOptions { get; init; } = [];
+
+    public IReadOnlyList<ExchangeOffer> AllExchanges => ExchangeOptions.Count > 0 ? ExchangeOptions : Exchange == null ? [] : [Exchange];
 
     /// <summary>The Material Suppliers (one per housing district, main division and subdivision) that open it.</summary>
     public IReadOnlyList<VendorSpot> ExchangeSpots { get; init; } = [];
@@ -153,13 +189,15 @@ public sealed class BuyableItem
     {
         ItemId = ItemId, Name = Name, Price = Price, StackSize = StackSize, Spots = Spots, HouseNpcs = HouseNpcs,
         Seals = Seals, Scrip = Scrip, ScripSpots = ScripSpots, Marketable = true, Exchange = Exchange, ExchangeSpots = ExchangeSpots,
+        ExchangeOptions = ExchangeOptions,
     };
 
     /// <summary>The same item, marked as given by an item exchange too.</summary>
-    public BuyableItem WithExchange(ExchangeOffer offer, IReadOnlyList<VendorSpot> spots) => new()
+    public BuyableItem WithExchange(ExchangeOffer offer, IReadOnlyList<VendorSpot> spots, IReadOnlyList<ExchangeOffer>? options = null) => new()
     {
         ItemId = ItemId, Name = Name, Price = Price, StackSize = StackSize, Spots = Spots, HouseNpcs = HouseNpcs,
         Seals = Seals, Scrip = Scrip, ScripSpots = ScripSpots, Marketable = Marketable, Exchange = offer, ExchangeSpots = spots,
+        ExchangeOptions = options ?? ExchangeOptions,
     };
 }
 
@@ -191,7 +229,7 @@ public sealed class VendorCatalog
     // so it's kept in a file keyed by the game data's version and read back on later loads.
 
     /// <summary>Bump when what the layout scans find changes, so old caches are thrown away.</summary>
-    private const int LayoutCacheFormat = 3;
+    private const int LayoutCacheFormat = 4;
 
     private readonly FileInfo? cacheFile;
     private LayoutCache? layoutCache;
@@ -292,6 +330,11 @@ public sealed class VendorCatalog
         public HashSet<uint> Suppliers { get; } = new();
         public Dictionary<uint, ExchangeOffer> Exchanges { get; } = new();
         public List<VendorSpot> SupplierSpots { get; } = new();
+
+        /// <summary>The Itinerant Moogles (ENpc rows) and their tomestone exchanges' rows, by item.</summary>
+        public HashSet<uint> Moogles { get; } = new();
+        public Dictionary<uint, List<ExchangeOffer>> MoogleOffers { get; } = new();
+        public List<VendorSpot> MoogleSpots { get; } = new();
     }
 
     /// <summary>False until built; the first call starts building.</summary>
@@ -393,14 +436,16 @@ public sealed class VendorCatalog
             BuildExchanges(built);
             BuildCollectables(built);
             BuildSupplierExchanges(built);
+            BuildMoogleExchanges(built);
             var vendors = built.NpcShops.Keys.Concat(built.ScripNpcs.Keys).Concat(built.Quartermasters.Values)
-                .Concat(built.AppraiserNpcs.Keys).Concat(built.Suppliers).ToHashSet();
+                .Concat(built.AppraiserNpcs.Keys).Concat(built.Suppliers).Concat(built.Moogles).ToHashSet();
             var positions = BuildPositions(vendors);
             BuildPoints(built);
             BuildItems(built, positions);
             if (layoutCacheDirty) SaveLayoutCache(layoutCache);
             log.Information($"Collectables: {built.Collectables.Count} taken by {built.Appraisers.Count} appraisers");
             log.Information($"Material Supplier exchanges: {built.Exchanges.Count} items from {built.Suppliers.Count} NPCs, {built.SupplierSpots.Count} spots");
+            log.Information($"Itinerant Moogle exchanges: {built.MoogleOffers.Count} items ({built.MoogleOffers.Values.Sum(o => o.Count)} rows) from {built.Moogles.Count} NPCs, {built.MoogleSpots.Count} spots");
             log.Information($"Game data read in {timer.Elapsed.TotalSeconds:0.0}s ({(fromCache ? "zone layouts from the cache" : "zone layouts scanned and cached")})");
             log.Information($"Vendor catalog: {built.Items.Count} items ({built.Items.Values.Count(i => i.Seals.Count > 0)} for seals, " +
                             $"{built.Items.Values.Count(i => i.ForScrips)} for scrips) from {vendors.Count} NPCs, {built.Points.Count} aetherytes and shards");
@@ -511,6 +556,74 @@ public sealed class VendorCatalog
                     built.Exchanges.TryAdd(receive.Item.RowId,
                         new ExchangeOffer(r.RowId, shopName, place, at, receive.Item.RowId, (int)receive.ReceiveCount, costs, all));
                 }
+            }
+        }
+    }
+
+    /// <summary>
+    /// The Itinerant Moogle's irregular tomestone exchanges: the newest (two versions of it in the data) and the
+    /// previous one. Its talk script opens them, so no game data links the NPC to them; the shops are known by row.
+    /// </summary>
+    private static readonly (uint Shop, int Ordinal)[] MoogleShops = [(1769929, 0), (1770710, 0), (1769930, 1)];
+
+    /// <summary>The Itinerant Moogle's talk script (CustomTalk "CtsEtcVoyagerMoogle_…"): the NPCs that run it are the moogles.</summary>
+    private const string MoogleTalkPrefix = "CtsEtcVoyagerMoogle";
+
+    /// <summary>
+    /// The Itinerant Moogles (the NPCs running the moogle's talk script, in Limsa Lominsa, Gridania and Ul'dah) and
+    /// every row of their tomestone exchanges: an item bought with either of two tomestones has a row for each.
+    /// </summary>
+    private void BuildMoogleExchanges(Built built)
+    {
+        var talks = data.GetExcelSheet<CustomTalk>();
+        var menu = new List<string>();
+        foreach (var npc in data.GetExcelSheet<ENpcBase>())
+        {
+            foreach (var r in npc.ENpcData)
+            {
+                if (r.RowId == 0 || !r.Is<CustomTalk>() || !talks.TryGetRow(r.RowId, out var talk)) continue;
+                if (!talk.Name.ExtractText().StartsWith(MoogleTalkPrefix, StringComparison.Ordinal)) continue;
+                built.Moogles.Add(npc.RowId);
+                var option = Clean(talk.MainOption.ExtractText());
+                if (option.Length > 0 && !menu.Contains(option)) menu.Add(option);
+            }
+        }
+        if (built.Moogles.Count == 0) return;
+
+        var specials = data.GetExcelSheet<SpecialShop>();
+        var items = data.GetExcelSheet<Item>();
+        foreach (var (shopId, ordinal) in MoogleShops)
+        {
+            if (!specials.TryGetRow(shopId, out var shop)) continue;
+            var shopName = Clean(shop.Name.ExtractText());
+            var list = shop.Item.Select(e => e.ReceiveItems[0].Item.RowId).Where(id => id != 0).ToList();
+            var all = list.ToHashSet();
+            var seen = new Dictionary<uint, int>();
+            var row = 0;
+            foreach (var e in shop.Item)
+            {
+                var receive = e.ReceiveItems[0];
+                if (receive.Item.RowId == 0) continue;
+                var at = row++;
+                var occurrence = seen.GetValueOrDefault(receive.Item.RowId);
+                seen[receive.Item.RowId] = occurrence + 1;
+                if (e.ReceiveItems[1].Item.RowId != 0 || receive.ReceiveCount == 0) continue;
+                var costs = new List<ExchangeCost>();
+                var ok = true;
+                foreach (var c in e.ItemCosts)
+                {
+                    if (c.ItemCost.RowId == 0 || c.CurrencyCost == 0) continue;
+                    var name = Clean(items.GetRowOrDefault(c.ItemCost.RowId)?.Name.ExtractText());
+                    if (name.Length == 0) ok = false;
+                    costs.Add(new ExchangeCost(c.ItemCost.RowId, name, (int)c.CurrencyCost));
+                }
+                if (!ok || costs.Count == 0) continue;
+                if (!built.MoogleOffers.TryGetValue(receive.Item.RowId, out var offers))
+                    built.MoogleOffers[receive.Item.RowId] = offers = new List<ExchangeOffer>();
+                offers.Add(new ExchangeOffer(shopId, shopName, ordinal, at, receive.Item.RowId, (int)receive.ReceiveCount, costs, all)
+                {
+                    Source = ExchangeSource.Moogle, ShopList = list, Occurrence = occurrence, MenuLabels = menu,
+                });
             }
         }
     }
@@ -850,6 +963,38 @@ public sealed class VendorCatalog
                         ItemId = itemId, Name = name, Price = 0, StackSize = (int)Math.Max(1, row.StackSize),
                         Spots = [], HouseNpcs = new HashSet<uint>(), Seals = noSeals, ScripSpots = [], Marketable = false,
                         Exchange = offer, ExchangeSpots = built.SupplierSpots,
+                    };
+            }
+        }
+
+        // The Itinerant Moogles: one in each of the three starting cities, reached like any vendor (aetheryte, then a walk).
+        foreach (var npc in built.Moogles)
+        {
+            if (!positions.TryGetValue(npc, out var places)) continue;
+            var npcName = Capitalise(Clean(residents.GetRowOrDefault(npc)?.Singular.ExtractText()));
+            foreach (var (territory, pos) in places)
+            {
+                var zone = Clean(territories.GetRowOrDefault(territory)?.PlaceName.ValueNullable?.Name.ExtractText());
+                built.MoogleSpots.Add(new VendorSpot(VendorKind.Exchange, npc, npcName.Length > 0 ? npcName : "Itinerant Moogle", territory, zone, pos,
+                    pointsByTerritory.GetValueOrDefault(territory) ?? []));
+            }
+        }
+        if (built.MoogleSpots.Count > 0)
+        {
+            foreach (var (itemId, offers) in built.MoogleOffers)
+            {
+                if (!itemSheet.TryGetRow(itemId, out var row)) continue;
+                var name = Clean(row.Name.ExtractText());
+                if (name.Length == 0) continue;
+                // An item the Material Supplier gives keeps that (none do now; the two exchanges don't overlap).
+                if (built.Items.TryGetValue(itemId, out var known) && known.Exchange != null) continue;
+                built.Items[itemId] = known != null
+                    ? known.WithExchange(offers[0], built.MoogleSpots, offers)
+                    : new BuyableItem
+                    {
+                        ItemId = itemId, Name = name, Price = 0, StackSize = (int)Math.Max(1, row.StackSize),
+                        Spots = [], HouseNpcs = new HashSet<uint>(), Seals = noSeals, ScripSpots = [], Marketable = Marketable(row),
+                        Exchange = offers[0], ExchangeSpots = built.MoogleSpots, ExchangeOptions = offers,
                     };
             }
         }
