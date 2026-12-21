@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
 using Automator.Core.GameData;
 using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using Lumina.Excel;
@@ -182,6 +185,15 @@ public sealed unsafe class RetainerScreens
     private static readonly string[] RetainerInventories = ["InventoryRetainer", "InventoryRetainerLarge"];
 
     public bool AtBell => condition[ConditionFlag.OccupiedSummoningBell];
+
+    /// <summary>Whether a summoning bell that can be used stands within <paramref name="range"/> yalms.</summary>
+    public bool BellWithin(IObjectTable objects, float range)
+    {
+        var me = objects.LocalPlayer;
+        return me != null && objects.Any(o => o.ObjectKind is ObjectKind.EventObj or ObjectKind.HousingEventObject && o.IsTargetable
+                                              && string.Equals(o.Name.TextValue, Texts.BellName, StringComparison.OrdinalIgnoreCase)
+                                              && Vector3.Distance(o.Position, me.Position) <= range);
+    }
 
     /// <summary>
     /// One step out of the retainer windows, back to the retainer list (or out of the bell altogether with

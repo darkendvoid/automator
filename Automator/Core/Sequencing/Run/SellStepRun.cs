@@ -151,12 +151,16 @@ public sealed unsafe class SellStepRun : IStepRun
         if (screens.AtBell) exit.Begin();
     }
 
-    /// <summary>Starts over (the bags may have changed): plan again, then travel and walk as needed.</summary>
+    /// <summary>
+    /// Starts over (the bags may have changed): plan again, then travel and walk as needed. The character may have
+    /// been moved while paused, so the way to the bell is always checked.
+    /// </summary>
     public void Resume(DateTime now)
     {
-        if (phase == Phase.Travel)
+        // Only the leaving was left.
+        if (phase == Phase.LeaveBell)
         {
-            travel?.Resume(now);
+            Enter(Phase.LeaveBell, now);
             return;
         }
         Plan();
@@ -167,7 +171,15 @@ public sealed unsafe class SellStepRun : IStepRun
             Message ??= "Nothing left on the Sell list to sell.";
             return;
         }
-        Enter(Phase.FindBell, now);
+        if (travel != null)
+        {
+            travel.Start(now);
+            Enter(Phase.Travel, now);
+        }
+        else
+        {
+            Enter(Phase.FindBell, now);
+        }
     }
 
     public void Stop()

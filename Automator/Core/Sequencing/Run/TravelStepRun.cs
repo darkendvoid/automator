@@ -332,6 +332,25 @@ public sealed class TravelStepRun : IStepRun
 
     public void Resume(DateTime now)
     {
+        if (phase == Phase.Arriving)
+        {
+            // Arrived, but maybe moved away since: go again (not a failed try) rather than wait to be back.
+            if (IsThere())
+            {
+                arrivedAt = null;
+                Enter(Phase.Arriving, now);
+                return;
+            }
+            if (tries <= 1)
+            {
+                tries = 0;
+                Start(now);
+                return;
+            }
+            tries--;
+            BeginTry(now);
+            return;
+        }
         // Start the interrupted try over, without counting it as a failure.
         if (phase != Phase.Travelling) return;
         tries--;

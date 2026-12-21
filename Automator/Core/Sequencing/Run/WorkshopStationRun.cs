@@ -136,12 +136,7 @@ public abstract unsafe class WorkshopStationRun : IStepRun
         interactTries = 0;
         meshSince = null;
         busySince = null;
-        if (Screens.InWorkshop)
-        {
-            Enter(Phase.Walk, now);
-            Status = "Walking to the fabrication station";
-            return;
-        }
+        // The trip is nothing when already in the workshop.
         Enter(Phase.Travel, now);
         travel.Start(now);
         Status = travel.Status;
@@ -220,11 +215,6 @@ public abstract unsafe class WorkshopStationRun : IStepRun
         paused = false;
         settling = false;
         Now = now;
-        if (phase == Phase.Travel)
-        {
-            travel.Resume(now);
-            return;
-        }
         // Wherever the pause left the character (another plugin may have moved it), start again from the way to the
         // station: opening it afresh is how the loop begins anyway.
         BeginTrip(now);

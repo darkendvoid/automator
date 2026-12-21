@@ -221,13 +221,15 @@ changed.Unsubscribe(OnAutomatorChanged);
 | `Core/Market/MarketScreens.cs`, `Core/Market/Universalis.cs`, `Core/GameData/Cities.cs` | the market board's windows; Universalis prices; the major cities (their board and bell zone, world-change gateway) |
 | `Core/Market/MarketMath.cs` | which listings to buy: the least gil in total for the amount, or bulk up to Max stack |
 | `Core/Sequencing/Run/LeaveWorkshopRun.cs` | from the FC workshop into the house, through the workshop exit |
-| `Core/Sequencing/Run/EnterWorkshopRun.cs` | from the FC house into the workshop, through the entrance to additional chambers (and `FallbackRun`) |
+| `Core/Sequencing/Run/EnterWorkshopRun.cs` | from the FC house into the workshop, through the entrance to additional chambers |
+| `Core/Sequencing/Run/FallbackRun.cs` | one run, and another when it fails |
 | `Core/GameData/CustomLocation.cs` | the Custom Location: the recorded spot, its zone and map coordinates |
 | `Core/Sequencing/Run/CustomLocationRun.cs` | getting to the Custom Location: teleport, then mount and fly or ride to the spot |
 | `Integrations/Ipc/AutomatorIpc.cs` | Automator's own IPC for other plugins: state, current step, start / pause / resume / stop |
 | `Integrations/Lifestream/LifestreamIpc.cs` | Lifestream's travel commands, busy state and abort |
 | `Integrations/SomethingNeedDoing/SndIpc.cs` | SomethingNeedDoing: its macros (live, or from its saved settings), `/snd` run / pause / resume / stop, one macro's state |
 | `Core/Sequencing/Run/SndStepRun.cs` | the Run SomethingNeedDoing Script step: starts the macro and waits for it to end |
+| `Core/Sequencing/Run/GatedStep.cs`, `PlaceRun.cs` | holds a step's Start and Resume until the character is free; checks it's where the step needs it and travels there if not |
 | `Core/Sequencing/Run/TravelStepRun.cs`, `ChainRun.cs`, `LazyRun.cs` | travel with Lifestream (before crafting, to a bell, to a world) with retries and the World Visit queue; running parts of a step one after another; a part made only when it starts |
 | `Integrations/Artisan/ArtisanIpc.cs` | Artisan's crafting lists over IPC: list them, start, pause, watch, cancel |
 | `Integrations/Artisan/ArtisanSettings.cs`, `ArtisanConsumables.cs`, `ArtisanListProducts.cs` | Artisan's saved settings (each list's recipes and quantities, their food, potions and manuals); which of those the character lacks; what each list is for and how many it should make |
@@ -309,14 +311,35 @@ button 3 times is closed directly, and closing gives up after 8 seconds (logging
 windows shown); the wait between steps gives up after 60 seconds and logs what it was waiting on.
 Between steps it waits until the character is free (out of the gathering or crafting window, not casting or
 moving). Mounted, or hovering still in the air, counts as free: steps start from there (only the AutoRetainer
-hand-over needs the character on the ground, and lands it first).
+hand-over needs the character on the ground, and lands it first). A loading screen, cutscene, cast or World Visit
+queue is waited out however long, and the minute starts after it.
+
+### Where each step needs to be
+
+Another plugin (or you) can move the character while a run is paused, or between steps, so nothing is assumed from
+before:
+
+- **Before a step starts, and on every Resume**, it waits until the character is free: loaded, not changing areas,
+  in a cutscene, casting or in the World Visit queue, and also not in a duty, in combat or knocked out. A Gather,
+  Run SomethingNeedDoing Script or Wait step (and Craft with *Teleport Prior To Crafting* off) runs wherever the
+  character is, so duties and combat don't hold it. A cutscene doesn't hold the two workshop steps while the character
+  is in the FC workshop: they skip it themselves. While Lifestream is still travelling, the other steps give it up
+  to 60 seconds. The log says what a step is waiting for, and warns once after 5 minutes.
+- **A step that needs a place** (the retainer bell for Sell, Withdraw Gil and Entrust to Retainers, the FC workshop
+  for the workshop steps, the crafting spot for Craft, the FC house for Buy from its staff) then checks the
+  character is there, and travels only when it isn't: in the FC workshop or house; off the mount and within 4 yalms
+  of the Custom Location across the ground and 10 up or down (getting off drops the character); for a city's bell, with the retainer list open or in that city's zone with a summoning
+  bell within 30 yalms. A trip that ends somewhere else is made once more, then the run stops with an error naming
+  the place needed, where the character is and why. Each decision is in the log.
+- Buy, Turn In Collectables and the market board work out their route from wherever the character is, afresh on
+  every Resume.
 
 | Step | What it does | Done when |
 | --- | --- | --- |
 | **Gather** | Switches on only the chosen list in GatherBuddy Reborn (the others go off for the duration and are put back afterwards) and turns auto-gather on. The game can leave the character stuck gathering with no gathering window (it can't move, teleport or log out). Automator treats it as stuck after 20 seconds with no window and no action, or 2 minutes gathering nothing on the list. It turns auto-gather off, closes any gathering window, uses the node again, and as a last resort ends the node's gathering event directly. Once it has cleared, it travels to the *Teleport Prior To Crafting* destination before gathering again. If the character gets stuck again after that, it is cleared and taken away once more, and the run stops with "Restart the game". This has only been fixed by restarting the game; a notification and a chat error say so | the inventory holds every quantity on the list (NQ + HQ, as GatherBuddy Reborn counts); each item that reaches its quantity is logged with how many are in the bags once the character has left the node it came from (a node of collectables gives several, so "9/1", not "1/1"). Auto-gather then stays on until the character leaves the gathering window (up to 60 seconds), so the node in hand is finished, and, when equipped gear is at 100% spiritbond and GatherBuddy Reborn's *Enable materia extraction* is on (or its extraction window is open), until the materia has been extracted (up to 60 seconds more). When everything still needed is on timed nodes or fish that are down, it asks GatherBuddy Reborn when the next comes up and waits for it (the status shows which and when), as long as that's within the Settings tab's *Wait for timed nodes up to* (90 minutes by default; an Eorzean day is 70). It moves on, with a warning, if auto-gather is turned off, if the next window is further off than that, if a timed item's window opens and closes while GatherBuddy Reborn waits without gathering it (perception, a folklore book), if an item has been up 10 minutes while GatherBuddy Reborn has had nothing to gather for 15, or if it has had nothing to gather for 15 minutes with nothing timed due. Closing windows between steps, before travel, before the AutoRetainer hand-over and before logging out clears a stuck gathering state the same way (see the first column) |
 | **Turn In Gathered Collectables** / **Turn In Crafted Collectables** | Hands the collectables in the bags (gathered: Miner, Botanist, Fisher; crafted: the eight crafters) to the collectable appraiser picked in Settings (*Collectable turn-in location*; when that one isn't unlocked or reachable, or it's set to Nearest, the one this character has unlocked (*Inscrutable Tastes*, and later quests for Idyllshire, Rhalgr's Reach, Eulmore, Radz-at-Han and Solution Nine) that's closest to an attuned aetheryte, or one in the zone you're in). Travels and walks there like Buy, opens the appraiser's window, then for each collectable picks its job tab and the item and trades it, logging the scrips it earned. Collectables below the appraiser's lowest collectability stay in the bags (logged at the start). Before a hand-in that would take a scrip over its cap (or when the appraiser warns that it would), it answers No, leaves, runs the rows of the step's Buy list priced in that scrip at a scrip exchange, and comes back. If there are no such rows, or buying them didn't make room, it keeps those collectables, turns in the rest and ends with a warning (Settings: *At the scrip cap, keep collectables and carry on*, on by default; off, it stops with an error). Either way no scrips are lost | No collectables of its kind the appraiser takes are left in the bags. The summary gives the scrips earned |
 | **Grand Company Turn-in** | Sends `/autoretainer deliver` (when AutoRetainer is already busy, retainers say, it first waits for that to finish, up to 30 minutes): AutoRetainer travels to your Grand Company with Lifestream (`/li gc`), spends seals at the quartermaster by its exchange plan and hands in Expert Delivery items at the personnel officer, repeating until nothing is left. Needs AutoRetainer, a Grand Company, and the character's GC delivery mode in AutoRetainer not *Disabled*. Pause and Stop call `AutoRetainer.PluginState.AbortAllTasks`, stop Lifestream and vnavmesh and close the delivery windows; Resume asks again | AutoRetainer (`PluginState.IsBusy`) has been idle for 5 seconds. Fails if it hasn't started within 20 seconds (it says why in chat), or after 30 minutes |
-| **Craft** | With *Teleport Prior To Crafting* on (Settings → General), first travels with Lifestream and waits until the character has arrived (FC Workshop: `/li ws` through `Lifestream.ExecuteCommand`; skipped when already in a workshop; when already inside the FC house, after buying from its staff say, it walks to the *entrance to additional chambers* and picks *Move to the company workshop* instead, falling back to `/li ws` if that fails; Custom Location: teleports to the attuned aetheryte or aethernet shard nearest the recorded spot, unless already in its zone and no more than 100 yalms further from it than that aetheryte; when the spot is more than 30 yalms off in a zone that allows mounts, summons the chosen mount (Mount Roulette by default; walks if it can't be summoned); when the character can fly there (the zone's aether currents all attuned), jumps to take off and flies with vnavmesh, else rides or walks; gets off within 3 yalms of the spot. Recording is refused in duties, houses, housing districts and zones without an aetheryte). Before each try it closes crafting and gathering windows and stops movement (Lifestream abort, vnavmesh stop). A try has failed only when the trip has gone completely quiet outside the workshop for 10 seconds (Lifestream idle, no vnavmesh path, no zone change, the character still and not casting), since Lifestream reports itself idle for moments between its own tasks; when Lifestream says it's busy but the character has stood still for 15 seconds (not casting, loading, in a menu or on a path: stuck at the door, say), the try is cancelled rather than left to Lifestream's own timeout; or after 3 minutes. Waiting in the World Visit queue (the game's `WaitingToVisitOtherWorld` / `ReadyingVisitOtherWorld` conditions) is the trip going, not stuck: it isn't cancelled and doesn't count towards the 3 minutes, for up to 30 minutes. After 3 failed tries the run stops with an error. Then, with Artisan's *Abort if no food/potion* on, checks the list's food, potions and manuals (read from Artisan's saved settings, `Artisan.json`: each recipe's own, else Artisan's defaults, skipped for recipes far enough below the crafter's level): if one is neither up nor in the bags, the list isn't started and the step ends with a warning naming it, since Artisan would keep the list running without crafting those recipes. Otherwise starts the chosen Artisan list (`Artisan.StartListById`). It fails at once if Artisan's Endurance mode is on or Artisan is already running a list, and if the list hasn't started within 20 seconds (time paused doesn't count). When a list can't be cancelled (Artisan changed), it's left paused in Artisan and the log says so | Artisan has finished the list, and made what it's for. Artisan finishes a list the same way when it skipped recipes for want of materials (its own log says "Insufficient materials ... Moving on"), so the items the list is for (its recipes' results that no other recipe on it uses, each crafts × the recipe's yield; with Artisan's *Skip if enough*, the amount to have) are counted from Artisan's saved list before it starts and again after: none made of one is an error that stops the run, some made is a warning. If Artisan pauses the list on its own for 30 seconds (usually out of materials), the list is cancelled and the sequence moves on. The same when the list stays running but nothing happens for 90 seconds (no synthesis, repair or materia window, no crafting action, the character not moving), except that a list that hasn't crafted anything yet is first restarted, up to 2 times: Automator cancels it, empties Artisan's queue of pre-craft tasks (a task stuck retrying there holds a list up silently), closes the crafting log, waits for Artisan to settle (3 to 20 seconds) and starts the list again |
+| **Craft** | With *Teleport Prior To Crafting* on (Settings → General), first travels with Lifestream and waits until the character has arrived (checked at the start and again on every Resume, see [Where each step needs to be](#where-each-step-needs-to-be); FC Workshop: `/li ws` through `Lifestream.ExecuteCommand`; skipped when already in a workshop; when already inside the FC house, after buying from its staff say, it walks to the *entrance to additional chambers* and picks *Move to the company workshop* instead, falling back to `/li ws` if that fails; Custom Location: teleports to the attuned aetheryte or aethernet shard nearest the recorded spot, unless already in its zone and no more than 100 yalms further from it than that aetheryte; when the spot is more than 30 yalms off in a zone that allows mounts, summons the chosen mount (Mount Roulette by default; walks if it can't be summoned); when the character can fly there (the zone's aether currents all attuned), jumps to take off and flies with vnavmesh, else rides or walks; gets off within 3 yalms of the spot. Recording is refused in duties, houses, housing districts and zones without an aetheryte). Before each try it closes crafting and gathering windows and stops movement (Lifestream abort, vnavmesh stop). A try has failed only when the trip has gone completely quiet outside the workshop for 10 seconds (Lifestream idle, no vnavmesh path, no zone change, the character still and not casting), since Lifestream reports itself idle for moments between its own tasks; when Lifestream says it's busy but the character has stood still for 15 seconds (not casting, loading, in a menu or on a path: stuck at the door, say), the try is cancelled rather than left to Lifestream's own timeout; or after 3 minutes. Waiting in the World Visit queue (the game's `WaitingToVisitOtherWorld` / `ReadyingVisitOtherWorld` conditions) is the trip going, not stuck: it isn't cancelled and doesn't count towards the 3 minutes, for up to 30 minutes. After 3 failed tries the run stops with an error. Then, with Artisan's *Abort if no food/potion* on, checks the list's food, potions and manuals (read from Artisan's saved settings, `Artisan.json`: each recipe's own, else Artisan's defaults, skipped for recipes far enough below the crafter's level): if one is neither up nor in the bags, the list isn't started and the step ends with a warning naming it, since Artisan would keep the list running without crafting those recipes. Otherwise starts the chosen Artisan list (`Artisan.StartListById`). It fails at once if Artisan's Endurance mode is on or Artisan is already running a list, and if the list hasn't started within 20 seconds (time paused doesn't count). When a list can't be cancelled (Artisan changed), it's left paused in Artisan and the log says so | Artisan has finished the list, and made what it's for. Artisan finishes a list the same way when it skipped recipes for want of materials (its own log says "Insufficient materials ... Moving on"), so the items the list is for (its recipes' results that no other recipe on it uses, each crafts × the recipe's yield; with Artisan's *Skip if enough*, the amount to have) are counted from Artisan's saved list before it starts and again after: none made of one is an error that stops the run, some made is a warning. If Artisan pauses the list on its own for 30 seconds (usually out of materials), the list is cancelled and the sequence moves on. The same when the list stays running but nothing happens for 90 seconds (no synthesis, repair or materia window, no crafting action, the character not moving), except that a list that hasn't crafted anything yet is first restarted, up to 2 times: Automator cancels it, empties Artisan's queue of pre-craft tasks (a task stuck retrying there holds a list up silently), closes the crafting log, waits for Artisan to settle (3 to 20 seconds) and starts the list again |
 | **Start Workshop Project** | Starts the chosen free company workshop project (picked from a list grouped by type, in the game's order). Goes to the FC workshop with Lifestream (`/li ws`, or on foot from inside the house), walks to the fabrication station with vnavmesh and opens it. **It never touches a project already under way**: if the station offers contribute, advance, complete or *Discontinue project*, it ends with a warning naming that project and starts nothing. A finished product waiting at the station is collected first. Then it opens the company crafting log, selects the project's type and the project, and answers *Craft …?* with Yes. Nothing anywhere in Automator picks *Discontinue project* | The station shows the new project under way. Fails when the project isn't in the log (its draft isn't registered) or the game refuses |
 | **Workshop Turn-in** | Same trip to the fabrication station, then hands in every material it can, one step at a time (confirming the high-quality and contribute prompts), advances each finished phase (skipping the cutscene), completes the construction and collects the finished product, all in one pass. **Stacks**: the station takes each step from a single stack. When no stack holds a step's count but the bags do in total, it merges stacks of the same quality first; only when neither normal nor high quality alone is enough does it lower high-quality items to normal quality, as few as possible (splitting a stack first when there's a free bag slot), and merge them into one stack. Example: 1 HQ + 2 NQ for a step of 3 → the HQ one is lowered and merged into a stack of 3. Only the main bags are touched | Nothing more can be handed in. The message says what was handed in, phases advanced, what was collected, and what's still missing (a warning). No project under way: done with a warning |
 
@@ -341,7 +364,8 @@ hand-over needs the character on the ground, and lands it first).
   - If SND doesn't show the macro running within 15 seconds, the step ends with a warning and the run carries on.
     SND says why in chat, for example a plugin the macro needs isn't loaded. A macro that ends at once also shows
     up this way.
-  - Pausing the run (or an AutoRetainer hand-over) pauses the macro with `/snd pause`, and Resume resumes it.
+  - Pausing the run (or an AutoRetainer hand-over) pauses the macro with `/snd pause`, and Resume resumes it (once
+    the character is free: not changing areas, in a cutscene or casting).
     Stopping the run stops it with `/snd stop`. A macro paused in SND itself keeps the step waiting until it's
     resumed there.
   - Scripts run to their end are counted on the Dashboard under *SND scripts run*.
@@ -376,8 +400,10 @@ log out.
 Pause turns auto-gather off (at a node, once GatherBuddy Reborn has finished it; Stop switches it off and then closes
 the gathering window once no gathering action is going, since closing it mid-action leaves the game stuck in its
 gathering state), or asks Artisan to stop (`Artisan.SetStopRequest`, which leaves the craft and pauses
-the list); Resume turns them back on. With *Teleport Prior To Crafting* on, Resume during a Craft first goes back to
-that spot (Lifestream, or a walk into the workshop from the house; nothing when already there), then resumes the list. Stop also cancels the Artisan list. Artisan has no IPC for cancelling, so this
+the list); Resume turns them back on, once the character is free
+([Where each step needs to be](#where-each-step-needs-to-be)). With *Teleport Prior To Crafting* on, Resume during a
+Craft first goes back to that spot (Lifestream, or a walk into the workshop from the house; nothing when already
+there), then resumes the list. Stop also cancels the Artisan list. Artisan has no IPC for cancelling, so this
 sets its list state the way its own Cancel button does; GatherBuddy Reborn has no IPC for its lists, so they are
 switched with its own `ToggleList` (which also checks bait and perception and saves). Both go through reflection
 and fall back safely: if they can't be reached, Gather runs whichever lists are switched on, and a list Automator
@@ -427,7 +453,8 @@ window (price, quantity, Confirm). An item whose menu lacks the entry (untradeab
 skipped. Collectable copies of an item are never sold or listed (they're worth scrips), nor is gear with materia
 melded (the materia would be lost). Selling to a vendor, the game's "Are you certain?" (100% spiritbond, unique
 and untradable) is answered Yes, matched by the game's own text in any language; any other question gets No and
-the item is skipped with a warning. Pause or Stop leaves the bell in the background; Resume plans again from the bags and starts over.
+the item is skipped with a warning. Pause or Stop leaves the bell in the background; Resume plans again from the bags, goes back to the
+*Retainer Location For Buy/Sell* if the character was moved, and starts over at the bell.
 
 Old sequences with *Sell on Market* or *Sell to NPC* steps load with the single **Sell** step.
 
@@ -441,7 +468,8 @@ past the 999,999,999 gil cap. The gil window is checked to be in withdraw mode, 
 retainer's gil, before the amount is set; anything unexpected cancels the window without moving gil. When the
 character and the retainer hold exactly the same gil the window's mode can't be told apart, so that retainer is
 left alone that time (logged). With the character already at the gil cap the step ends at once, without
-travelling.
+travelling. Resume goes back to the *Retainer Location For Buy/Sell* if the character was moved, then starts over at
+the bell.
 
 ### Entrust to Retainers
 
@@ -466,7 +494,8 @@ say), the step waits up to 5 minutes for it; each retainer's entrusting may take
 says how many items each retainer took. AutoRetainer
 has no IPC for entrusting, so its plans and task are reached through reflection; when an AutoRetainer update changes
 them, the step fails with a message saying so rather than guessing. Pause or Stop stops AutoRetainer's entrusting and
-leaves the bell; Resume starts over at the bell, skipping retainers already done (a retainer that was called but not
+leaves the bell; Resume goes back to the *Retainer Location For Buy/Sell* if the character was moved, then starts
+over at the bell, skipping retainers already done (a retainer that was called but not
 finished gets another go).
 
 ## Buy tab
@@ -536,7 +565,8 @@ Where vendors are comes from the game data: the gil shops and who opens them, th
 exchanges (GCScripShopItem), the scrip exchanges (InclusionShop and the shops under it), each NPC's position (the Level
 sheet and every zone's event layout), the market boards and city summoning bells (zone layouts; all of these
 layout scans are cached in `layout-cache.json` until the next game patch) and every zone's aetherytes and shards (map markers). Pause or Stop leaves
-the vendor's windows; Resume plans again from the bags. A Buy step that starts while the vendor list is still
+the vendor's windows; Resume plans again from the bags and works out the route from where the character is now, a
+trip under way included. A Buy step that starts while the vendor list is still
 being read (just after loading) waits for it, up to 2 minutes. Old sequences with *Buy from NPC* load with **Buy**.
 
 ### Market board
@@ -644,6 +674,15 @@ dotnet build -c Release
 In game, open `/xlsettings` → Experimental → Dev Plugin Locations and add
 the full path of `Automator/dist/Automator.dll` (under XIVLauncher on Linux, prefix it with `Z:`), save, then enable "Automator" under
 Dev Tools → Installed Dev Plugins in `/xlplugins`.
+
+## Tests
+
+```sh
+dotnet test -c Release
+```
+
+`Automator.Tests` compiles the parts of a run that don't touch the game or Dalamud (the step gate, the place check,
+chaining) and runs them without it.
 
 ## License
 

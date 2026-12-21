@@ -18,7 +18,7 @@ namespace Automator.Core.Sequencing.Run;
 /// </summary>
 public sealed class CustomLocationRun : IStepRun
 {
-    private const float ArriveRange = 3f;
+    public const float ArriveRange = 3f;
     private const float MountBeyond = 30f;
     private const float WalkRatherThanTeleport = 100f;
     private static readonly TimeSpan LoadLimit = TimeSpan.FromMinutes(2);

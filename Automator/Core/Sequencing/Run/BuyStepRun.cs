@@ -63,6 +63,7 @@ public sealed unsafe class BuyStepRun : IStepRun
     private readonly Func<Trip, IStepRun> travelTo;
     private readonly Func<IStepRun> toFcHouse;
     private readonly Func<IStepRun> toSupplier;
+    private readonly Func<string> whereNow;
     private readonly Action<LogLevel, string> log;
     private readonly RunStats stats;
 
@@ -120,7 +121,7 @@ public sealed unsafe class BuyStepRun : IStepRun
 
     public BuyStepRun(IReadOnlyList<BuyEntry> list, VendorCatalog catalog, Deals deals, ShopScreens shops, ShopExit exit, Core.Workshop.WorkshopScreens handOverScreens,
         LifestreamIpc lifestream, VnavmeshIpc vnavmesh, IObjectTable objects, IClientState clientState,
-        Func<Trip, IStepRun> travelTo, Func<IStepRun> toFcHouse, Func<IStepRun> toSupplier, Func<VendorSpot?> scripNear, RunStats stats, Action<LogLevel, string> log)
+        Func<Trip, IStepRun> travelTo, Func<IStepRun> toFcHouse, Func<IStepRun> toSupplier, Func<VendorSpot?> scripNear, Func<string> whereNow, RunStats stats, Action<LogLevel, string> log)
     {
         this.scripNear = scripNear;
         this.list = list;
@@ -136,6 +137,7 @@ public sealed unsafe class BuyStepRun : IStepRun
         this.travelTo = travelTo;
         this.toFcHouse = toFcHouse;
         this.toSupplier = toSupplier;
+        this.whereNow = whereNow;
         this.log = log;
         this.stats = stats;
     }
@@ -216,11 +218,9 @@ public sealed unsafe class BuyStepRun : IStepRun
             Start(now);
             return;
         }
-        if (phase == Phase.Travel && travel != null)
-        {
-            travel.Resume(now);
-            return;
-        }
+        // A trip under way is dropped, not resumed: its legs may start from a city the character is no longer in (the
+        // aethernet one), so the visit is worked out again from where it is now.
+        if (phase == Phase.Travel) travel?.Stop();
         Plan();
         BeginVisit(0, now);
     }
@@ -455,7 +455,7 @@ public sealed unsafe class BuyStepRun : IStepRun
                 : Vector2.Distance(new Vector2(me.Position.X, me.Position.Z), new Vector2(spot.Position.X, spot.Position.Z));
             if (point == null && !here)
             {
-                SkipVisit(now, $"no attuned aetheryte in {spot.Zone}");
+                SkipVisit(now, $"no attuned aetheryte in {spot.Zone} (the character is in {whereNow()})");
                 return;
             }
             if (point != null && !(here && myDistance <= bestDistance + WalkRatherThanTeleport))
@@ -466,6 +466,15 @@ public sealed unsafe class BuyStepRun : IStepRun
         }
 
         log(LogLevel.Info, $"Buying from {visit.Label}: {string.Join(", ", visit.Items.Select(i => $"{i.Item.Name} ({i.Deal.Format(i.Deal.Each)})"))}");
+        // The FC house's staff: the trip into the house says for itself whether it's needed.
+        if (spot != null)
+            log(LogLevel.Info, travel == null
+                ? $"Already in {spot.Zone}, no teleport needed for {spot.NpcName}"
+                : $"Travelling from {whereNow()} to {spot.Zone} for {spot.NpcName}");
+        else if (visit.Kind == VendorKind.Exchange)
+            log(LogLevel.Info, HouseState.InHousingDistrict(clientState)
+                ? "Already in a housing district, no teleport needed for the Material Supplier"
+                : $"Travelling from {whereNow()} to the FC house's ward for the Material Supplier");
         if (travel != null)
         {
             travel.Start(now);
@@ -485,6 +494,8 @@ public sealed unsafe class BuyStepRun : IStepRun
         if (outcome == StepOutcome.Failed)
         {
             var why = travel.Message ?? $"Couldn't get to {Current.Label}.";
+            // The trip into the FC house says where the character is already.
+            if (Current.Spot != null || Current.Kind == VendorKind.Exchange) why += $" (the character is in {whereNow()})";
             // The supplier is last and optional: a failed trip costs only its own rows, not the rest of the step.
             if (Current.Kind == VendorKind.Exchange)
             {

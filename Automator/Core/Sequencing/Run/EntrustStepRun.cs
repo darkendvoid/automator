@@ -181,14 +181,12 @@ public sealed unsafe class EntrustStepRun : IStepRun
         Abandon();
     }
 
-    /// <summary>Starts over at the bell; retainers already done aren't called again.</summary>
+    /// <summary>
+    /// Starts over at the bell; retainers already done aren't called again. The character may have been moved while
+    /// paused, so the way to the bell is always checked.
+    /// </summary>
     public void Resume(DateTime now)
     {
-        if (phase == Phase.Travel)
-        {
-            travel?.Resume(now);
-            return;
-        }
         if (phase == Phase.Finished) return;
         // Every retainer was done: only the leaving was left.
         if (phase == Phase.LeaveBell)
@@ -196,7 +194,15 @@ public sealed unsafe class EntrustStepRun : IStepRun
             Enter(Phase.LeaveBell, now);
             return;
         }
-        Enter(Phase.FindBell, now);
+        if (travel != null)
+        {
+            travel.Start(now);
+            Enter(Phase.Travel, now);
+        }
+        else
+        {
+            Enter(Phase.FindBell, now);
+        }
     }
 
     public void Stop()

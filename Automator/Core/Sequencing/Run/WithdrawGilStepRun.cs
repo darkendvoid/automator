@@ -141,15 +141,28 @@ public sealed unsafe class WithdrawGilStepRun : IStepRun
         if (screens.AtBell) exit.Begin();
     }
 
-    /// <summary>Starts over at the bell: the retainers' gil is read again.</summary>
+    /// <summary>
+    /// Starts over at the bell: the retainers' gil is read again. The character may have been moved while paused, so
+    /// the way to the bell is always checked.
+    /// </summary>
     public void Resume(DateTime now)
     {
-        if (phase == Phase.Travel)
+        if (phase == Phase.Finished) return;
+        // Only the leaving was left.
+        if (phase == Phase.LeaveBell)
         {
-            travel?.Resume(now);
+            Enter(Phase.LeaveBell, now);
             return;
         }
-        Enter(Phase.FindBell, now);
+        if (travel != null)
+        {
+            travel.Start(now);
+            Enter(Phase.Travel, now);
+        }
+        else
+        {
+            Enter(Phase.FindBell, now);
+        }
     }
 
     public void Stop()
