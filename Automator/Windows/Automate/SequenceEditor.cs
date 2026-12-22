@@ -614,7 +614,13 @@ public sealed class SequenceEditor
                 }
             }
         }
-        if (node.Parameter != null && lists.Count > 0 && lists.All(l => l.Name != node.Parameter))
+        if (source.Problem is { } problem)
+        {
+            ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + width);
+            ImGui.TextColored(Theme.Orange, problem);
+            ImGui.PopTextWrapPos();
+        }
+        else if (node.Parameter != null && lists.Count > 0 && lists.All(l => l.Name != node.Parameter))
             ImGui.TextColored(Theme.Orange, "That list isn't in GatherBuddy Reborn any more.");
     }
 

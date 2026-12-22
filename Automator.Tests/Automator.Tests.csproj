@@ -21,5 +21,6 @@
     <Compile Include="../Automator/Core/Sequencing/Run/FallbackRun.cs" Link="Pure/FallbackRun.cs" />
     <Compile Include="../Automator/Core/Sequencing/Run/PlaceRun.cs" Link="Pure/PlaceRun.cs" />
     <Compile Include="../Automator/Core/Sequencing/Run/GatedStep.cs" Link="Pure/GatedStep.cs" />
+    <Compile Include="../Automator/Integrations/GatherBuddy/GatherBuddyFiles.cs" Link="Pure/GatherBuddyFiles.cs" />
   </ItemGroup>
 </Project>

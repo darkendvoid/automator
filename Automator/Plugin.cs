@@ -134,7 +134,7 @@ public sealed class Plugin : IDalamudPlugin
         SellLists = new ListBook<SellListData>("Sell list", () => Configuration.SellLists, () => Configuration.ActiveSellList,
             id => Configuration.ActiveSellList = id, name => new SellListData { Name = name }, (l, name) => l.CopyAs(name), SaveConfig);
         GatherLists = new GatherListSource(PluginInterface.ConfigDirectory.Parent!, Log);
-        GatherSettings = new GatherBuddySettings(PluginInterface.ConfigDirectory.Parent!, Log);
+        GatherSettings = new GatherBuddySettings(PluginInterface, PluginInterface.ConfigDirectory.Parent!, Log);
         var artisanSettings = new ArtisanSettings(PluginInterface.ConfigDirectory.Parent!, Log);
         ArtisanConsumables = new ArtisanConsumables(artisanSettings, DataManager, ObjectTable, PlayerState);
         ArtisanProducts = new ArtisanListProducts(artisanSettings, DataManager);

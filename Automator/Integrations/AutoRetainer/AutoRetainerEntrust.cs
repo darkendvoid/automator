@@ -145,8 +145,10 @@ public sealed class AutoRetainerEntrust
         var instance = main?.GetField("P", Statics);
         var taskManager = main?.GetField("TaskManager", Members);
         var dataKey = utils?.GetMethods(Statics).FirstOrDefault(m => m.Name == "GetAdditionalDataKey" && m.GetParameters().Length == 3);
-        var hasItems = utils?.GetMethods(Statics).FirstOrDefault(m => m.Name == "DoesInventoryHaveMatchingItems" && m.GetParameters().Length == 1);
-        var enqueue = task?.GetMethods(Statics).FirstOrDefault(m => m.Name == "EnqueueNew" && m.GetParameters().Length == 1);
+        // By the parameter's type too: AutoRetainer has a second one-parameter EnqueueNew (for a single operation), and
+        // going by the count alone would take whichever is declared first.
+        var hasItems = utils?.GetMethods(Statics).FirstOrDefault(m => m.Name == "DoesInventoryHaveMatchingItems" && m.GetParameters() is [{ ParameterType.Name: "EntrustPlan" }]);
+        var enqueue = task?.GetMethods(Statics).FirstOrDefault(m => m.Name == "EnqueueNew" && m.GetParameters() is [{ ParameterType.Name: "EntrustPlan" }]);
         if (data == null || config == null || instance == null || taskManager == null || dataKey == null || hasItems == null || enqueue == null)
         {
             Warn(null, "Couldn't find AutoRetainer's entrust plans (an AutoRetainer update may have changed them)");

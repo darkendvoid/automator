@@ -192,7 +192,8 @@ changed.Unsubscribe(OnAutomatorChanged);
 | `Core/GameData/GameState.cs`, `PlayerReadiness.cs` | gil, seals and item counts; whether the character is free |
 | `Core/Dependencies/PluginInstances.cs` | finds another plugin's main object, for things it has no IPC for |
 | `Windows/Tabs/AutomateTab.cs`, `Windows/Automate/*` | the Automate tab: the block types and Actions columns, block editor, drag and drop |
-| `Integrations/GatherBuddy/GatherListSource.cs` | reads GatherBuddy Reborn's gather lists (names, items, quantities) |
+| `Integrations/GatherBuddy/GatherListSource.cs` | reads GatherBuddy Reborn's gather lists (names, items, quantities) from its saved file |
+| `Integrations/GatherBuddy/GatherBuddyFiles.cs` | parses what GatherBuddy Reborn saves (lists and materia setting, before and since 7.5.8.27) |
 | `Integrations/GatherBuddy/GatherBuddyIpc.cs` | auto-gather on / off / status over IPC; switching its lists on and off; when a timed item is next up |
 | `Core/GameData/HandOverPrep.cs` | frees the character after a pause or before an AutoRetainer hand-over: crafting and gathering windows, the retainer bell, a vendor or the market board |
 | `Core/GameData/GameWindows.cs` | closes the crafting log, gathering and materia extraction windows (and the "quit gathering?" prompt); a gathering window only once no gathering action is going and it has settled |
@@ -233,7 +234,7 @@ changed.Unsubscribe(OnAutomatorChanged);
 | `Core/Sequencing/Run/TravelStepRun.cs`, `ChainRun.cs`, `LazyRun.cs` | travel with Lifestream (before crafting, to a bell, to a world) with retries and the World Visit queue; running parts of a step one after another; a part made only when it starts |
 | `Integrations/Artisan/ArtisanIpc.cs` | Artisan's crafting lists over IPC: list them, start, pause, watch, cancel |
 | `Integrations/Artisan/ArtisanSettings.cs`, `ArtisanConsumables.cs`, `ArtisanListProducts.cs` | Artisan's saved settings (each list's recipes and quantities, their food, potions and manuals); which of those the character lacks; what each list is for and how many it should make |
-| `Integrations/GatherBuddy/GatherBuddySettings.cs` | GatherBuddy Reborn's saved settings Gather needs (materia extraction) |
+| `Integrations/GatherBuddy/GatherBuddySettings.cs` | GatherBuddy Reborn's settings Gather needs (materia extraction): its `Config.Get` IPC, else its saved file |
 | `Core/GameData/Landing.cs`, `Core/GameData/WorldTravel.cs` | landing the mount before an AutoRetainer hand-over; whether the character is in the World Visit queue |
 | `UI/Theme.cs` | colours and style (dark slate with a teal accent), pushed around Automator's windows only |
 | `UI/Layout.cs` | `Layout.Panes` (responsive panes) and `Layout.ScrollRegion` |
@@ -273,7 +274,7 @@ Three columns:
   **Else** section: blocks that run instead when the condition is false (`If Gatherable now on Timed nodes > 0
   { Gather } Else { Craft }`). Remove Else takes it away (Ctrl+click when it has blocks in it).
 - Steps (blue) carry their choice: **Gather** picks a GatherBuddy Reborn auto-gather list (read from its
-  `auto_gather_lists.json`, since it has no IPC for them), **Craft** picks an Artisan crafting list
+  `auto_gather_lists.json`, since it has no IPC for them; if that can't be read, the block says so), **Craft** picks an Artisan crafting list
   (`Artisan.GetLists` IPC), **Sell** and **Buy** pick one of the Sell or Buy tab's lists, and the two Collectable
   Turn-in steps pick the Buy list they spend scrips with near the cap, **Run Sequence** picks a saved sequence, **Run
   SomethingNeedDoing Script** a SomethingNeedDoing macro, and **Wait** a number of seconds. A new Sell, Buy or Turn In … Collectables step starts on the list
@@ -302,7 +303,7 @@ Before starting it checks that Lifestream and vnavmesh are loaded, then the whol
 listing what's wrong: a Gather or Craft step with no list, a Sell, Buy or Collectable Turn-in step whose list was
 deleted (or an empty Sell or Buy list), a Run Sequence step whose sequence isn't saved any more, a Run
 SomethingNeedDoing Script step with no macro (or one deleted in SND), a While loop or If block with no item, scrip or gather list
-chosen (or a gather list no longer in GatherBuddy Reborn), a Grand Company Turn-in for a character in no Grand Company, the game data still loading, and any plugin a
+chosen (or a gather list no longer in GatherBuddy Reborn, or gather lists that can't be read), a Grand Company Turn-in for a character in no Grand Company, the game data still loading, and any plugin a
 step needs that isn't loaded (GatherBuddy Reborn for Gather, Artisan for Craft, AutoRetainer for Grand Company
 Turn-in and Entrust to Retainers, SomethingNeedDoing for Run SomethingNeedDoing Script). A Free Company with no house stops the run. Between steps, before an AutoRetainer handover and before each trip with Lifestream, a crafting log, gathering
 window or materia extraction window left open is closed. A trip Lifestream refused is tried again 3 seconds later
@@ -682,7 +683,7 @@ dotnet test -c Release
 ```
 
 `Automator.Tests` compiles the parts of a run that don't touch the game or Dalamud (the step gate, the place check,
-chaining) and runs them without it.
+chaining) and the reading of GatherBuddy Reborn's saved lists and settings, and runs them without it.
 
 ## License
 

@@ -8,23 +8,22 @@ using Dalamud.Plugin.Services;
 
 namespace Automator.Integrations.GatherBuddy;
 
-/// <summary>An item on a gather list and how many of it the list wants in the inventory.</summary>
-public readonly record struct GatherTarget(uint ItemId, uint Quantity);
-
-/// <param name="Targets">The list's switched-on items.</param>
-public sealed record GatherList(string Name, string Description, string Folder, int Order, IReadOnlyList<GatherTarget> Targets);
-
 /// <summary>
 /// GatherBuddy Reborn's auto-gather lists. It has no IPC for them, so they are read (never written) from
-/// its saved <c>auto_gather_lists.json</c>, and read again when the file changes.
+/// its saved <c>auto_gather_lists.json</c> (a bare array, or since 7.5.8.27 an object with the array in
+/// <c>Data</c>; see <see cref="GatherBuddyFiles.ParseLists"/>), and read again when the file changes.
 /// </summary>
 public sealed class GatherListSource
 {
+    /// <summary>This many failed reads in a row is no mid-write by GatherBuddy Reborn: warned about in the log.</summary>
+    private const int FailuresBeforeWarning = 3;
+
     private readonly FileInfo file;
     private readonly IPluginLog log;
     private DateTime readStamp = DateTime.MinValue;
     private DateTime checkedAt = DateTime.MinValue;
     private IReadOnlyList<GatherList> lists = [];
+    private int failures;
 
     /// <param name="pluginConfigs">Dalamud's pluginConfigs folder (the parent of Automator's own config folder).</param>
     public GatherListSource(DirectoryInfo pluginConfigs, IPluginLog log)
@@ -50,59 +49,35 @@ public sealed class GatherListSource
             {
                 Problem = "No GatherBuddy Reborn gather lists found.";
                 lists = [];
+                readStamp = DateTime.MinValue;
+                failures = 0;
                 return lists;
             }
             if (file.LastWriteTimeUtc == readStamp) return lists;
 
             try
             {
-                using var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                // Taken before reading, so a save that lands during the read is picked up next time.
+                var stamp = file.LastWriteTimeUtc;
+                // GatherBuddy Reborn saves by moving a new file over this one: sharing Delete lets it.
+                using var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 using var doc = JsonDocument.Parse(stream);
-                lists = doc.RootElement.EnumerateArray()
-                    .Select(e => new GatherList(
-                        Str(e, "Name"),
-                        Str(e, "Description"),
-                        Str(e, "FolderPath"),
-                        e.TryGetProperty("Order", out var o) && o.TryGetInt32(out var order) ? order : int.MaxValue,
-                        Targets(e)))
-                    .Where(l => l.Name.Length > 0)
-                    .OrderBy(l => l.Order)
-                    .ToList();
-                readStamp = file.LastWriteTimeUtc;
+                lists = GatherBuddyFiles.ParseLists(doc.RootElement);
+                readStamp = stamp;
+                failures = 0;
                 Problem = null;
             }
             catch (Exception ex)
             {
                 // Mid-write by GatherBuddy, or a format change: keep what we had and try again next time.
-                log.Debug(ex, "Reading GatherBuddy Reborn lists failed");
+                if (++failures == FailuresBeforeWarning)
+                    log.Warning(ex, "Reading GatherBuddy Reborn's gather lists keeps failing");
                 DebugLog.Throttled(ex, "Reading GatherBuddy Reborn lists failed", "Reading GatherBuddy Reborn lists failed");
-                Problem = "Couldn't read GatherBuddy Reborn's gather lists.";
+                Problem = "Couldn't read GatherBuddy Reborn's gather lists (an update may have changed their format; see /xllog).";
             }
             return lists;
         }
     }
 
     public GatherList? Find(string name) => Lists.FirstOrDefault(l => l.Name == name);
-
-    /// <summary>ItemIds with their Quantities, leaving out items switched off in EnabledItems.</summary>
-    private static IReadOnlyList<GatherTarget> Targets(JsonElement e)
-    {
-        if (!e.TryGetProperty("ItemIds", out var ids) || ids.ValueKind != JsonValueKind.Array) return [];
-        e.TryGetProperty("Quantities", out var quantities);
-        e.TryGetProperty("EnabledItems", out var enabled);
-        var result = new List<GatherTarget>();
-        foreach (var idElement in ids.EnumerateArray())
-        {
-            if (!idElement.TryGetUInt32(out var id)) continue;
-            var key = id.ToString();
-            if (enabled.ValueKind == JsonValueKind.Object && enabled.TryGetProperty(key, out var on) && on.ValueKind == JsonValueKind.False)
-                continue;
-            var quantity = quantities.ValueKind == JsonValueKind.Object && quantities.TryGetProperty(key, out var q) && q.TryGetUInt32(out var n) ? n : 1u;
-            result.Add(new GatherTarget(id, quantity));
-        }
-        return result;
-    }
-
-    private static string Str(JsonElement e, string name)
-        => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
 }

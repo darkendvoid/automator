@@ -161,7 +161,7 @@ public sealed class GatherStepRun : IStepRun
         var list = lists.Find(listName);
         if (list == null)
         {
-            Message = $"GatherBuddy Reborn has no gather list named \"{listName}\".";
+            Message = lists.Problem ?? $"GatherBuddy Reborn has no gather list named \"{listName}\".";
             return;
         }
         if (list.Targets.Count == 0)

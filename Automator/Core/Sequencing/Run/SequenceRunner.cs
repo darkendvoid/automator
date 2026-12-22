@@ -406,7 +406,9 @@ public sealed class SequenceRunner : IAutomation
         if (listName == null || plugin.GatherLists.Find(listName) is not { } list)
         {
             if (missingGatherLists.Add(listName ?? ""))
-                c.Activity.Add(LogLevel.Warning, $"Gatherable Now: GatherBuddy Reborn has no gather list \"{listName}\" (renamed or deleted?), so it counts as 0");
+                c.Activity.Add(LogLevel.Warning, listName != null && plugin.GatherLists.Problem is { } problem
+                    ? $"Gatherable Now: {problem} \"{listName}\" counts as 0"
+                    : $"Gatherable Now: GatherBuddy Reborn has no gather list \"{listName}\" (renamed or deleted?), so it counts as 0");
             return 0;
         }
         var utc = DateTime.UtcNow;
@@ -843,6 +845,8 @@ public sealed class SequenceRunner : IAutomation
                         problems.Add($"{block} checks what's gatherable now but no gather list is chosen.");
                     else if (!plugin.Dependencies.IsLoaded(GatherBuddyIpc.InternalName))
                         problems.Add($"{block} checks what's gatherable now, which needs GatherBuddy Reborn; it isn't installed or enabled (Plugins tab).");
+                    else if (UnreadableGatherLists() is { } unreadable)
+                        problems.Add(unreadable);
                     else if (plugin.GatherLists.Lists.Count > 0 && plugin.GatherLists.Find(node.Parameter) == null)
                         problems.Add($"{block} checks the gather list \"{node.Parameter}\", which isn't in GatherBuddy Reborn any more; pick another on the Automate tab.");
                 }
@@ -856,6 +860,8 @@ public sealed class SequenceRunner : IAutomation
                     if (node.Parameter == null) problems.Add("A Gather step has no gather list chosen.");
                     if (!plugin.Dependencies.IsLoaded(GatherBuddyIpc.InternalName))
                         problems.Add("Gather needs GatherBuddy Reborn, which isn't installed or enabled (Plugins tab).");
+                    else if (node.Parameter != null && UnreadableGatherLists() is { } unreadable)
+                        problems.Add(unreadable);
                     break;
                 case "craft":
                     runnable++;
@@ -932,6 +938,10 @@ public sealed class SequenceRunner : IAutomation
             c.Activity.Add(LogLevel.Warning, $"Not working yet, will be skipped: {string.Join(", ", unsupported)}");
         return problems.Distinct().ToList();
     }
+
+    /// <summary>Why there are no gather lists to pick from, when reading them failed; null otherwise.</summary>
+    private string? UnreadableGatherLists()
+        => plugin.GatherLists.Lists.Count == 0 ? plugin.GatherLists.Problem : null;
 
     private void CheckSell(SequenceNode node, List<string> problems)
     {
