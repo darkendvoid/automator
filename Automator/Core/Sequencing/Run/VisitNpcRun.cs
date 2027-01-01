@@ -228,8 +228,8 @@ public sealed unsafe class VisitNpcRun : IStepRun
         if (navigation.MeshProgress is { } progress)
         {
             meshSince ??= now;
-            if (now - meshSince > MeshLimit) return Fail($"{navigation.Name} didn't finish mapping {spot.Zone}.");
-            Status = progress >= 0 ? $"{navigation.Name} is mapping this zone ({progress:P0})" : $"Waiting for {navigation.Name} to map this zone";
+            if (now - meshSince > MeshLimit) return Fail(navigation.MeshFailText(spot.Zone));
+            Status = navigation.MeshWaitText("this zone", progress);
             lastProgress = now;
             phaseSince = phaseSince.AddMilliseconds(400);
             Wait(now, 400);
@@ -237,7 +237,7 @@ public sealed unsafe class VisitNpcRun : IStepRun
         }
         meshSince = null;
         if (navigation.MoveCloseTo(to, range)) lastProgress = now;
-        else if (now - lastProgress > TimeSpan.FromSeconds(15)) return Fail($"{navigation.Name} couldn't find a path to {spot.NpcName}.");
+        else if (now - lastProgress > TimeSpan.FromSeconds(15)) return Fail($"MappingTheRealm couldn't find a path to {spot.NpcName}.");
         Wait(now, 1500);
         return StepOutcome.Running;
     }

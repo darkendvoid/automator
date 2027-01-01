@@ -37,8 +37,7 @@ public sealed class AboutTab : ITab
             Para("Required: Automator travels and walks to NPCs with these. While either is missing, a red \"Critical " +
                  "Plugins Are Missing\" bar shows under the header and everything but the Plugins and About tabs is locked.");
             Bullet("Lifestream: teleports, the aethernet, world changes, going to the FC house.");
-            Bullet("MappingTheRealm: walking to vendors, appraisers, summoning bells and market boards. The obsolete " +
-                   "vnavmesh is still accepted in its place.");
+            Bullet("MappingTheRealm: walking to vendors, appraisers, summoning bells and market boards.");
             Para("Needed only by the actions that use them (an action whose plugin is missing is greyed out, and " +
                  "hovering it says which):");
             Bullet("GatherBuddy Reborn: Gather, from its auto-gather lists.");

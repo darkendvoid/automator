@@ -1,9 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Numerics;
 using System.Threading.Tasks;
-using Automator.Core.Dependencies;
 using Automator.Integrations.Navigation;
 using Xunit;
 
@@ -105,13 +103,12 @@ public class NavigationTests
     }
 
     [Fact]
-    public void AStandInMeetsTheRequirement()
+    public void AMissingPluginIsNamedWithItsFeedWhileWaitingForTheMesh()
     {
-        var mtr = PluginDependency.All.Single(d => d.InternalName == "MappingTheRealm");
-        Assert.True(mtr.Required);
-        Assert.True(mtr.SatisfiedBy(n => n == "vnavmesh"));
-        Assert.True(mtr.SatisfiedBy(n => n == "MappingTheRealm"));
-        Assert.False(mtr.SatisfiedBy(_ => false));
+        Assert.Contains("MappingTheRealm", NavigationRules.MeshWaitText(false, "this zone", -1));
+        Assert.Contains(NavigationRules.Feed, NavigationRules.MeshWaitText(false, "this zone", -1));
+        Assert.Contains(NavigationRules.Feed, NavigationRules.MeshFailText(false, "this zone"));
+        Assert.Equal("Waiting for MappingTheRealm to map this zone", NavigationRules.MeshWaitText(true, "this zone", -1));
     }
 
     private static bool SpinFor(Func<bool> done) => System.Threading.SpinWait.SpinUntil(done, 2000);

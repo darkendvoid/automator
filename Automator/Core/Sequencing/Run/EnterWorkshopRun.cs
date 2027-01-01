@@ -113,11 +113,11 @@ public sealed unsafe class EnterWorkshopRun : IStepRun
                     Enter(Phase.Interact, now);
                     return StepOutcome.Running;
                 }
-                if (navigation.MeshProgress != null)
+                if (navigation.MeshProgress is { } progress)
                 {
                     meshSince ??= now;
-                    if (now - meshSince > MeshLimit) return Fail($"{navigation.Name} didn't finish mapping the house.");
-                    Status = $"Waiting for {navigation.Name} to map the house";
+                    if (now - meshSince > MeshLimit) return Fail(navigation.MeshFailText("the house"));
+                    Status = navigation.MeshWaitText("the house", progress);
                     phaseSince = phaseSince.AddMilliseconds(500);
                     Wait(now, 500);
                     return StepOutcome.Running;

@@ -24,6 +24,5 @@
     <Compile Include="../Automator/Integrations/GatherBuddy/GatherBuddyFiles.cs" Link="Pure/GatherBuddyFiles.cs" />
     <Compile Include="../Automator/Integrations/Navigation/NavigationRules.cs" Link="Pure/NavigationRules.cs" />
     <Compile Include="../Automator/Integrations/Navigation/OwnRoute.cs" Link="Pure/OwnRoute.cs" />
-    <Compile Include="../Automator/Core/Dependencies/PluginDependency.cs" Link="Pure/PluginDependency.cs" />
   </ItemGroup>
 </Project>

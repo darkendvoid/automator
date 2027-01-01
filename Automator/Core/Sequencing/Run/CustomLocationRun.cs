@@ -238,8 +238,8 @@ public sealed class CustomLocationRun : IStepRun
         if (navigation.MeshProgress is { } progress)
         {
             meshSince ??= now;
-            if (now - meshSince > MeshLimit) return Fail($"{navigation.Name} didn't finish mapping {loc.Zone}.");
-            Status = progress >= 0 ? $"{navigation.Name} is mapping this zone ({progress:P0})" : $"Waiting for {navigation.Name} to map this zone";
+            if (now - meshSince > MeshLimit) return Fail(navigation.MeshFailText(loc.Zone));
+            Status = navigation.MeshWaitText("this zone", progress);
             lastProgress = now;
             phaseSince = phaseSince.AddMilliseconds(400);
             Wait(now, 400);
@@ -252,7 +252,7 @@ public sealed class CustomLocationRun : IStepRun
         }
         else if (now - lastProgress > NoPathLimit)
         {
-            if (!fly) return Fail($"{navigation.Name} couldn't find a path to {Where}.");
+            if (!fly) return Fail($"MappingTheRealm couldn't find a path to {Where}.");
             fly = false; // no flight path: try on the ground
             lastProgress = now;
         }

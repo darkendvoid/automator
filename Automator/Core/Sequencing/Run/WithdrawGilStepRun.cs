@@ -226,7 +226,7 @@ public sealed unsafe class WithdrawGilStepRun : IStepRun
         if (!navigation.Moving)
         {
             if (!navigation.MoveCloseTo(bell.Position, InteractRange - 0.5f) && now - phaseSince > TimeSpan.FromSeconds(5))
-                return Fail($"{navigation.Name} couldn't walk to the summoning bell (is it installed?).");
+                return Fail($"Couldn't walk to the summoning bell: is MappingTheRealm loaded? ({NavigationRules.Feed})");
             Wait(now, 1500);
         }
         return StepOutcome.Running;

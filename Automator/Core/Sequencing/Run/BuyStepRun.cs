@@ -550,8 +550,8 @@ public sealed unsafe class BuyStepRun : IStepRun
             return StepOutcome.Running;
         }
         return Walk(now, spot.Position, 3f, AtSupplier
-            ? $"{navigation.Name} couldn't find a path from the FC estate's aetheryte to the Material Supplier (the ward's mesh may not be built yet: wait for {navigation.Name}, or walk there and run Buy again)"
-            : null);
+            ? "MappingTheRealm couldn't find a path from the FC estate's aetheryte to the Material Supplier (the ward's mesh may not be built yet: wait for MappingTheRealm, or walk there and run Buy again)"
+            : "MappingTheRealm couldn't find a path to the vendor");
     }
 
     private StepOutcome TickApproach(DateTime now)
@@ -578,7 +578,7 @@ public sealed unsafe class BuyStepRun : IStepRun
     }
 
     /// <summary>Keeps the character walking to a point; skips the visit when it gets nowhere.</summary>
-    private StepOutcome Walk(DateTime now, Vector3 to, float range, string? noPath = null)
+    private StepOutcome Walk(DateTime now, Vector3 to, float range, string noPath = "MappingTheRealm couldn't find a path to the vendor")
     {
         if (phase is Phase.Locate or Phase.Approach && now - phaseSince > WalkTimeout)
         {
@@ -593,7 +593,7 @@ public sealed unsafe class BuyStepRun : IStepRun
         if (navigation.MeshProgress is { } progress)
         {
             // The first visit to a zone: the zone's navmesh is built before it can walk anywhere.
-            Status = progress >= 0 ? $"{navigation.Name} is mapping this zone ({progress:P0})" : $"Waiting for {navigation.Name} to map this zone";
+            Status = navigation.MeshWaitText("this zone", progress);
             lastProgress = now;
             phaseSince = phaseSince.AddMilliseconds(Throttle.TotalMilliseconds); // don't count it against the walk
             Wait(now);
@@ -602,7 +602,7 @@ public sealed unsafe class BuyStepRun : IStepRun
         if (!navigation.MoveCloseTo(to, range))
         {
             if (now - lastProgress > TimeSpan.FromSeconds(15))
-                SkipVisit(now, noPath ?? $"{navigation.Name} couldn't find a path to the vendor");
+                SkipVisit(now, noPath);
         }
         else
         {

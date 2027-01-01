@@ -249,11 +249,11 @@ public abstract unsafe class WorkshopStationRun : IStepRun
         }
         Status = $"Walking to the fabrication station ({distance:0.0} y)";
         if (now - phaseSince > WalkTimeout) return Fail("Couldn't walk to the fabrication station.");
-        if (navigation.MeshProgress != null)
+        if (navigation.MeshProgress is { } progress)
         {
             meshSince ??= now;
-            if (now - meshSince > MeshLimit) return Fail($"{navigation.Name} didn't finish mapping the workshop.");
-            Status = $"Waiting for {navigation.Name} to map the workshop";
+            if (now - meshSince > MeshLimit) return Fail(navigation.MeshFailText("the workshop"));
+            Status = navigation.MeshWaitText("the workshop", progress);
             phaseSince = phaseSince.AddMilliseconds(500);
             nextAction = now.AddMilliseconds(500);
             return StepOutcome.Running;

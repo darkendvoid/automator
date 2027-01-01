@@ -12,6 +12,21 @@ public static class NavigationRules
     /// </summary>
     private const float FloorLookUp = 1f;
 
+    /// <summary>The Dalamud repository MappingTheRealm is installed from.</summary>
+    public const string Feed = "https://love.puni.sh/ment.json";
+
+    private const string NotThere = "MappingTheRealm isn't loaded or ready (install it from " + Feed + ")";
+
+    /// <summary>The status while waiting for <paramref name="what"/> ("this zone") to be mapped.</summary>
+    public static string MeshWaitText(bool available, string what, float progress)
+        => !available ? "Waiting: " + NotThere
+            : progress >= 0 ? $"MappingTheRealm is mapping {what} ({progress:P0})"
+            : $"Waiting for MappingTheRealm to map {what}";
+
+    /// <summary>Why waiting for <paramref name="what"/> to be mapped was given up.</summary>
+    public static string MeshFailText(bool available, string what)
+        => available ? $"MappingTheRealm didn't finish mapping {what}." : NotThere + ".";
+
     /// <summary>
     /// Null when MappingTheRealm's mesh for the current zone can be pathed on; otherwise its build progress (0-1,
     /// or below 0 when it hasn't started).
