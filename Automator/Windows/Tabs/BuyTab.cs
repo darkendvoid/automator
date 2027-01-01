@@ -83,7 +83,7 @@ public sealed class BuyTab : ITab
             "  Grand Company (seals): your Grand Company's quartermaster. The item's rank has to be reached.\n" +
             "  Scrip exchange: the nearest one, or the one picked.\n" +
             "  A named vendor: teleports to the attuned aetheryte nearest them, takes the aethernet to the " +
-            "nearest shard if that's closer, then walks there with vnavmesh.\n\n" +
+            "nearest shard if that's closer, then walks there with MappingTheRealm.\n\n" +
             "  Market board: the market board of the city chosen in Settings, on the home world or the cheapest world of " +
             "your data center. Items no NPC sells start on it. Each market row has a max price (gil each, tax included); 0 " +
             "means the Settings multiple of the recent average.\n\n" +

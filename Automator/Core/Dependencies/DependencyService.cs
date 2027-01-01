@@ -25,6 +25,7 @@ public sealed class DependencyService : ISwitchable, IDisposable
     private readonly ConcurrentDictionary<string, string> installing = new();
     private readonly ConcurrentDictionary<string, string> lastError = new();
     private Dictionary<string, DependencyInfo> current = new();
+    private HashSet<string> loadedPlugins = new(StringComparer.OrdinalIgnoreCase);
     private volatile bool dirty = true;
     private DateTime refreshedAt;
 
@@ -140,15 +141,15 @@ public sealed class DependencyService : ISwitchable, IDisposable
     public bool IsLoaded(string internalName)
     {
         if (dirty || DateTime.UtcNow - refreshedAt > TimeSpan.FromSeconds(2)) Refresh();
-        return current.TryGetValue(internalName, out var info) && info.State == DependencyState.Loaded;
+        return loadedPlugins.Contains(internalName);
     }
 
     public IReadOnlyList<PluginDependency> Missing
         => All.Where(i => i.State == DependencyState.NotInstalled).Select(i => i.Dependency).ToList();
 
-    /// <summary>Required plugins (vnavmesh, Lifestream) that aren't installed and loaded.</summary>
+    /// <summary>Required plugins (MappingTheRealm, Lifestream) that aren't loaded, nor is anything standing in.</summary>
     public IReadOnlyList<PluginDependency> MissingRequired
-        => PluginDependency.All.Where(d => d.Required && !IsLoaded(d.InternalName)).ToList();
+        => PluginDependency.All.Where(d => d.Required && !d.SatisfiedBy(IsLoaded)).ToList();
 
     /// <summary>Which of <paramref name="internalNames"/> aren't loaded.</summary>
     public IReadOnlyList<string> NotLoaded(IEnumerable<string> internalNames)
@@ -218,6 +219,7 @@ public sealed class DependencyService : ISwitchable, IDisposable
             next[dep.InternalName] = new DependencyInfo(dep, state, plugin?.Version, plugin);
         }
         current = next;
+        loadedPlugins = installed.Where(p => p.IsLoaded).Select(p => p.InternalName).ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
     private void OnActivePluginsChanged(IActivePluginsChangedEventArgs args) => dirty = true;

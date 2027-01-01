@@ -2,7 +2,7 @@ using System;
 using System.Linq;
 using System.Numerics;
 using Automator.Core.GameData;
-using Automator.Integrations.Vnavmesh;
+using Automator.Integrations.Navigation;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
@@ -29,7 +29,7 @@ public sealed unsafe class LeaveWorkshopRun : IStepRun
     private static readonly TimeSpan PhaseTimeout = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan WalkTimeout = TimeSpan.FromSeconds(60);
 
-    /// <summary>The most to wait for vnavmesh to map the workshop.</summary>
+    /// <summary>The most to wait for the workshop's navmesh.</summary>
     private static readonly TimeSpan MeshLimit = TimeSpan.FromMinutes(3);
 
     private DateTime? meshSince;
@@ -38,7 +38,7 @@ public sealed unsafe class LeaveWorkshopRun : IStepRun
     private enum Phase { Find, Walk, Interact, Leaving }
 
     private readonly IObjectTable objects;
-    private readonly VnavmeshIpc vnavmesh;
+    private readonly NavigationIpc navigation;
     private readonly GameUi ui;
     private readonly ICondition condition;
     private readonly IClientState clientState;
@@ -52,10 +52,10 @@ public sealed unsafe class LeaveWorkshopRun : IStepRun
     private bool failed;
     private bool done;
 
-    public LeaveWorkshopRun(IObjectTable objects, VnavmeshIpc vnavmesh, GameUi ui, ICondition condition, IClientState clientState, IDataManager data)
+    public LeaveWorkshopRun(IObjectTable objects, NavigationIpc navigation, GameUi ui, ICondition condition, IClientState clientState, IDataManager data)
     {
         this.objects = objects;
-        this.vnavmesh = vnavmesh;
+        this.navigation = navigation;
         this.ui = ui;
         this.condition = condition;
         this.clientState = clientState;
@@ -111,21 +111,21 @@ public sealed unsafe class LeaveWorkshopRun : IStepRun
                 Status = $"Walking to the workshop exit ({distance:0.0} y)";
                 if (distance <= InteractRange)
                 {
-                    vnavmesh.StopMoving();
+                    navigation.StopMoving();
                     Enter(Phase.Interact, now);
                     return StepOutcome.Running;
                 }
-                if (vnavmesh.MeshProgress != null)
+                if (navigation.MeshProgress != null)
                 {
                     meshSince ??= now;
-                    if (now - meshSince > MeshLimit) return Fail("vnavmesh didn't finish mapping the workshop.");
-                    Status = "Waiting for vnavmesh to map the workshop";
+                    if (now - meshSince > MeshLimit) return Fail($"{navigation.Name} didn't finish mapping the workshop.");
+                    Status = $"Waiting for {navigation.Name} to map the workshop";
                     phaseSince = phaseSince.AddMilliseconds(500);
                     Wait(now, 500);
                     return StepOutcome.Running;
                 }
                 if (now - phaseSince > WalkTimeout) return Fail("Couldn't walk to the workshop exit.");
-                if (!vnavmesh.Moving) vnavmesh.MoveCloseTo(exit.Position, InteractRange - 1f);
+                if (!navigation.Moving) navigation.MoveCloseTo(exit.Position, InteractRange - 1f);
                 Wait(now, 1000);
                 return StepOutcome.Running;
             }
@@ -173,7 +173,7 @@ public sealed unsafe class LeaveWorkshopRun : IStepRun
         }
     }
 
-    public void Pause() => vnavmesh.StopMoving();
+    public void Pause() => navigation.StopMoving();
 
     public void Resume(DateTime now)
     {
@@ -181,7 +181,7 @@ public sealed unsafe class LeaveWorkshopRun : IStepRun
         Start(now);
     }
 
-    public void Stop() => vnavmesh.StopMoving();
+    public void Stop() => navigation.StopMoving();
 
     private IGameObject? Exit()
     {
@@ -196,7 +196,7 @@ public sealed unsafe class LeaveWorkshopRun : IStepRun
     {
         Message = message;
         failed = true;
-        vnavmesh.StopMoving();
+        navigation.StopMoving();
         return StepOutcome.Failed;
     }
 

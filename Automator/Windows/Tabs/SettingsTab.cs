@@ -133,7 +133,7 @@ public sealed class SettingsTab : ITab
         ImGui.TextUnformatted("Retainer Location For Buy/Sell");
         Widgets.HelpMarker(
             "Where the Sell, Withdraw Gil and Entrust to Retainers steps go: they travel there with Lifestream, walk to the nearest " +
-            "summoning bell with vnavmesh and work through your retainers.\n" +
+            "summoning bell with MappingTheRealm and work through your retainers.\n" +
             "FC Workshop: Lifestream's \"/li ws\" (the Free Company house, then into the workshop). Already inside " +
             "the house, it walks in through the entrance to additional chambers instead.\n" +
             "FC House: the house itself, not its workshop: \"/li ws\" to the workshop, then out through the " +
@@ -346,7 +346,7 @@ public sealed class SettingsTab : ITab
             "FC House: the house itself, not its workshop: \"/li ws\" to the workshop, then out through the " +
             "workshop exit into the house.\n" +
             "Custom Location: a spot you record. Teleports to the attuned aetheryte or aethernet shard nearest it " +
-            "(unless already in its zone and closer), then gets on the chosen mount and flies there with vnavmesh " +
+            "(unless already in its zone and closer), then gets on the chosen mount and flies there with MappingTheRealm " +
             "when this character can fly in the zone, else rides or walks, and gets off.");
 
         using (ImRaii.Disabled(!cfg.TeleportBeforeCrafting))

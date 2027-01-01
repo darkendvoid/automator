@@ -2,7 +2,7 @@ using System;
 using System.Linq;
 using Automator.Core.GameData;
 using Automator.Core.Workshop;
-using Automator.Integrations.Vnavmesh;
+using Automator.Integrations.Navigation;
 using Dalamud.Plugin.Services;
 
 namespace Automator.Core.Sequencing.Run;
@@ -35,9 +35,9 @@ public sealed unsafe class WorkshopStartStepRun : WorkshopStationRun
     private DateTime listSince;
     private DateTime listPickedAt;
 
-    public WorkshopStartStepRun(WorkshopProject project, IStepRun travel, WorkshopScreens screens, GameUi ui, VnavmeshIpc vnavmesh,
+    public WorkshopStartStepRun(WorkshopProject project, IStepRun travel, WorkshopScreens screens, GameUi ui, NavigationIpc navigation,
         IObjectTable objects, ICondition condition, Func<uint, string> itemName, Action<LogLevel, string> log)
-        : base(travel, screens, ui, vnavmesh, objects, condition, itemName, log)
+        : base(travel, screens, ui, navigation, objects, condition, itemName, log)
     {
         this.project = project;
     }

@@ -105,12 +105,14 @@ public sealed class PluginsTab : ITab
                 _ => $"{dep.DisplayName} isn't installed. Click to find it in /xlplugins, or use Install.",
             });
 
-        // Status line.
+        // Status line. A stand-in (obsolete vnavmesh) meets a requirement, so it isn't shown as a problem.
+        var standIn = !loaded && dep.StandIn is { } other && deps.IsLoaded(other) ? other : null;
         var (statusColor, status) = info.State switch
         {
             DependencyState.Loaded => (Theme.Success, $"Installed · v{info.Version}"),
             DependencyState.Disabled => (Theme.Orange, $"Installed, not enabled · v{info.Version}"),
-            _ => dep.Required ? (Theme.Danger, "Not installed (required)") : (Theme.Orange, "Not installed"),
+            _ => standIn != null ? (Theme.Orange, $"Not installed. Using {standIn} (obsolete)")
+                : dep.Required ? (Theme.Danger, "Not installed (required)") : (Theme.Orange, "Not installed"),
         };
         ImGui.TextColored(statusColor, status);
 

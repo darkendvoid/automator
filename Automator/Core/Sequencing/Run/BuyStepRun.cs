@@ -5,7 +5,7 @@ using System.Numerics;
 using Automator.Core.Buying;
 using Automator.Core.GameData;
 using Automator.Integrations.Lifestream;
-using Automator.Integrations.Vnavmesh;
+using Automator.Integrations.Navigation;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin.Services;
@@ -22,7 +22,7 @@ namespace Automator.Core.Sequencing.Run;
 /// house's staff, else a vendor in this zone, else the one nearest an attuned aetheryte; else for seals at the
 /// character's own Grand Company's quartermaster; else for scrips at the nearest scrip exchange), then visits
 /// each vendor once: teleports to the nearest attuned aetheryte and takes the aethernet to the nearest shard
-/// (or goes into the FC house), walks to the NPC with vnavmesh, opens its shop or exchange and buys what's
+/// (or goes into the FC house), walks to the NPC (see NavigationIpc), opens its shop or exchange and buys what's
 /// missing, 99 at a time. The Material Supplier is the one in the ward of the FC house (Lifestream takes the
 /// character to the ward's aetheryte, outside), the nearest of its two spots (main division or subdivision) is walked to.
 /// </summary>
@@ -57,7 +57,7 @@ public sealed unsafe class BuyStepRun : IStepRun
     private readonly Core.Workshop.WorkshopScreens handOverScreens;
     private readonly ShopExit exit;
     private readonly LifestreamIpc lifestream;
-    private readonly VnavmeshIpc vnavmesh;
+    private readonly NavigationIpc navigation;
     private readonly IObjectTable objects;
     private readonly IClientState clientState;
     private readonly Func<Trip, IStepRun> travelTo;
@@ -120,7 +120,7 @@ public sealed unsafe class BuyStepRun : IStepRun
     private bool failed;
 
     public BuyStepRun(IReadOnlyList<BuyEntry> list, VendorCatalog catalog, Deals deals, ShopScreens shops, ShopExit exit, Core.Workshop.WorkshopScreens handOverScreens,
-        LifestreamIpc lifestream, VnavmeshIpc vnavmesh, IObjectTable objects, IClientState clientState,
+        LifestreamIpc lifestream, NavigationIpc navigation, IObjectTable objects, IClientState clientState,
         Func<Trip, IStepRun> travelTo, Func<IStepRun> toFcHouse, Func<IStepRun> toSupplier, Func<VendorSpot?> scripNear, Func<string> whereNow, RunStats stats, Action<LogLevel, string> log)
     {
         this.scripNear = scripNear;
@@ -131,7 +131,7 @@ public sealed unsafe class BuyStepRun : IStepRun
         this.handOverScreens = handOverScreens;
         this.exit = exit;
         this.lifestream = lifestream;
-        this.vnavmesh = vnavmesh;
+        this.navigation = navigation;
         this.objects = objects;
         this.clientState = clientState;
         this.travelTo = travelTo;
@@ -206,7 +206,7 @@ public sealed unsafe class BuyStepRun : IStepRun
     public void Pause()
     {
         if (phase == Phase.Travel) travel?.Pause();
-        vnavmesh.StopMoving();
+        navigation.StopMoving();
         if (shops.InEvent) exit.Begin();
     }
 
@@ -228,7 +228,7 @@ public sealed unsafe class BuyStepRun : IStepRun
     public void Stop()
     {
         if (phase == Phase.Travel) travel?.Stop();
-        vnavmesh.StopMoving();
+        navigation.StopMoving();
         if (shops.InEvent) exit.Begin();
     }
 
@@ -550,8 +550,8 @@ public sealed unsafe class BuyStepRun : IStepRun
             return StepOutcome.Running;
         }
         return Walk(now, spot.Position, 3f, AtSupplier
-            ? "vnavmesh couldn't find a path from the FC estate's aetheryte to the Material Supplier (the ward's mesh may not be built yet: wait for vnavmesh, or walk there and run Buy again)"
-            : "vnavmesh couldn't find a path to the vendor");
+            ? $"{navigation.Name} couldn't find a path from the FC estate's aetheryte to the Material Supplier (the ward's mesh may not be built yet: wait for {navigation.Name}, or walk there and run Buy again)"
+            : null);
     }
 
     private StepOutcome TickApproach(DateTime now)
@@ -568,7 +568,7 @@ public sealed unsafe class BuyStepRun : IStepRun
         Status = $"Walking to {npc.Name} ({distance:0.0} y)";
         if (distance <= InteractRange)
         {
-            vnavmesh.StopMoving();
+            navigation.StopMoving();
             interactTries = 0;
             Enter(Phase.Interact, now);
             Wait(now, 500);
@@ -577,32 +577,32 @@ public sealed unsafe class BuyStepRun : IStepRun
         return Walk(now, npc.Position, InteractRange - 1.5f);
     }
 
-    /// <summary>Keeps vnavmesh walking to a point; skips the visit when it gets nowhere.</summary>
-    private StepOutcome Walk(DateTime now, Vector3 to, float range, string noPath = "vnavmesh couldn't find a path to the vendor")
+    /// <summary>Keeps the character walking to a point; skips the visit when it gets nowhere.</summary>
+    private StepOutcome Walk(DateTime now, Vector3 to, float range, string? noPath = null)
     {
         if (phase is Phase.Locate or Phase.Approach && now - phaseSince > WalkTimeout)
         {
             SkipVisit(now, AtSupplier ? "couldn't walk to the Material Supplier in time" : "couldn't walk there in time");
             return StepOutcome.Running;
         }
-        if (vnavmesh.Moving)
+        if (navigation.Moving)
         {
             lastProgress = now;
             return StepOutcome.Running;
         }
-        if (vnavmesh.MeshProgress is { } progress)
+        if (navigation.MeshProgress is { } progress)
         {
-            // The first visit to a zone: vnavmesh builds its navmesh before it can walk anywhere.
-            Status = progress >= 0 ? $"vnavmesh is mapping this zone ({progress:P0})" : "Waiting for vnavmesh to map this zone";
+            // The first visit to a zone: the zone's navmesh is built before it can walk anywhere.
+            Status = progress >= 0 ? $"{navigation.Name} is mapping this zone ({progress:P0})" : $"Waiting for {navigation.Name} to map this zone";
             lastProgress = now;
             phaseSince = phaseSince.AddMilliseconds(Throttle.TotalMilliseconds); // don't count it against the walk
             Wait(now);
             return StepOutcome.Running;
         }
-        if (!vnavmesh.MoveCloseTo(to, range))
+        if (!navigation.MoveCloseTo(to, range))
         {
             if (now - lastProgress > TimeSpan.FromSeconds(15))
-                SkipVisit(now, noPath);
+                SkipVisit(now, noPath ?? $"{navigation.Name} couldn't find a path to the vendor");
         }
         else
         {
@@ -1171,7 +1171,7 @@ public sealed unsafe class BuyStepRun : IStepRun
     private void SkipVisit(DateTime now, string why)
     {
         log(LogLevel.Warning, $"Skipped {Current.Label} ({string.Join(", ", Current.Items.Select(i => i.Item.Name))}): {why}");
-        vnavmesh.StopMoving();
+        navigation.StopMoving();
         itemIndex = Current.Items.Count;
         interactAgain = false;
         Enter(Phase.Leave, now);
@@ -1218,7 +1218,7 @@ public sealed unsafe class BuyStepRun : IStepRun
     {
         Message = message;
         failed = true;
-        vnavmesh.StopMoving();
+        navigation.StopMoving();
         if (shops.InEvent) exit.Begin();
         return StepOutcome.Failed;
     }

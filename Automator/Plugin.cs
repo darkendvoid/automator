@@ -15,7 +15,7 @@ using Automator.Integrations.Artisan;
 using Automator.Integrations.AutoRetainer;
 using Automator.Integrations.GatherBuddy;
 using Automator.Integrations.Lifestream;
-using Automator.Integrations.Vnavmesh;
+using Automator.Integrations.Navigation;
 using Automator.Core.Workshop;
 using Automator.Windows;
 using Dalamud.Game.Command;
@@ -66,7 +66,7 @@ public sealed class Plugin : IDalamudPlugin
     public Integrations.SomethingNeedDoing.SndIpc Snd { get; }
     public GatherBuddyIpc GatherBuddy { get; }
     public LifestreamIpc Lifestream { get; }
-    public VnavmeshIpc Vnavmesh { get; }
+    public NavigationIpc Navigation { get; }
     public GameWindows Windows { get; }
     public Logout Logout { get; }
     public GameUi GameUi { get; }
@@ -143,7 +143,7 @@ public sealed class Plugin : IDalamudPlugin
         Items = new ItemCatalog(DataManager, Log);
         GatherBuddy = new GatherBuddyIpc(PluginInterface, Log);
         Lifestream = new LifestreamIpc(PluginInterface, Log);
-        Vnavmesh = new VnavmeshIpc(PluginInterface, Log);
+        Navigation = new NavigationIpc(PluginInterface, ClientState, CommandManager, Framework, Log);
         Prompts = new GamePrompts(DataManager);
         Windows = new GameWindows(GameGui, Condition, Log, Prompts, ObjectTable);
         GameUi = new GameUi(GameGui);
@@ -184,12 +184,12 @@ public sealed class Plugin : IDalamudPlugin
                 .Replace("\"sell-market\"", "\"sell\"").Replace("\"sell-npc\"", "\"sell\"").Replace("\"buy-npc\"", "\"buy\"").Replace("\"collectable-turnin\"", "\"collectables-gathered\"");
             SaveConfig();
         }
-        Logout = new Logout(Framework, ClientState, Condition, Windows, Lifestream, Vnavmesh, Controller.Activity);
+        Logout = new Logout(Framework, ClientState, Condition, Windows, Lifestream, Navigation, Controller.Activity);
         Controller.Failed += OnFailed;
         Runner = new SequenceRunner(this);
         Controller.Select(Runner);
         AutoRetainer = new AutoRetainerIntegration(PluginInterface, Configuration, Controller, Dependencies,
-            Framework, Condition, ObjectTable, PlayerState, HandOverPrep, Vnavmesh, Log);
+            Framework, Condition, ObjectTable, PlayerState, HandOverPrep, Navigation, Log);
         switchables.Add(Controller);
         switchables.Add(Dependencies);
         switchables.Add(AutoRetainer);
@@ -399,7 +399,7 @@ public sealed class Plugin : IDalamudPlugin
         GatheringExit.Cancel();
         Logout.Cancel();
         if (!runWasActive) return;
-        Vnavmesh.StopMoving();
+        Navigation.StopMoving();
         Lifestream.Abort();
     }
 

@@ -5,7 +5,7 @@ using System.Numerics;
 using Automator.Core.GameData;
 using Automator.Core.Selling;
 using Automator.Integrations.AutoRetainer;
-using Automator.Integrations.Vnavmesh;
+using Automator.Integrations.Navigation;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin.Services;
@@ -62,7 +62,7 @@ public sealed unsafe class EntrustStepRun : IStepRun
     private readonly RetainerScreens screens;
     private readonly RetainerExit exit;
     private readonly GameUi ui;
-    private readonly VnavmeshIpc vnavmesh;
+    private readonly NavigationIpc navigation;
     private readonly IObjectTable objects;
     private readonly Action<LogLevel, string> log;
 
@@ -88,7 +88,7 @@ public sealed unsafe class EntrustStepRun : IStepRun
     private long itemsMoved;
 
     public EntrustStepRun(AutoRetainerEntrust entrust, AutoRetainerIpc ipc, IStepRun? travel, RetainerScreens screens,
-        RetainerExit exit, GameUi ui, VnavmeshIpc vnavmesh, IObjectTable objects, Action<LogLevel, string> log)
+        RetainerExit exit, GameUi ui, NavigationIpc navigation, IObjectTable objects, Action<LogLevel, string> log)
     {
         this.entrust = entrust;
         this.ipc = ipc;
@@ -96,7 +96,7 @@ public sealed unsafe class EntrustStepRun : IStepRun
         this.screens = screens;
         this.exit = exit;
         this.ui = ui;
-        this.vnavmesh = vnavmesh;
+        this.navigation = navigation;
         this.objects = objects;
         this.log = log;
     }
@@ -214,7 +214,7 @@ public sealed unsafe class EntrustStepRun : IStepRun
     /// <summary>Stops AutoRetainer's entrusting if it's under way, and leaves the bell.</summary>
     private void Abandon()
     {
-        vnavmesh.StopMoving();
+        navigation.StopMoving();
         if (phase == Phase.Entrusting) ipc.AbortAllTasks();
         // A retainer called but not finished with gets another go after a pause.
         if (phase is Phase.OpenRetainer or Phase.Entrusting && retainerName != null) done.Remove(retainerName);
@@ -267,15 +267,15 @@ public sealed unsafe class EntrustStepRun : IStepRun
         Status = $"Walking to the summoning bell ({distance:0.0} y)";
         if (distance <= InteractRange)
         {
-            vnavmesh.StopMoving();
+            navigation.StopMoving();
             Enter(Phase.Interact, now);
             return StepOutcome.Running;
         }
         if (now - phaseSince > WalkTimeout) return Fail("Couldn't reach the summoning bell.");
-        if (!vnavmesh.Moving)
+        if (!navigation.Moving)
         {
-            if (!vnavmesh.MoveCloseTo(bell.Position, InteractRange - 0.5f) && now - phaseSince > TimeSpan.FromSeconds(5))
-                return Fail("vnavmesh couldn't walk to the summoning bell (is vnavmesh installed?).");
+            if (!navigation.MoveCloseTo(bell.Position, InteractRange - 0.5f) && now - phaseSince > TimeSpan.FromSeconds(5))
+                return Fail($"{navigation.Name} couldn't walk to the summoning bell (is it installed?).");
             Wait(now, 1500);
         }
         return StepOutcome.Running;
@@ -495,7 +495,7 @@ public sealed unsafe class EntrustStepRun : IStepRun
     {
         Message = message;
         failed = true;
-        vnavmesh.StopMoving();
+        navigation.StopMoving();
         if (phase == Phase.Entrusting) ipc.AbortAllTasks();
         if (screens.AtBell) exit.Begin();
         return StepOutcome.Failed;

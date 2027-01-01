@@ -2,7 +2,7 @@ using System;
 using System.Linq;
 using System.Numerics;
 using Automator.Core.GameData;
-using Automator.Integrations.Vnavmesh;
+using Automator.Integrations.Navigation;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
@@ -33,7 +33,7 @@ public sealed unsafe class EnterWorkshopRun : IStepRun
     private enum Phase { Find, Walk, Interact, Entering }
 
     private readonly IObjectTable objects;
-    private readonly VnavmeshIpc vnavmesh;
+    private readonly NavigationIpc navigation;
     private readonly GameUi ui;
     private readonly ICondition condition;
     private readonly IClientState clientState;
@@ -48,10 +48,10 @@ public sealed unsafe class EnterWorkshopRun : IStepRun
     private bool failed;
     private bool done;
 
-    public EnterWorkshopRun(IObjectTable objects, VnavmeshIpc vnavmesh, GameUi ui, ICondition condition, IClientState clientState, IDataManager data)
+    public EnterWorkshopRun(IObjectTable objects, NavigationIpc navigation, GameUi ui, ICondition condition, IClientState clientState, IDataManager data)
     {
         this.objects = objects;
-        this.vnavmesh = vnavmesh;
+        this.navigation = navigation;
         this.ui = ui;
         this.condition = condition;
         this.clientState = clientState;
@@ -109,20 +109,20 @@ public sealed unsafe class EnterWorkshopRun : IStepRun
                 Status = $"Walking to the workshop entrance ({distance:0.0} y)";
                 if (distance <= InteractRange)
                 {
-                    vnavmesh.StopMoving();
+                    navigation.StopMoving();
                     Enter(Phase.Interact, now);
                     return StepOutcome.Running;
                 }
-                if (vnavmesh.MeshProgress != null)
+                if (navigation.MeshProgress != null)
                 {
                     meshSince ??= now;
-                    if (now - meshSince > MeshLimit) return Fail("vnavmesh didn't finish mapping the house.");
-                    Status = "Waiting for vnavmesh to map the house";
+                    if (now - meshSince > MeshLimit) return Fail($"{navigation.Name} didn't finish mapping the house.");
+                    Status = $"Waiting for {navigation.Name} to map the house";
                     phaseSince = phaseSince.AddMilliseconds(500);
                     Wait(now, 500);
                     return StepOutcome.Running;
                 }
-                if (!vnavmesh.Moving) vnavmesh.MoveCloseTo(entrance.Position, InteractRange - 1f);
+                if (!navigation.Moving) navigation.MoveCloseTo(entrance.Position, InteractRange - 1f);
                 Wait(now, 1000);
                 return StepOutcome.Running;
             }
@@ -182,11 +182,11 @@ public sealed unsafe class EnterWorkshopRun : IStepRun
         }
     }
 
-    public void Pause() => vnavmesh.StopMoving();
+    public void Pause() => navigation.StopMoving();
 
     public void Resume(DateTime now) => Start(now);
 
-    public void Stop() => vnavmesh.StopMoving();
+    public void Stop() => navigation.StopMoving();
 
     private IGameObject? Entrance()
     {
@@ -201,7 +201,7 @@ public sealed unsafe class EnterWorkshopRun : IStepRun
     {
         Message = message;
         failed = true;
-        vnavmesh.StopMoving();
+        navigation.StopMoving();
         return StepOutcome.Failed;
     }
 

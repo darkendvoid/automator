@@ -4,7 +4,7 @@ using System.Linq;
 using System.Numerics;
 using Automator.Core.GameData;
 using Automator.Core.Selling;
-using Automator.Integrations.Vnavmesh;
+using Automator.Integrations.Navigation;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin.Services;
@@ -43,7 +43,7 @@ public sealed unsafe class WithdrawGilStepRun : IStepRun
     private readonly RetainerScreens screens;
     private readonly RetainerExit exit;
     private readonly GameUi ui;
-    private readonly VnavmeshIpc vnavmesh;
+    private readonly NavigationIpc navigation;
     private readonly IObjectTable objects;
     private readonly Action<LogLevel, string> log;
     private readonly RunStats stats;
@@ -65,14 +65,14 @@ public sealed unsafe class WithdrawGilStepRun : IStepRun
     private int retainersEmptied;
 
     public WithdrawGilStepRun(Func<long> keep, IStepRun? travel, RetainerScreens screens, RetainerExit exit, GameUi ui,
-        VnavmeshIpc vnavmesh, IObjectTable objects, RunStats stats, Action<LogLevel, string> log)
+        NavigationIpc navigation, IObjectTable objects, RunStats stats, Action<LogLevel, string> log)
     {
         this.keep = keep;
         this.travel = travel;
         this.screens = screens;
         this.exit = exit;
         this.ui = ui;
-        this.vnavmesh = vnavmesh;
+        this.navigation = navigation;
         this.objects = objects;
         this.log = log;
         this.stats = stats;
@@ -136,7 +136,7 @@ public sealed unsafe class WithdrawGilStepRun : IStepRun
     public void Pause()
     {
         if (phase == Phase.Travel) travel?.Pause();
-        vnavmesh.StopMoving();
+        navigation.StopMoving();
         CancelGilWindow();
         if (screens.AtBell) exit.Begin();
     }
@@ -168,7 +168,7 @@ public sealed unsafe class WithdrawGilStepRun : IStepRun
     public void Stop()
     {
         if (phase == Phase.Travel) travel?.Stop();
-        vnavmesh.StopMoving();
+        navigation.StopMoving();
         CancelGilWindow();
         if (screens.AtBell) exit.Begin();
     }
@@ -218,15 +218,15 @@ public sealed unsafe class WithdrawGilStepRun : IStepRun
         Status = $"Walking to the summoning bell ({distance:0.0} y)";
         if (distance <= InteractRange)
         {
-            vnavmesh.StopMoving();
+            navigation.StopMoving();
             Enter(Phase.Interact, now);
             return StepOutcome.Running;
         }
         if (now - phaseSince > WalkTimeout) return Fail("Couldn't reach the summoning bell.");
-        if (!vnavmesh.Moving)
+        if (!navigation.Moving)
         {
-            if (!vnavmesh.MoveCloseTo(bell.Position, InteractRange - 0.5f) && now - phaseSince > TimeSpan.FromSeconds(5))
-                return Fail("vnavmesh couldn't walk to the summoning bell (is vnavmesh installed?).");
+            if (!navigation.MoveCloseTo(bell.Position, InteractRange - 0.5f) && now - phaseSince > TimeSpan.FromSeconds(5))
+                return Fail($"{navigation.Name} couldn't walk to the summoning bell (is it installed?).");
             Wait(now, 1500);
         }
         return StepOutcome.Running;
@@ -473,7 +473,7 @@ public sealed unsafe class WithdrawGilStepRun : IStepRun
     {
         Message = message;
         failed = true;
-        vnavmesh.StopMoving();
+        navigation.StopMoving();
         CancelGilWindow();
         if (screens.AtBell) exit.Begin();
         return StepOutcome.Failed;

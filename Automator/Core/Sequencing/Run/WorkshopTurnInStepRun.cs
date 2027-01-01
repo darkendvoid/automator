@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Automator.Core.GameData;
 using Automator.Core.Workshop;
-using Automator.Integrations.Vnavmesh;
+using Automator.Integrations.Navigation;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Plugin.Services;
 
@@ -66,9 +66,9 @@ public sealed unsafe class WorkshopTurnInStepRun : WorkshopStationRun
     /// <summary>Materials whose stacks couldn't be merged, and why, for this phase (cleared when it advances).</summary>
     private readonly Dictionary<uint, string> prepFailed = new();
 
-    public WorkshopTurnInStepRun(IStepRun travel, WorkshopScreens screens, GameUi ui, VnavmeshIpc vnavmesh, IObjectTable objects,
+    public WorkshopTurnInStepRun(IStepRun travel, WorkshopScreens screens, GameUi ui, NavigationIpc navigation, IObjectTable objects,
         ICondition condition, Func<uint, string> itemName, Func<StackPrep> makePrep, Action<LogLevel, string> log)
-        : base(travel, screens, ui, vnavmesh, objects, condition, itemName, log)
+        : base(travel, screens, ui, navigation, objects, condition, itemName, log)
     {
         this.makePrep = makePrep;
     }

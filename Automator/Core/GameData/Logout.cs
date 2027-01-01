@@ -1,6 +1,6 @@
 using System;
 using Automator.Integrations.Lifestream;
-using Automator.Integrations.Vnavmesh;
+using Automator.Integrations.Navigation;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.System.String;
@@ -26,7 +26,7 @@ public sealed unsafe class Logout : IDisposable
     private readonly ICondition condition;
     private readonly GameWindows windows;
     private readonly LifestreamIpc lifestream;
-    private readonly VnavmeshIpc vnavmesh;
+    private readonly NavigationIpc navigation;
     private readonly ActivityLog activity;
 
     private Phase phase;
@@ -34,14 +34,14 @@ public sealed unsafe class Logout : IDisposable
     private int tries;
 
     public Logout(IFramework framework, IClientState clientState, ICondition condition, GameWindows windows,
-        LifestreamIpc lifestream, VnavmeshIpc vnavmesh, ActivityLog activity)
+        LifestreamIpc lifestream, NavigationIpc navigation, ActivityLog activity)
     {
         this.framework = framework;
         this.clientState = clientState;
         this.condition = condition;
         this.windows = windows;
         this.lifestream = lifestream;
-        this.vnavmesh = vnavmesh;
+        this.navigation = navigation;
         this.activity = activity;
     }
 
@@ -54,7 +54,7 @@ public sealed unsafe class Logout : IDisposable
         IsActive = true;
         tries = 0;
         lifestream.Abort();
-        vnavmesh.StopMoving();
+        navigation.StopMoving();
         Enter(Phase.Preparing);
         activity.Add(LogLevel.Warning, $"Logging out ({why})");
         framework.Update += OnUpdate;

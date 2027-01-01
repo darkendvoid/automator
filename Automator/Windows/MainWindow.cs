@@ -139,7 +139,7 @@ public sealed class MainWindow : Window
             var locked = criticalMissing && !plugin.Controller.IsActive && tab is not (PluginsTab or AboutTab);
             if (locked)
             {
-                ImGui.TextColored(Theme.Danger, "Install and enable the required plugins (vnavmesh and Lifestream) on the Plugins tab first.");
+                ImGui.TextColored(Theme.Danger, "Install and enable the required plugins (MappingTheRealm and Lifestream) on the Plugins tab first.");
                 ImGui.Spacing();
             }
             using (ImRaii.Disabled(!plugin.IsEnabled || locked))
@@ -150,7 +150,7 @@ public sealed class MainWindow : Window
         requestedTab = null;
     }
 
-    /// <summary>A red bar under the header while a required plugin (vnavmesh, Lifestream) isn't installed and loaded.</summary>
+    /// <summary>A red bar under the header while a required plugin (MappingTheRealm, Lifestream) isn't installed and loaded.</summary>
     private bool DrawMissingPlugins()
     {
         var missing = plugin.Dependencies.MissingRequired;

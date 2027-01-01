@@ -553,18 +553,18 @@ public sealed class SequenceRunner : IAutomation
         "collectables-crafted" when plugin.BuyLists.For(node.Parameter) is { } list => CollectablesRun(c, CollectableKind.Crafted, list),
         "withdraw-gil" => new WithdrawGilStepRun(() => plugin.Configuration.RetainerGilToLeave,
             GoTo(c, plugin.Configuration.RetainerLocation, StepName(node)),
-            plugin.RetainerScreens, plugin.RetainerExit, plugin.GameUi, plugin.Vnavmesh, Plugin.ObjectTable, c.Stats, c.Activity.Add),
+            plugin.RetainerScreens, plugin.RetainerExit, plugin.GameUi, plugin.Navigation, Plugin.ObjectTable, c.Stats, c.Activity.Add),
         "entrust" => new EntrustStepRun(plugin.AutoRetainer.Entrust, plugin.AutoRetainer.Ipc,
             GoTo(c, plugin.Configuration.RetainerLocation, StepName(node)),
-            plugin.RetainerScreens, plugin.RetainerExit, plugin.GameUi, plugin.Vnavmesh, Plugin.ObjectTable, c.Activity.Add),
+            plugin.RetainerScreens, plugin.RetainerExit, plugin.GameUi, plugin.Navigation, Plugin.ObjectTable, c.Activity.Add),
         "wait" => new WaitStepRun(WaitStepRun.SecondsOf(node)),
         "snd" when node.Parameter is { } macro => new SndStepRun(plugin.Snd, macro, node.ParameterLabel ?? macro),
         "workshop-start" when plugin.WorkshopScreens.Ready && plugin.WorkshopProjects.Get(node.Parameter) is { } project
-            => new WorkshopStartStepRun(project, GoTo(c, Destination.FcWorkshop, StepName(node), NotFreeForStation), plugin.WorkshopScreens, plugin.GameUi, plugin.Vnavmesh,
+            => new WorkshopStartStepRun(project, GoTo(c, Destination.FcWorkshop, StepName(node), NotFreeForStation), plugin.WorkshopScreens, plugin.GameUi, plugin.Navigation,
                 Plugin.ObjectTable, Plugin.Condition, plugin.Items.NameOf, c.Activity.Add),
-        "workshop-turnin" when plugin.WorkshopScreens.Ready => new WorkshopTurnInStepRun(GoTo(c, Destination.FcWorkshop, StepName(node), NotFreeForStation), plugin.WorkshopScreens, plugin.GameUi, plugin.Vnavmesh,
+        "workshop-turnin" when plugin.WorkshopScreens.Ready => new WorkshopTurnInStepRun(GoTo(c, Destination.FcWorkshop, StepName(node), NotFreeForStation), plugin.WorkshopScreens, plugin.GameUi, plugin.Navigation,
             Plugin.ObjectTable, Plugin.Condition, plugin.Items.NameOf, () => new StackPrep(Plugin.Log, plugin.GameUi, c.Activity.Add), c.Activity.Add),
-        "gc-turnin" => new GcTurnInStepRun(plugin.AutoRetainer.Ipc, plugin.Lifestream, plugin.Vnavmesh, plugin.GameUi, Plugin.CommandManager),
+        "gc-turnin" => new GcTurnInStepRun(plugin.AutoRetainer.Ipc, plugin.Lifestream, plugin.Navigation, plugin.GameUi, Plugin.CommandManager),
         _ => null,
     };
 
@@ -578,7 +578,7 @@ public sealed class SequenceRunner : IAutomation
             Id = e.Id, ItemId = e.ItemId, ItemName = e.ItemName, Target = e.Target, Amount = e.Amount, Price = e.Price,
         }).ToList();
         var travel = GoTo(c, cfg.RetainerLocation, "Sell");
-        return new SellStepRun(list, travel, plugin.RetainerScreens, plugin.RetainerExit, plugin.GameUi, plugin.Vnavmesh,
+        return new SellStepRun(list, travel, plugin.RetainerScreens, plugin.RetainerExit, plugin.GameUi, plugin.Navigation,
             Plugin.ObjectTable, plugin.Items.NameOf, IsUnique, c.Stats, c.Activity.Add);
     }
 
@@ -598,7 +598,7 @@ public sealed class SequenceRunner : IAutomation
     /// <summary>Buy for some rows of the Buy list (Collectable Turn-in spending a scrip before its cap).</summary>
     private IStepRun BuyRun(AutomationController c, IReadOnlyList<BuyEntry> list)
     {
-        var npc = new BuyStepRun(list, plugin.Vendors, plugin.Deals, plugin.Shops, plugin.ShopExit, plugin.WorkshopScreens, plugin.Lifestream, plugin.Vnavmesh,
+        var npc = new BuyStepRun(list, plugin.Vendors, plugin.Deals, plugin.Shops, plugin.ShopExit, plugin.WorkshopScreens, plugin.Lifestream, plugin.Navigation,
             Plugin.ObjectTable, Plugin.ClientState, trip => Travel(c, trip), () => GoTo(c, Destination.FcHouse, "Buy"), () => Travel(c, Trip.ToFcWard(plugin.Lifestream, Plugin.ClientState)), PickedAppraiser,
             WhereNow, c.Stats, c.Activity.Add);
 
@@ -611,7 +611,7 @@ public sealed class SequenceRunner : IAutomation
         }
         if (market.Count == 0) return npc;
         var board = new MarketStepRun(market, plugin.Vendors, plugin.Market, plugin.Shops, plugin.ShopExit, plugin.Lifestream, Plugin.ObjectTable,
-            (spot, opened) => new VisitNpcRun(spot, opened, plugin.Vendors, plugin.Shops, plugin.Lifestream, plugin.Vnavmesh,
+            (spot, opened) => new VisitNpcRun(spot, opened, plugin.Vendors, plugin.Shops, plugin.Lifestream, plugin.Navigation,
                 Plugin.ObjectTable, Plugin.ClientState, trip => Travel(c, trip), m => c.Activity.Add(LogLevel.Info, m), WhereNow),
             Plugin.Condition, plugin.Configuration, Plugin.Log, c.Stats, c.Activity.Add);
         return market.Count == list.Count(e => e.ItemId != 0) ? board : new ChainRun([npc, board], (o, m) => c.Activity.Add(LogLevel.Info, m));
@@ -620,7 +620,7 @@ public sealed class SequenceRunner : IAutomation
     /// <summary>A Collectable Turn-in step: to the nearest appraiser, spending scrips with its Buy list before the cap.</summary>
     private IStepRun CollectablesRun(AutomationController c, CollectableKind kind, BuyListData buy)
         => new CollectableTurnInStepRun(kind, plugin.Vendors, plugin.Deals, Copy(buy), plugin.Collectables, plugin.Shops, plugin.ShopExit,
-            (spot, opened) => new VisitNpcRun(spot, opened, plugin.Vendors, plugin.Shops, plugin.Lifestream, plugin.Vnavmesh,
+            (spot, opened) => new VisitNpcRun(spot, opened, plugin.Vendors, plugin.Shops, plugin.Lifestream, plugin.Navigation,
                 Plugin.ObjectTable, Plugin.ClientState, trip => Travel(c, trip), m => c.Activity.Add(LogLevel.Info, m), WhereNow),
             rows => BuyRun(c, rows), () => plugin.Configuration.CollectablesSkipAtCap, () => plugin.Configuration.CollectableAppraiser,
             c.Stats, c.Activity.Add);
@@ -704,7 +704,7 @@ public sealed class SequenceRunner : IAutomation
         if (destination == Destination.Custom)
         {
             return new LazyRun(() => new CustomLocationRun(plugin.Configuration.CustomLocation, plugin.Configuration.TravelMount,
-                plugin.Vendors, plugin.Lifestream, plugin.Vnavmesh, Plugin.ObjectTable, Plugin.ClientState, Plugin.Condition,
+                plugin.Vendors, plugin.Lifestream, plugin.Navigation, Plugin.ObjectTable, Plugin.ClientState, Plugin.Condition,
                 Plugin.DataManager, trip => Travel(c, trip), m => c.Activity.Add(LogLevel.Info, m)));
         }
         if (destination == Destination.City) return new LazyRun(() => ToCityBell(c, city));
@@ -715,13 +715,13 @@ public sealed class SequenceRunner : IAutomation
             return new LazyRun(() => !HouseState.InFcHouse(Plugin.ClientState)
                 ? Travel(c, trip)
                 : new FallbackRun(
-                    new EnterWorkshopRun(Plugin.ObjectTable, plugin.Vnavmesh, plugin.GameUi, Plugin.Condition, Plugin.ClientState, Plugin.DataManager),
+                    new EnterWorkshopRun(Plugin.ObjectTable, plugin.Navigation, plugin.GameUi, Plugin.Condition, Plugin.ClientState, Plugin.DataManager),
                     () => Travel(c, trip),
                     m => c.Activity.Add(LogLevel.Warning, $"Couldn't walk into the workshop: {m} Using Lifestream instead.")));
         }
         var travel = Travel(c, trip);
         if (destination != Destination.FcHouse) return travel;
-        var leave = new LeaveWorkshopRun(Plugin.ObjectTable, plugin.Vnavmesh, plugin.GameUi, Plugin.Condition, Plugin.ClientState, Plugin.DataManager);
+        var leave = new LeaveWorkshopRun(Plugin.ObjectTable, plugin.Navigation, plugin.GameUi, Plugin.Condition, Plugin.ClientState, Plugin.DataManager);
         return new ChainRun([travel, leave], (_, m) => c.Activity.Add(LogLevel.Info, m));
     }
 
@@ -740,7 +740,7 @@ public sealed class SequenceRunner : IAutomation
         if (bell == null)
             return new FailedRun($"No summoning bell found in {Cities.Name(city)} (or no attuned aetheryte there).");
         return new VisitNpcRun(bell, () => plugin.GameUi.IsReady("RetainerList"), plugin.Vendors, plugin.Shops, plugin.Lifestream,
-            plugin.Vnavmesh, Plugin.ObjectTable, Plugin.ClientState, trip => Travel(c, trip), m => c.Activity.Add(LogLevel.Info, m),
+            plugin.Navigation, Plugin.ObjectTable, Plugin.ClientState, trip => Travel(c, trip), m => c.Activity.Add(LogLevel.Info, m),
             WhereNow, logTrip: false);
     }
 
@@ -758,7 +758,7 @@ public sealed class SequenceRunner : IAutomation
 
     /// <summary>A trip with Lifestream, with the usual retries.</summary>
     private TravelStepRun Travel(AutomationController c, Trip trip)
-        => new(plugin.Lifestream, plugin.Vnavmesh, plugin.Windows, readiness, Plugin.ClientState, Plugin.Condition, trip, c.Activity.Add);
+        => new(plugin.Lifestream, plugin.Navigation, plugin.Windows, readiness, Plugin.ClientState, Plugin.Condition, trip, c.Activity.Add);
 
     /// <summary>A pass of the sequence begins: counted for the Dashboard (not for a one-off step run alone).</summary>
     private void CountRun(AutomationController c)

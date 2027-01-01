@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -7,12 +8,17 @@ namespace Automator.Core.Dependencies;
 /// A plugin Automator works with, and the custom repository it is installed from. A required one is needed by
 /// Automator's own features (travel, walking to NPCs); the rest are needed only by the automations that use them.
 /// </summary>
-public sealed record PluginDependency(string InternalName, string DisplayName, string RepoUrl, string Description, bool Required = false)
+/// <param name="StandIn">Another plugin that meets the requirement when it's loaded instead (an obsolete predecessor).</param>
+public sealed record PluginDependency(string InternalName, string DisplayName, string RepoUrl, string Description, bool Required = false,
+    string? StandIn = null)
 {
+    /// <summary>The plugin, or the one that can stand in for it, is loaded.</summary>
+    public bool SatisfiedBy(Func<string, bool> isLoaded) => isLoaded(InternalName) || (StandIn != null && isLoaded(StandIn));
+
     public static string NameOf(string internalName)
         => All.FirstOrDefault(d => d.InternalName == internalName)?.DisplayName ?? internalName;
 
-    /// <summary>"Missing Artisan Plugin", "Missing Lifestream and vnavmesh Plugins".</summary>
+    /// <summary>"Missing Artisan Plugin", "Missing Lifestream and MappingTheRealm Plugins".</summary>
     public static string MissingText(IReadOnlyList<string> internalNames)
     {
         var names = internalNames.Select(NameOf).ToList();
@@ -31,8 +37,9 @@ public sealed record PluginDependency(string InternalName, string DisplayName, s
             "Gathering lists, timed nodes and auto-gathering."),
         new("Artisan", "Artisan", "https://love.puni.sh/ment.json",
             "Crafting lists, macros and endurance crafting."),
-        new("vnavmesh", "vnavmesh", "https://puni.sh/api/repository/veyn",
-            "Required. Navigation mesh pathfinding, used to move around automatically.", Required: true),
+        new("MappingTheRealm", "MappingTheRealm", "https://love.puni.sh/ment.json",
+            "Required. Navigation mesh pathfinding, used to move around automatically. Replaces vnavmesh, which is " +
+            "obsolete but still works in its place.", Required: true, StandIn: "vnavmesh"),
         new("Lifestream", "Lifestream", "https://raw.githubusercontent.com/NightmareXIV/MyDalamudPlugins/main/pluginmaster.json",
             "Required. Aethernet travel, world and data center changes, and housing travel.", Required: true),
         new("SomethingNeedDoing", "SomethingNeedDoing", "https://puni.sh/api/repository/croizat",

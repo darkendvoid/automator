@@ -2,7 +2,7 @@ using System;
 using Automator.Core.GameData;
 using Automator.Integrations.AutoRetainer;
 using Automator.Integrations.Lifestream;
-using Automator.Integrations.Vnavmesh;
+using Automator.Integrations.Navigation;
 using Dalamud.Plugin.Services;
 
 namespace Automator.Core.Sequencing.Run;
@@ -32,7 +32,7 @@ public sealed unsafe class GcTurnInStepRun : IStepRun
 
     private readonly AutoRetainerIpc autoRetainer;
     private readonly LifestreamIpc lifestream;
-    private readonly VnavmeshIpc vnavmesh;
+    private readonly NavigationIpc navigation;
     private readonly GameUi ui;
     private readonly ICommandManager commands;
 
@@ -42,11 +42,11 @@ public sealed unsafe class GcTurnInStepRun : IStepRun
     private long sealsAtStart;
     private bool failed;
 
-    public GcTurnInStepRun(AutoRetainerIpc autoRetainer, LifestreamIpc lifestream, VnavmeshIpc vnavmesh, GameUi ui, ICommandManager commands)
+    public GcTurnInStepRun(AutoRetainerIpc autoRetainer, LifestreamIpc lifestream, NavigationIpc navigation, GameUi ui, ICommandManager commands)
     {
         this.autoRetainer = autoRetainer;
         this.lifestream = lifestream;
-        this.vnavmesh = vnavmesh;
+        this.navigation = navigation;
         this.ui = ui;
         this.commands = commands;
     }
@@ -150,7 +150,7 @@ public sealed unsafe class GcTurnInStepRun : IStepRun
     {
         autoRetainer.AbortAllTasks();
         lifestream.Abort();
-        vnavmesh.StopMoving();
+        navigation.StopMoving();
         foreach (var name in DeliveryWindows)
         {
             var addon = ui.Visible(name);

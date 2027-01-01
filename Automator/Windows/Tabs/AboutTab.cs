@@ -37,7 +37,8 @@ public sealed class AboutTab : ITab
             Para("Required: Automator travels and walks to NPCs with these. While either is missing, a red \"Critical " +
                  "Plugins Are Missing\" bar shows under the header and everything but the Plugins and About tabs is locked.");
             Bullet("Lifestream: teleports, the aethernet, world changes, going to the FC house.");
-            Bullet("vnavmesh: walking to vendors, appraisers, summoning bells and market boards.");
+            Bullet("MappingTheRealm: walking to vendors, appraisers, summoning bells and market boards. The obsolete " +
+                   "vnavmesh is still accepted in its place.");
             Para("Needed only by the actions that use them (an action whose plugin is missing is greyed out, and " +
                  "hovering it says which):");
             Bullet("GatherBuddy Reborn: Gather, from its auto-gather lists.");
@@ -49,7 +50,7 @@ public sealed class AboutTab : ITab
 
         Section("Getting started", true, () =>
         {
-            Step(1, "Plugins tab: install Lifestream and vnavmesh, and the plugins of the actions you want.");
+            Step(1, "Plugins tab: install Lifestream and MappingTheRealm, and the plugins of the actions you want.");
             Step(2, "Set up the lists your steps use: gather lists in GatherBuddy Reborn, crafting lists in Artisan, " +
                     "and Automator's own Buy and Sell lists on their tabs.");
             Step(3, "Automate tab: build a sequence out of actions and blocks, then Save it with a name.");

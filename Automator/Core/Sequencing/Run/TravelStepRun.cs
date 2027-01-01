@@ -2,7 +2,7 @@ using System;
 using System.Linq;
 using Automator.Core.GameData;
 using Automator.Integrations.Lifestream;
-using Automator.Integrations.Vnavmesh;
+using Automator.Integrations.Navigation;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game;
@@ -142,7 +142,7 @@ public sealed class TravelStepRun : IStepRun
     private enum Phase { Preparing, Travelling, Arriving }
 
     private readonly LifestreamIpc lifestream;
-    private readonly VnavmeshIpc vnavmesh;
+    private readonly NavigationIpc navigation;
     private readonly GameWindows windows;
     private readonly PlayerReadiness readiness;
     private readonly IClientState clientState;
@@ -160,11 +160,11 @@ public sealed class TravelStepRun : IStepRun
     private DateTime? queuedSince;
     private uint lastTerritory;
 
-    public TravelStepRun(LifestreamIpc lifestream, VnavmeshIpc vnavmesh, GameWindows windows, PlayerReadiness readiness,
+    public TravelStepRun(LifestreamIpc lifestream, NavigationIpc navigation, GameWindows windows, PlayerReadiness readiness,
         IClientState clientState, ICondition condition, Trip trip, Action<LogLevel, string> log)
     {
         this.lifestream = lifestream;
-        this.vnavmesh = vnavmesh;
+        this.navigation = navigation;
         this.windows = windows;
         this.readiness = readiness;
         this.clientState = clientState;
@@ -275,16 +275,16 @@ public sealed class TravelStepRun : IStepRun
                 // casting a teleport or in a menu) means the trip is still going.
                 var territory = clientState.TerritoryType;
                 // Lifestream busy with the character standing idle (still, no cast, load, menu or path): stuck.
-                var idle = !BetweenAreas() && !vnavmesh.Moving && territory == lastTerritory && readiness.Blocker(now) == null;
+                var idle = !BetweenAreas() && !navigation.Moving && territory == lastTerritory && readiness.Blocker(now) == null;
                 stuckSince = busy == true && idle ? stuckSince ?? now : null;
                 if (stuckSince is { } s && now - s > StuckToGiveUp)
                     return Retry(now, $"Lifestream was busy but the character stood still for {StuckToGiveUp.TotalSeconds:0} seconds");
-                var active = busy == true || BetweenAreas() || vnavmesh.Moving || territory != lastTerritory
+                var active = busy == true || BetweenAreas() || navigation.Moving || territory != lastTerritory
                              || readiness.Blocker(now) != null;
                 lastTerritory = territory;
                 if (active)
                 {
-                    seenBusy |= busy == true || BetweenAreas() || vnavmesh.Moving;
+                    seenBusy |= busy == true || BetweenAreas() || navigation.Moving;
                     quietSince = null;
                     Status = $"Going to {Where} (try {tries} of {MaxTries})";
                 }
@@ -389,7 +389,7 @@ public sealed class TravelStepRun : IStepRun
         notBefore = tries > 0 ? now + RetryPause : now;
         tries++;
         lifestream.Abort();
-        vnavmesh.StopMoving();
+        navigation.StopMoving();
         arrivedAt = null;
         Enter(Phase.Preparing, now);
     }

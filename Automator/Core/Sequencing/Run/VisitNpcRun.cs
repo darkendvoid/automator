@@ -3,7 +3,7 @@ using System.Linq;
 using System.Numerics;
 using Automator.Core.Buying;
 using Automator.Integrations.Lifestream;
-using Automator.Integrations.Vnavmesh;
+using Automator.Integrations.Navigation;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin.Services;
@@ -15,14 +15,14 @@ namespace Automator.Core.Sequencing.Run;
 /// <summary>
 /// Goes to an NPC at a known spot and opens their window: teleports to the attuned aetheryte nearest them (and
 /// the aethernet shard nearest them, when closer), unless already in their zone and not much further away; walks
-/// to them with vnavmesh; talks to them, clicking through their dialogue, until <c>opened</c> says the window is
+/// to them (see NavigationIpc); talks to them, clicking through their dialogue, until <c>opened</c> says the window is
 /// up. Done then, with the window left open.
 /// </summary>
 public sealed unsafe class VisitNpcRun : IStepRun
 {
     private static readonly TimeSpan WalkTimeout = TimeSpan.FromMinutes(5);
 
-    /// <summary>The most to wait for vnavmesh to map a zone (a big one can take a minute or two).</summary>
+    /// <summary>The most to wait for a zone's navmesh (a big one can take a minute or two).</summary>
     private static readonly TimeSpan MeshLimit = TimeSpan.FromMinutes(5);
 
     private DateTime? meshSince;
@@ -37,7 +37,7 @@ public sealed unsafe class VisitNpcRun : IStepRun
     private readonly VendorCatalog catalog;
     private readonly ShopScreens shops;
     private readonly LifestreamIpc lifestream;
-    private readonly VnavmeshIpc vnavmesh;
+    private readonly NavigationIpc navigation;
     private readonly IObjectTable objects;
     private readonly IClientState clientState;
     private readonly Func<Trip, IStepRun> travelTo;
@@ -60,7 +60,7 @@ public sealed unsafe class VisitNpcRun : IStepRun
     /// <see cref="PlaceRun"/>, which does both.
     /// </param>
     public VisitNpcRun(VendorSpot spot, Func<bool> opened, VendorCatalog catalog, ShopScreens shops, LifestreamIpc lifestream,
-        VnavmeshIpc vnavmesh, IObjectTable objects, IClientState clientState, Func<Trip, IStepRun> travelTo, Action<string> info,
+        NavigationIpc navigation, IObjectTable objects, IClientState clientState, Func<Trip, IStepRun> travelTo, Action<string> info,
         Func<string> whereNow, bool logTrip = true)
     {
         this.spot = spot;
@@ -68,7 +68,7 @@ public sealed unsafe class VisitNpcRun : IStepRun
         this.catalog = catalog;
         this.shops = shops;
         this.lifestream = lifestream;
-        this.vnavmesh = vnavmesh;
+        this.navigation = navigation;
         this.objects = objects;
         this.clientState = clientState;
         this.travelTo = travelTo;
@@ -164,7 +164,7 @@ public sealed unsafe class VisitNpcRun : IStepRun
                 Status = $"Walking to {npc.Name} ({distance:0.0} y)";
                 if (distance <= InteractRange)
                 {
-                    vnavmesh.StopMoving();
+                    navigation.StopMoving();
                     tries = 0;
                     Enter(Phase.Interact, now);
                     Wait(now, 500);
@@ -200,7 +200,7 @@ public sealed unsafe class VisitNpcRun : IStepRun
     public void Pause()
     {
         if (phase == Phase.Travel) travel?.Pause();
-        vnavmesh.StopMoving();
+        navigation.StopMoving();
     }
 
     public void Resume(DateTime now) => Start(now);
@@ -208,7 +208,7 @@ public sealed unsafe class VisitNpcRun : IStepRun
     public void Stop()
     {
         if (phase == Phase.Travel) travel?.Stop();
-        vnavmesh.StopMoving();
+        navigation.StopMoving();
     }
 
     private IGameObject? FindNpc(Vector3 from)
@@ -220,24 +220,24 @@ public sealed unsafe class VisitNpcRun : IStepRun
     private StepOutcome Walk(DateTime now, Vector3 to, float range)
     {
         if (now - phaseSince > WalkTimeout) return Fail($"Couldn't walk to {spot.NpcName} in time.");
-        if (vnavmesh.Moving)
+        if (navigation.Moving)
         {
             lastProgress = now;
             return StepOutcome.Running;
         }
-        if (vnavmesh.MeshProgress is { } progress)
+        if (navigation.MeshProgress is { } progress)
         {
             meshSince ??= now;
-            if (now - meshSince > MeshLimit) return Fail($"vnavmesh didn't finish mapping {spot.Zone}.");
-            Status = progress >= 0 ? $"vnavmesh is mapping this zone ({progress:P0})" : "Waiting for vnavmesh to map this zone";
+            if (now - meshSince > MeshLimit) return Fail($"{navigation.Name} didn't finish mapping {spot.Zone}.");
+            Status = progress >= 0 ? $"{navigation.Name} is mapping this zone ({progress:P0})" : $"Waiting for {navigation.Name} to map this zone";
             lastProgress = now;
             phaseSince = phaseSince.AddMilliseconds(400);
             Wait(now, 400);
             return StepOutcome.Running;
         }
         meshSince = null;
-        if (vnavmesh.MoveCloseTo(to, range)) lastProgress = now;
-        else if (now - lastProgress > TimeSpan.FromSeconds(15)) return Fail($"vnavmesh couldn't find a path to {spot.NpcName}.");
+        if (navigation.MoveCloseTo(to, range)) lastProgress = now;
+        else if (now - lastProgress > TimeSpan.FromSeconds(15)) return Fail($"{navigation.Name} couldn't find a path to {spot.NpcName}.");
         Wait(now, 1500);
         return StepOutcome.Running;
     }
@@ -248,7 +248,7 @@ public sealed unsafe class VisitNpcRun : IStepRun
     {
         Message = message;
         failed = true;
-        vnavmesh.StopMoving();
+        navigation.StopMoving();
         return StepOutcome.Failed;
     }
 

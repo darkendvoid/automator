@@ -4,7 +4,7 @@ using System.Numerics;
 using Automator.Core.Buying;
 using Automator.Core.GameData;
 using Automator.Integrations.Lifestream;
-using Automator.Integrations.Vnavmesh;
+using Automator.Integrations.Navigation;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Plugin.Services;
 
@@ -13,7 +13,7 @@ namespace Automator.Core.Sequencing.Run;
 /// <summary>
 /// To the Custom Location recorded in Settings: teleports to the attuned aetheryte (or aethernet shard) nearest
 /// it, unless already in its zone and not much further away; gets on the chosen mount when it's a fair way and
-/// the zone allows mounts; flies there with vnavmesh when the character can fly in the zone, else rides or walks;
+/// the zone allows mounts; flies there when the character can fly in the zone, else rides or walks;
 /// then gets off. Done when the character stands within a few yalms of the spot.
 /// </summary>
 public sealed class CustomLocationRun : IStepRun
@@ -35,7 +35,7 @@ public sealed class CustomLocationRun : IStepRun
     private readonly uint mount;
     private readonly VendorCatalog catalog;
     private readonly LifestreamIpc lifestream;
-    private readonly VnavmeshIpc vnavmesh;
+    private readonly NavigationIpc navigation;
     private readonly IObjectTable objects;
     private readonly IClientState clientState;
     private readonly ICondition condition;
@@ -53,14 +53,14 @@ public sealed class CustomLocationRun : IStepRun
     private bool failed;
     private bool done;
 
-    public CustomLocationRun(CustomLocation? location, uint mount, VendorCatalog catalog, LifestreamIpc lifestream, VnavmeshIpc vnavmesh,
+    public CustomLocationRun(CustomLocation? location, uint mount, VendorCatalog catalog, LifestreamIpc lifestream, NavigationIpc navigation,
         IObjectTable objects, IClientState clientState, ICondition condition, IDataManager data, Func<Trip, IStepRun> travelTo, Action<string> info)
     {
         this.location = location;
         this.mount = mount;
         this.catalog = catalog;
         this.lifestream = lifestream;
-        this.vnavmesh = vnavmesh;
+        this.navigation = navigation;
         this.objects = objects;
         this.clientState = clientState;
         this.condition = condition;
@@ -221,7 +221,7 @@ public sealed class CustomLocationRun : IStepRun
         Status = $"{(fly ? "Flying" : Riding.Mounted(condition) ? "Riding" : "Walking")} to {Where} ({distance:0} y)";
         if (distance <= ArriveRange)
         {
-            vnavmesh.StopMoving();
+            navigation.StopMoving();
             if (Riding.Mounted(condition))
             {
                 Enter(Phase.GetOff, now);
@@ -230,29 +230,29 @@ public sealed class CustomLocationRun : IStepRun
             return Arrived(loc);
         }
         if (now - phaseSince > MoveTimeout) return Fail($"Couldn't get to {Where} in time.");
-        if (vnavmesh.Moving)
+        if (navigation.Moving)
         {
             lastProgress = now;
             return StepOutcome.Running;
         }
-        if (vnavmesh.MeshProgress is { } progress)
+        if (navigation.MeshProgress is { } progress)
         {
             meshSince ??= now;
-            if (now - meshSince > MeshLimit) return Fail($"vnavmesh didn't finish mapping {loc.Zone}.");
-            Status = progress >= 0 ? $"vnavmesh is mapping this zone ({progress:P0})" : "Waiting for vnavmesh to map this zone";
+            if (now - meshSince > MeshLimit) return Fail($"{navigation.Name} didn't finish mapping {loc.Zone}.");
+            Status = progress >= 0 ? $"{navigation.Name} is mapping this zone ({progress:P0})" : $"Waiting for {navigation.Name} to map this zone";
             lastProgress = now;
             phaseSince = phaseSince.AddMilliseconds(400);
             Wait(now, 400);
             return StepOutcome.Running;
         }
         meshSince = null;
-        if (vnavmesh.MoveCloseTo(loc.Position, ArriveRange - 1f, fly))
+        if (navigation.MoveCloseTo(loc.Position, ArriveRange - 1f, fly))
         {
             lastProgress = now;
         }
         else if (now - lastProgress > NoPathLimit)
         {
-            if (!fly) return Fail($"vnavmesh couldn't find a path to {Where}.");
+            if (!fly) return Fail($"{navigation.Name} couldn't find a path to {Where}.");
             fly = false; // no flight path: try on the ground
             lastProgress = now;
         }
@@ -270,7 +270,7 @@ public sealed class CustomLocationRun : IStepRun
     public void Pause()
     {
         if (phase == Phase.Travel) travel?.Pause();
-        vnavmesh.StopMoving();
+        navigation.StopMoving();
     }
 
     public void Resume(DateTime now) => Start(now);
@@ -278,7 +278,7 @@ public sealed class CustomLocationRun : IStepRun
     public void Stop()
     {
         if (phase == Phase.Travel) travel?.Stop();
-        vnavmesh.StopMoving();
+        navigation.StopMoving();
     }
 
     /// <summary>How far the character is from the spot, or a long way when not in its zone.</summary>
@@ -292,7 +292,7 @@ public sealed class CustomLocationRun : IStepRun
     {
         Message = message;
         failed = true;
-        vnavmesh.StopMoving();
+        navigation.StopMoving();
         return StepOutcome.Failed;
     }
 

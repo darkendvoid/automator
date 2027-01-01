@@ -2,7 +2,7 @@ using System;
 using Automator.Core;
 using Automator.Core.Dependencies;
 using Automator.Core.GameData;
-using Automator.Integrations.Vnavmesh;
+using Automator.Integrations.Navigation;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
@@ -72,10 +72,10 @@ public sealed class AutoRetainerIntegration : ISwitchable, IDisposable
 
     public AutoRetainerIntegration(IDalamudPluginInterface pi, Configuration config, AutomationController controller,
         DependencyService deps, IFramework framework, ICondition condition, IObjectTable objects, IPlayerState player,
-        HandOverPrep prep, VnavmeshIpc vnavmesh, IPluginLog log)
+        HandOverPrep prep, NavigationIpc navigation, IPluginLog log)
     {
         this.prep = prep;
-        landing = new Landing(condition, objects, vnavmesh);
+        landing = new Landing(condition, objects, navigation);
         this.config = config;
         this.controller = controller;
         this.deps = deps;

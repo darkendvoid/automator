@@ -1,5 +1,5 @@
 using System;
-using Automator.Integrations.Vnavmesh;
+using Automator.Integrations.Navigation;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game;
@@ -8,7 +8,7 @@ namespace Automator.Core.GameData;
 
 /// <summary>
 /// Brings a flying character down: the mount's Dismount, which mid-air descends and lands first. Where the game
-/// won't land (over water, say), it flies to the nearest ground vnavmesh says can be landed on and tries there.
+/// won't land (over water, say), it flies to the nearest ground the navmesh says can be landed on and tries there.
 /// For a run that stopped in the air between gathering nodes, so another plugin can take over. Game thread only.
 /// </summary>
 public sealed unsafe class Landing
@@ -26,15 +26,15 @@ public sealed unsafe class Landing
 
     private readonly ICondition condition;
     private readonly IObjectTable objects;
-    private readonly VnavmeshIpc vnavmesh;
+    private readonly NavigationIpc navigation;
     private DateTime nextTry = DateTime.MinValue;
     private DateTime? since;
 
-    public Landing(ICondition condition, IObjectTable objects, VnavmeshIpc vnavmesh)
+    public Landing(ICondition condition, IObjectTable objects, NavigationIpc navigation)
     {
         this.condition = condition;
         this.objects = objects;
-        this.vnavmesh = vnavmesh;
+        this.navigation = navigation;
     }
 
     public bool Flying => condition[ConditionFlag.InFlight];
@@ -45,7 +45,7 @@ public sealed unsafe class Landing
         if (!Flying)
         {
             // Down: end the flight to the ground found, if one was under way.
-            if (since != null) vnavmesh.StopMoving();
+            if (since != null) navigation.StopMoving();
             since = null;
             return false;
         }
@@ -53,10 +53,10 @@ public sealed unsafe class Landing
         if (now < nextTry) return true;
         nextTry = now + Retry;
 
-        if (now - since > FindGroundAfter && !vnavmesh.Moving
-            && objects.LocalPlayer is { } me && vnavmesh.LandableGround(me.Position, GroundSearch) is { } ground)
+        if (now - since > FindGroundAfter && !navigation.Moving
+            && objects.LocalPlayer is { } me && navigation.LandableGround(me.Position, GroundSearch) is { } ground)
         {
-            vnavmesh.MoveCloseTo(ground, 1f, fly: true);
+            navigation.MoveCloseTo(ground, 1f, fly: true);
             return true;
         }
         var am = ActionManager.Instance();

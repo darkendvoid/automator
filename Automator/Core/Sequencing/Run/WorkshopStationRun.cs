@@ -4,7 +4,7 @@ using System.Linq;
 using System.Numerics;
 using Automator.Core.GameData;
 using Automator.Core.Workshop;
-using Automator.Integrations.Vnavmesh;
+using Automator.Integrations.Navigation;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
@@ -16,7 +16,7 @@ using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 namespace Automator.Core.Sequencing.Run;
 
 /// <summary>
-/// What the two workshop steps share: get to the FC workshop (the same trip crafting makes), walk with vnavmesh to
+/// What the two workshop steps share: get to the FC workshop (the same trip crafting makes), walk to
 /// the fabrication station, interact with it, and then hand over to the step's own loop once its menu (or the
 /// material window) is up. Knows how to pause and stop without leaving a workshop window open, and never picks
 /// "Discontinue project": <see cref="PickMenuEntry"/> refuses it whatever the caller asks for.
@@ -57,7 +57,7 @@ public abstract unsafe class WorkshopStationRun : IStepRun
 
     private readonly IStepRun travel;
     private readonly IObjectTable objects;
-    private readonly VnavmeshIpc vnavmesh;
+    private readonly NavigationIpc navigation;
     private readonly ICondition condition;
     private readonly GameUi ui;
     private Phase phase;
@@ -80,13 +80,13 @@ public abstract unsafe class WorkshopStationRun : IStepRun
     protected readonly Action<LogLevel, string> Log;
     protected readonly Func<uint, string> ItemName;
 
-    protected WorkshopStationRun(IStepRun travel, WorkshopScreens screens, GameUi ui, VnavmeshIpc vnavmesh, IObjectTable objects,
+    protected WorkshopStationRun(IStepRun travel, WorkshopScreens screens, GameUi ui, NavigationIpc navigation, IObjectTable objects,
         ICondition condition, Func<uint, string> itemName, Action<LogLevel, string> log)
     {
         this.travel = travel;
         Screens = screens;
         this.ui = ui;
-        this.vnavmesh = vnavmesh;
+        this.navigation = navigation;
         this.objects = objects;
         this.condition = condition;
         ItemName = itemName;
@@ -182,7 +182,7 @@ public abstract unsafe class WorkshopStationRun : IStepRun
             travel.Pause();
             return;
         }
-        vnavmesh.StopMoving();
+        navigation.StopMoving();
         OnInterrupted();
         Screens.CloseAllNow();
         settling = true;
@@ -223,7 +223,7 @@ public abstract unsafe class WorkshopStationRun : IStepRun
     public void Stop()
     {
         if (phase == Phase.Travel) travel.Stop();
-        vnavmesh.StopMoving();
+        navigation.StopMoving();
         OnInterrupted();
         Screens.BeginExit(StillClosing);
     }
@@ -240,25 +240,25 @@ public abstract unsafe class WorkshopStationRun : IStepRun
             Status = "Looking for the fabrication station";
             return now - phaseSince > FindTimeout ? Fail("Couldn't find the fabrication station in the workshop.") : StepOutcome.Running;
         }
-        // Close enough, or stopped within the game's interact range (vnavmesh may end its walk a little short of the target).
-        if (distance <= WalkedRange || (distance <= InteractRange && !vnavmesh.Moving))
+        // Close enough, or stopped within the game's interact range (the walk may end a little short of the target).
+        if (distance <= WalkedRange || (distance <= InteractRange && !navigation.Moving))
         {
-            vnavmesh.StopMoving();
+            navigation.StopMoving();
             Enter(Phase.Interact, now);
             return StepOutcome.Running;
         }
         Status = $"Walking to the fabrication station ({distance:0.0} y)";
         if (now - phaseSince > WalkTimeout) return Fail("Couldn't walk to the fabrication station.");
-        if (vnavmesh.MeshProgress != null)
+        if (navigation.MeshProgress != null)
         {
             meshSince ??= now;
-            if (now - meshSince > MeshLimit) return Fail("vnavmesh didn't finish mapping the workshop.");
-            Status = "Waiting for vnavmesh to map the workshop";
+            if (now - meshSince > MeshLimit) return Fail($"{navigation.Name} didn't finish mapping the workshop.");
+            Status = $"Waiting for {navigation.Name} to map the workshop";
             phaseSince = phaseSince.AddMilliseconds(500);
             nextAction = now.AddMilliseconds(500);
             return StepOutcome.Running;
         }
-        if (!vnavmesh.Moving) vnavmesh.MoveCloseTo(station.Position, WalkedRange - 1f);
+        if (!navigation.Moving) navigation.MoveCloseTo(station.Position, WalkedRange - 1f);
         nextAction = now.AddMilliseconds(500);
         return StepOutcome.Running;
     }
@@ -392,7 +392,7 @@ public abstract unsafe class WorkshopStationRun : IStepRun
     {
         Message = message;
         failed = true;
-        vnavmesh.StopMoving();
+        navigation.StopMoving();
         OnInterrupted();
         Screens.BeginExit(StillClosing);
         return StepOutcome.Failed;
